@@ -1833,3 +1833,54 @@ end;
 $$;
 revoke all on function public.confirm_artiste_payment(uuid, text) from public, anon, authenticated;
 grant execute on function public.confirm_artiste_payment(uuid, text) to service_role;
+
+-- V21: Private A5 Certificate of Authenticity assets, issued PDF registry,
+-- and Artist signature storage. This migration is additive and preserves all
+-- existing Artist and order records.
+alter table public.artists
+  add column if not exists signature_storage_path text not null default '';
+
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values (
+  'coa-assets',
+  'coa-assets',
+  false,
+  20971520,
+  array['image/png','image/jpeg','font/ttf','application/x-font-ttf','application/octet-stream','application/pdf']
+)
+on conflict (id) do update
+set public = false,
+    file_size_limit = excluded.file_size_limit,
+    allowed_mime_types = excluded.allowed_mime_types;
+
+create table if not exists public.certificates (
+  id uuid primary key default gen_random_uuid(),
+  order_id uuid not null references public.orders(id) on delete restrict,
+  order_item_id uuid not null,
+  artist_id uuid references public.artists(id) on delete set null,
+  serial_no text not null unique,
+  storage_path text not null default '',
+  collector_name text not null default '',
+  collector_email text not null default '',
+  artwork_title text not null default '',
+  artist_name text not null default '',
+  edition_number integer not null default 1 check (edition_number > 0),
+  edition_total integer not null default 30 check (edition_total > 0),
+  substrate text not null default '',
+  issued_at timestamptz not null default now(),
+  print_lab_email_status text not null default 'pending'
+    check (print_lab_email_status in ('pending','sending','sent','failed','not_configured')),
+  print_lab_email_sent_at timestamptz,
+  collector_email_status text not null default 'pending'
+    check (collector_email_status in ('pending','sending','sent','failed','not_configured')),
+  collector_email_sent_at timestamptz,
+  last_error text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  unique (order_id, order_item_id)
+);
+create index if not exists certificates_order_idx on public.certificates(order_id, created_at desc);
+create index if not exists certificates_artist_idx on public.certificates(artist_id, issued_at desc);
+alter table public.certificates enable row level security;
+revoke all on public.certificates from public, anon, authenticated;
+grant all on public.certificates to service_role;

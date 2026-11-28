@@ -128,6 +128,30 @@ export async function GET(request, { params }) {
       image_url: '',
     }] : []);
 
+    // Add a short-lived private Storage link for each issued A5 PDF only after
+    // the order's customer / artist / owner access check has passed above.
+    try {
+      const { data: certificateRows, error: certificateError } = await supabase.from('certificates')
+        .select('order_item_id,serial_no,storage_path')
+        .eq('order_id', orderId);
+      if (certificateError) throw certificateError;
+      const certificateByItem = new Map((certificateRows || []).map((row) => [String(row.order_item_id), row]));
+      for (const item of safeItems) {
+        const certificate = certificateByItem.get(String(item.id || ''));
+        if (!certificate?.storage_path) continue;
+        const { data: signed, error: signedError } = await supabase.storage.from('coa-assets')
+          .createSignedUrl(certificate.storage_path, 60 * 60, { download: `COA-${certificate.serial_no}.pdf` });
+        if (!signedError && signed?.signedUrl) {
+          item.coa_pdf_url = signed.signedUrl;
+          item.coa_pdf_filename = `COA-${certificate.serial_no}.pdf`;
+          item.coa_pdf_serial = certificate.serial_no;
+        }
+      }
+    } catch (certificateError) {
+      // A missing / not-yet-migrated COA registry must not break legacy order documents.
+      console.warn('Issued A5 COA link unavailable for this order document:', certificateError?.message || certificateError);
+    }
+
     const shipmentsForDisplay = shipments || [];
     const computedArtworkAmount = Number(order.artwork_price || 0) || safeItems.reduce((sum, item) => sum + Number(item.price || 0), 0);
     const computedShippingAmount = order.shipping_included === true

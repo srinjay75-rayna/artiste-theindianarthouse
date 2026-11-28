@@ -10,6 +10,7 @@ import {
   LogOut,
   MapPin,
   Palette,
+  PenLine,
   ShieldCheck,
   Wallet,
 } from 'lucide-react';
@@ -108,6 +109,9 @@ export default function ArtistPage() {
   const [achievementForm, setAchievementForm] = useState({ title: '', year: String(new Date().getFullYear()), description: '' });
   const [achievementPhotos, setAchievementPhotos] = useState([]);
   const [achievementBusy, setAchievementBusy] = useState(false);
+  const [signatureFile, setSignatureFile] = useState(null);
+  const [signatureBusy, setSignatureBusy] = useState(false);
+  const [signatureStatus, setSignatureStatus] = useState('');
 
   const [form, setForm] = useState(artworkBlank);
   const [photos, setPhotos] = useState([]);
@@ -376,6 +380,8 @@ export default function ArtistPage() {
       setArtworks([]);
       setLedger([]);
       setAchievements([]);
+      setSignatureFile(null);
+      setSignatureStatus('');
       setPayoutAccount(null);
       setPayoutForm(payoutBlank);
       setVerifiedIfsc(null);
@@ -610,6 +616,71 @@ export default function ArtistPage() {
       setAchievements((current) => current.filter((item) => item.id !== id));
     } catch (err) { setError(err.message || 'Could not remove this achievement.'); }
     finally { setAchievementBusy(false); }
+  }
+
+  async function makeTransparentSignature(sourceFile) {
+    if (!sourceFile || !String(sourceFile.type || '').startsWith('image/')) throw new Error('Choose a JPG, PNG or WEBP signature image.');
+    if (sourceFile.size > 8 * 1024 * 1024) throw new Error('The source signature image must be 8 MB or smaller.');
+    const sourceUrl = URL.createObjectURL(sourceFile);
+    try {
+      const image = new Image();
+      image.decoding = 'async';
+      image.src = sourceUrl;
+      await new Promise((resolve, reject) => {
+        image.onload = resolve;
+        image.onerror = () => reject(new Error('The selected signature image could not be opened.'));
+      });
+      const scale = Math.min(1, 2400 / Math.max(image.naturalWidth, image.naturalHeight));
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
+      canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+      const context = canvas.getContext('2d', { willReadFrequently: true });
+      if (!context) throw new Error('Your browser could not prepare the transparent signature image.');
+      context.drawImage(image, 0, 0, canvas.width, canvas.height);
+      const pixels = context.getImageData(0, 0, canvas.width, canvas.height);
+      const data = pixels.data;
+      for (let index = 0; index < data.length; index += 4) {
+        const red = data[index];
+        const green = data[index + 1];
+        const blue = data[index + 2];
+        const lightest = Math.max(red, green, blue);
+        const darkest = Math.min(red, green, blue);
+        const brightness = (red + green + blue) / 3;
+        const neutralPaper = lightest - darkest < 42;
+        if (neutralPaper && brightness > 207) {
+          const alpha = Math.max(0, Math.min(1, (238 - brightness) / 31));
+          data[index + 3] = Math.round(data[index + 3] * alpha);
+          if (data[index + 3] < 12) data[index + 3] = 0;
+        }
+      }
+      context.putImageData(pixels, 0, 0);
+      const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
+      if (!blob) throw new Error('The browser could not export the transparent PNG.');
+      return new File([blob], `artist-${artist?.id || 'signature'}-sign.png`, { type: 'image/png' });
+    } finally {
+      URL.revokeObjectURL(sourceUrl);
+    }
+  }
+
+  async function uploadArtistSignature() {
+    if (!signatureFile || !artist?.id || signatureBusy) return;
+    setSignatureBusy(true);
+    setError('');
+    setSignatureStatus('');
+    try {
+      const transparentFile = await makeTransparentSignature(signatureFile);
+      const body = new FormData();
+      body.append('signature', transparentFile);
+      const result = await api('/api/artist/signature', { method: 'POST', body });
+      setArtist((current) => current ? { ...current, signature_storage_path: result.signature_storage_path } : current);
+      setSignatureFile(null);
+      setSignatureStatus(result.message || 'Signature saved.');
+      setNotice(result.message || 'Signature saved for future Certificates of Authenticity.');
+    } catch (err) {
+      setError(err.message || 'Could not upload the signature.');
+    } finally {
+      setSignatureBusy(false);
+    }
   }
 
   /* ==========================================
@@ -895,6 +966,8 @@ export default function ArtistPage() {
       setArtworks([]);
       setLedger([]);
       setAchievements([]);
+      setSignatureFile(null);
+      setSignatureStatus('');
       setPayoutAccount(null);
       setPayoutForm(payoutBlank);
       setVerifiedIfsc(null);
@@ -1973,6 +2046,25 @@ export default function ArtistPage() {
                         : 'Edit Studio & Bank Details'}
                     </button>
 
+                  </div>
+
+                  <div className="mt-5 rounded-2xl border border-[#D9C6A6] bg-white/65 p-4">
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div className="flex items-start gap-3">
+                        <span className="rounded-full bg-[#F3ECE1] p-2 text-clay"><PenLine size={17} /></span>
+                        <div>
+                          <h3 className="font-display text-xl">Certificate of Authenticity Signature</h3>
+                          <p className="mt-1 max-w-2xl text-xs leading-5 text-muted">Upload your handwritten signature. Light paper pixels are converted to transparency in your browser and the clean PNG is placed above your artist name on A5 Collector Certificates.</p>
+                        </div>
+                      </div>
+                      <span className={`rounded-full px-3 py-1 text-[10px] font-bold uppercase tracking-wider ${artist.signature_storage_path ? 'bg-green-50 text-green-800' : 'bg-[#F3ECE1] text-[#7C6547]'}`}>{artist.signature_storage_path ? 'Signature saved' : 'Signature not added'}</span>
+                    </div>
+                    <div className="mt-3 flex flex-wrap items-center gap-3">
+                      <label className="min-w-0 flex-1 text-xs"><span className="sr-only">Choose handwritten signature image</span><input type="file" accept="image/png,image/jpeg,image/webp" className="block w-full text-xs" onChange={(event) => { setSignatureFile(event.target.files?.[0] || null); setSignatureStatus(''); }} /><small className="mt-1 block text-muted">JPG, PNG or WEBP · up to 8 MB · use a clear dark signature on light paper.</small></label>
+                      <button type="button" disabled={!signatureFile || signatureBusy || isSuspended} onClick={uploadArtistSignature} className="btn-primary inline-flex items-center gap-2">{signatureBusy ? 'Preparing & saving…' : artist.signature_storage_path ? 'Replace Signature' : 'Save Signature'}<PenLine size={14} /></button>
+                    </div>
+                    {signatureFile && <p className="mt-2 text-xs text-muted">Selected: {signatureFile.name}</p>}
+                    {signatureStatus && <p className="mt-2 text-xs font-semibold text-green-800">{signatureStatus}</p>}
                   </div>
 
                   {!editingDetails ? (

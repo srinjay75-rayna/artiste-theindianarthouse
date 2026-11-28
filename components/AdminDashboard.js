@@ -92,6 +92,7 @@ export default function AdminDashboard() {
   const [creativeEntries, setCreativeEntries] = useState([]);
   const [creativeEntryFilter, setCreativeEntryFilter] = useState('all');
   const [creativeEntriesLoading, setCreativeEntriesLoading] = useState(false);
+  const [coaPreviewBusy, setCoaPreviewBusy] = useState(false);
   const [accountingLedgers, setAccountingLedgers] = useState([]);
   const [accountingEntries, setAccountingEntries] = useState([]);
   const [payoutModalRow, setPayoutModalRow] = useState(null);
@@ -128,6 +129,33 @@ export default function AdminDashboard() {
       setError(dispatchError.message || 'Could not send the Ganesh packing dispatch.');
     } finally {
       setPackerBusyId('');
+    }
+  }
+
+  async function generateSampleCoaPreview() {
+    if (coaPreviewBusy) return;
+    const previewWindow = window.open('about:blank', '_blank');
+    setCoaPreviewBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      const response = await fetch('/api/owner/coa-preview', { method: 'POST', credentials: 'same-origin', cache: 'no-store' });
+      if (!response.ok) {
+        const failure = await response.json().catch(() => ({}));
+        throw new Error(failure.error || 'Could not generate the sample COA PDF.');
+      }
+      const blob = await response.blob();
+      if (!blob.size || !String(blob.type || '').includes('pdf')) throw new Error('The COA preview response was not a valid PDF.');
+      const url = URL.createObjectURL(blob);
+      if (previewWindow && !previewWindow.closed) previewWindow.location.href = url;
+      else window.open(url, '_blank', 'noopener,noreferrer');
+      window.setTimeout(() => URL.revokeObjectURL(url), 60000);
+      setNotice('Sample A5 Certificate of Authenticity preview generated.');
+    } catch (previewError) {
+      if (previewWindow && !previewWindow.closed) previewWindow.close();
+      setError(previewError.message || 'Could not generate the sample COA PDF.');
+    } finally {
+      setCoaPreviewBusy(false);
     }
   }
 
@@ -366,7 +394,7 @@ export default function AdminDashboard() {
           <div className="flex items-center gap-4"><button onClick={logout} className="text-xs font-bold uppercase tracking-wider text-clay">Sign out</button><a href="/" className="inline-flex items-center gap-1 text-xs font-bold uppercase tracking-wider text-clay"><ArrowLeft size={13}/> View gallery</a></div>
         </header>
         <section className="mb-8 rounded-3xl border border-[#D9C6A6] bg-[#F3ECE1] p-6 shadow-soft md:p-7">
-          <div className="flex flex-wrap items-start justify-between gap-4"><div><p className="eyebrow">Host / Studio Vault Profile</p><h1 className="mt-2 font-display text-3xl">Artiste Host</h1><p className="mt-1 text-xs text-muted">Private owner control centre · Founding artist approvals and studio operations</p></div><span className="rounded-full bg-[#173D31] px-4 py-2 text-xs font-semibold text-white">Artist packing window: 72 hours · Shiprocket pickup follows completion</span></div>
+          <div className="flex flex-wrap items-start justify-between gap-4"><div><p className="eyebrow">Host / Studio Vault Profile</p><h1 className="mt-2 font-display text-3xl">Artiste Host</h1><p className="mt-1 text-xs text-muted">Private owner control centre · Founding artist approvals and studio operations</p></div><div className="flex flex-wrap items-center gap-2"><button type="button" onClick={generateSampleCoaPreview} disabled={coaPreviewBusy} className="inline-flex items-center gap-2 rounded-full border border-[#B89347] bg-white/80 px-4 py-2 text-xs font-bold text-[#815F2E] disabled:opacity-60"><FileText size={14}/>{coaPreviewBusy ? 'Generating PDF…' : 'Generate Sample COA Preview (PDF)'}</button><span className="rounded-full bg-[#173D31] px-4 py-2 text-xs font-semibold text-white">Artist packing window: 72 hours · Shiprocket pickup follows completion</span></div></div>
           <div className="mt-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
             <div className="rounded-2xl bg-white/70 p-4"><p className="eyebrow">Founding artist slots</p><p className="mt-2 font-display text-2xl">{Math.min(foundingSlotsFilled, 10)} / 10</p><p className="mt-1 text-xs text-muted">Founding Artist 80/20 spots filled · Next tier: 75/25</p></div>
             <div className="rounded-2xl bg-white/70 p-4"><p className="eyebrow">TOTAL SALES</p><p className="mt-2 font-display text-2xl">{money(totalSales)}</p><p className="mt-1 text-xs text-muted">Confirmed customer order revenue</p></div>
