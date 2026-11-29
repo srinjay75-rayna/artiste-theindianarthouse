@@ -24,6 +24,9 @@ import {
 import EmailOtpAuth from '@/components/EmailOtpAuth';
 import IndianAddressForm from '@/components/IndianAddressForm';
 import FoundingArtistApplication from '@/components/FoundingArtistApplication';
+import ImageCropperModal from '@/components/ImageCropperModal';
+import AccountSettings from '@/components/AccountSettings';
+import PasswordInput from '@/components/PasswordInput';
 import { calculatePhotographyGradePrices } from '@/lib/photography-pricing';
 
 const ArtistPrivateEarnings = dynamic(
@@ -86,6 +89,14 @@ export default function ArtistPage() {
   const [artist, setArtist] = useState(null);
   const [application, setApplication] = useState(null);
 
+  useEffect(() => {
+    if (!artist || window.location.hash !== '#settings') return undefined;
+    const frame = window.requestAnimationFrame(() => {
+      document.getElementById('settings')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [artist]);
+
   const [profile, setProfile] = useState({
     artist_name: '',
     creator_role: 'Painter',
@@ -98,6 +109,7 @@ export default function ArtistPage() {
   const [pickup, setPickup] = useState(emptyPickup);
   const [profilePhoto, setProfilePhoto] = useState(null);
   const [profilePhotoPreview, setProfilePhotoPreview] = useState('');
+  const [profilePhotoCropSource, setProfilePhotoCropSource] = useState(null);
 
   const [payoutForm, setPayoutForm] = useState(payoutBlank);
   const [payoutAccount, setPayoutAccount] = useState(null);
@@ -110,6 +122,7 @@ export default function ArtistPage() {
   const [achievementPhotos, setAchievementPhotos] = useState([]);
   const [achievementBusy, setAchievementBusy] = useState(false);
   const [signatureFile, setSignatureFile] = useState(null);
+  const [signatureCropSource, setSignatureCropSource] = useState(null);
   const [signatureBusy, setSignatureBusy] = useState(false);
   const [signatureStatus, setSignatureStatus] = useState('');
 
@@ -626,10 +639,7 @@ export default function ArtistPage() {
       const image = new Image();
       image.decoding = 'async';
       image.src = sourceUrl;
-      await new Promise((resolve, reject) => {
-        image.onload = resolve;
-        image.onerror = () => reject(new Error('The selected signature image could not be opened.'));
-      });
+      await new Promise((resolve, reject) => { image.onload = resolve; image.onerror = () => reject(new Error('The selected signature image could not be opened.')); });
       const scale = Math.min(1, 2400 / Math.max(image.naturalWidth, image.naturalHeight));
       const canvas = document.createElement('canvas');
       canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
@@ -639,27 +649,35 @@ export default function ArtistPage() {
       context.drawImage(image, 0, 0, canvas.width, canvas.height);
       const pixels = context.getImageData(0, 0, canvas.width, canvas.height);
       const data = pixels.data;
-      for (let index = 0; index < data.length; index += 4) {
-        const red = data[index];
-        const green = data[index + 1];
-        const blue = data[index + 2];
-        const lightest = Math.max(red, green, blue);
-        const darkest = Math.min(red, green, blue);
-        const brightness = (red + green + blue) / 3;
-        const neutralPaper = lightest - darkest < 42;
-        if (neutralPaper && brightness > 207) {
-          const alpha = Math.max(0, Math.min(1, (238 - brightness) / 31));
-          data[index + 3] = Math.round(data[index + 3] * alpha);
-          if (data[index + 3] < 12) data[index + 3] = 0;
+      let minX = canvas.width, minY = canvas.height, maxX = -1, maxY = -1;
+      for (let y = 0; y < canvas.height; y += 1) {
+        for (let x = 0; x < canvas.width; x += 1) {
+          const index = (y * canvas.width + x) * 4;
+          const r = data[index], g = data[index + 1], b = data[index + 2];
+          const luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+          if (luminance > 205) {
+            data[index + 3] = 0;
+          } else if (data[index + 3] > 0) {
+            data[index] = 35; data[index + 1] = 31; data[index + 2] = 30;
+            minX = Math.min(minX, x); minY = Math.min(minY, y); maxX = Math.max(maxX, x); maxY = Math.max(maxY, y);
+          }
         }
       }
+      if (maxX < minX || maxY < minY) throw new Error('No dark signature strokes were found. Use a clear dark-ink signature on light paper.');
       context.putImageData(pixels, 0, 0);
-      const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
+      const padX = Math.max(2, Math.round((maxX - minX + 1) * 0.025));
+      const padY = Math.max(2, Math.round((maxY - minY + 1) * 0.08));
+      minX = Math.max(0, minX - padX); minY = Math.max(0, minY - padY);
+      maxX = Math.min(canvas.width - 1, maxX + padX); maxY = Math.min(canvas.height - 1, maxY + padY);
+      const trimCanvas = document.createElement('canvas');
+      trimCanvas.width = maxX - minX + 1; trimCanvas.height = maxY - minY + 1;
+      const trimContext = trimCanvas.getContext('2d');
+      if (!trimContext) throw new Error('Your browser could not trim the transparent signature.');
+      trimContext.putImageData(context.getImageData(minX, minY, trimCanvas.width, trimCanvas.height), 0, 0);
+      const blob = await new Promise((resolve) => trimCanvas.toBlob(resolve, 'image/png'));
       if (!blob) throw new Error('The browser could not export the transparent PNG.');
       return new File([blob], `artist-${artist?.id || 'signature'}-sign.png`, { type: 'image/png' });
-    } finally {
-      URL.revokeObjectURL(sourceUrl);
-    }
+    } finally { URL.revokeObjectURL(sourceUrl); }
   }
 
   async function uploadArtistSignature() {
@@ -672,7 +690,7 @@ export default function ArtistPage() {
       const body = new FormData();
       body.append('signature', transparentFile);
       const result = await api('/api/artist/signature', { method: 'POST', body });
-      setArtist((current) => current ? { ...current, signature_storage_path: result.signature_storage_path } : current);
+      setArtist((current) => current ? { ...current, signature_storage_path: result.signature_storage_path, signature_preview_url: result.signature_preview_url || '' } : current);
       setSignatureFile(null);
       setSignatureStatus(result.message || 'Signature saved.');
       setNotice(result.message || 'Signature saved for future Certificates of Authenticity.');
@@ -681,6 +699,18 @@ export default function ArtistPage() {
     } finally {
       setSignatureBusy(false);
     }
+  }
+
+  async function deleteArtistSignature() {
+    if (signatureBusy || !artist?.signature_storage_path) return;
+    setSignatureBusy(true); setError(''); setSignatureStatus('');
+    try {
+      const result = await api('/api/artist/signature', { method: 'DELETE' });
+      setArtist((current) => current ? { ...current, signature_storage_path: '', signature_preview_url: '' } : current);
+      setSignatureFile(null);
+      setSignatureStatus(result.message || 'Signature deleted.');
+    } catch (err) { setError(err.message || 'Could not delete the signature.'); }
+    finally { setSignatureBusy(false); }
   }
 
   /* ==========================================
@@ -1043,7 +1073,7 @@ export default function ArtistPage() {
 
         <p className="eyebrow flex items-center gap-2">
           <Palette size={14} />
-          For Artists — Painters &amp; Photographers
+          {artist?.creator_role === 'Photographer' ? 'ARTIST STUDIO • FOUNDING PHOTOGRAPHER' : 'For Artists — Painters & Photographers'}
         </p>
 
         <div className="mt-3 flex flex-wrap items-center gap-4">
@@ -1066,11 +1096,11 @@ export default function ArtistPage() {
 
           <div>
             <h1 className="max-w-4xl font-display text-5xl leading-tight md:text-6xl">
-              You Paint the Story. We Value Every Brushstroke—And Only Earn When You Do.
+              {artist?.creator_role === 'Photographer' ? 'You Frame the Moment. We Honor Every Edition—And Only Earn When You Do.' : 'You Paint the Story. We Value Every Brushstroke—And Only Earn When You Do.'}
             </h1>
 
             <p className="mt-3 max-w-3xl text-sm leading-7 text-muted">
-              Stop underpricing your hours of effort or paying upfront gallery fees. Tell us the exact amount you want in your bank account—we honor your craft, tell the emotional story behind your canvas, and handle buyer trust, insured doorstep shipping, and marketing at ₹0 upfront cost.
+              {artist?.creator_role === 'Photographer' ? 'Present your fine-art photography as strictly numbered collector editions. Artiste coordinates museum-grade archival production, bespoke framing, provenance and insured dispatch, with no upfront listing fee.' : 'Stop underpricing your hours of effort or paying upfront gallery fees. Tell us the exact amount you want in your bank account—we honor your craft, tell the emotional story behind your canvas, and handle buyer trust, insured doorstep shipping, and marketing at ₹0 upfront cost.'}
             </p>
 
             <div className="mt-4 grid max-w-4xl gap-2 text-xs leading-5 text-[#53615A] sm:grid-cols-2">
@@ -1146,7 +1176,7 @@ export default function ArtistPage() {
                   </div>
                 )}
 
-                {!foundingAccessApproved && <div className="mt-8"><FoundingArtistApplication /></div>}
+                <div className="mt-8"><FoundingArtistApplication application={application || (artist?.is_founding_artist ? { status: 'approved' } : null)} discipline={artist?.creator_role || 'Painter'} /></div>
 
                 {foundingAccessApproved ? (
                 <>
@@ -1160,22 +1190,17 @@ export default function ArtistPage() {
                       <Palette size={13} />
 
                       Artist Studio •{' '}
-                      {artist?.is_founding_artist
-                        ? 'Founding Artist · 80% Artist Share'
-                        : 'Artist · 75% Artist Share'}
+                      {artist?.creator_role === 'Photographer' ? 'FOUNDING PHOTOGRAPHER' : (artist?.is_founding_artist ? 'Founding Artist · 80% Artist Share' : 'Artist · 75% Artist Share')}
                     </p>
 
                     <h2 className="mt-2 font-display text-3xl">
-                      List an Artwork
+                      {artist?.creator_role === 'Photographer' ? 'List a Photography Edition' : 'List an Artwork'}
                     </h2>
 
                     <p className="mt-2 text-xs leading-5 text-muted">
-                      Your verified{' '}
                       {artist?.creator_role === 'Photographer'
-                        ? 'Photographer'
-                        : 'Artist'}{' '}
-                      studio can publish original paintings and
-                      fine-art photography directly to the Artiste gallery.
+                        ? 'Your verified Photographer studio can publish strictly numbered fine-art photography editions with archival print-lab production and bespoke framing managed by Artiste.'
+                        : 'Your verified Artist studio can publish original paintings and fine-art photography directly to the Artiste gallery.'}
                     </p>
 
                     {foundingAccessApproved ? (
@@ -1354,6 +1379,7 @@ export default function ArtistPage() {
                       </section>
 
                       {/* PRIVATE MATERIAL + HOURS PRICE CALCULATOR — studio-only */}
+                      {artist?.creator_role !== 'Photographer' && (
                       <section className="rounded-3xl border border-[#D9C6A6] bg-[#FAF6F0] p-6 shadow-soft md:p-7">
                         <div className="flex flex-wrap items-start justify-between gap-3">
                           <div><p className="eyebrow">Private artist studio</p><h3 className="mt-1 font-display text-2xl">Artwork pricing planner</h3><p className="mt-2 max-w-xl text-xs leading-5 text-muted">Build a considered price that values your materials, time, studio and packing.</p></div>
@@ -1382,6 +1408,8 @@ export default function ArtistPage() {
                         </div>
                         <p className="mt-4 text-[10px] leading-5 text-muted">This estimate is private to your authenticated studio. It is never included in public artwork details, the cart or customer invoices.</p>
                       </section>
+
+                      )}
 
                       {/* LISTING PRICE */}
 
@@ -1557,9 +1585,7 @@ export default function ArtistPage() {
                         <Wallet size={13} />
 
                         Sales &amp; Payouts •{' '}
-                        {artist?.is_founding_artist
-                          ? 'Founding Artist · 80% Artist Share'
-                          : 'Artist · 75% Artist Share'}
+                        {artist?.creator_role === 'Photographer' ? 'Photographer edition fees' : (artist?.is_founding_artist ? 'Founding Artist · 80% Artist Share' : 'Artist · 75% Artist Share')}
                       </p>
 
                       <h2
@@ -2059,11 +2085,12 @@ export default function ArtistPage() {
                       </div>
                       <span className={`rounded-full px-3 py-1 text-[10px] font-bold uppercase tracking-wider ${artist.signature_storage_path ? 'bg-green-50 text-green-800' : 'bg-[#F3ECE1] text-[#7C6547]'}`}>{artist.signature_storage_path ? 'Signature saved' : 'Signature not added'}</span>
                     </div>
+                    {artist.signature_storage_path && <div className="mt-4 flex items-center gap-4 rounded-xl border border-[#D9C6A6] bg-white/70 p-3"><div className="flex h-16 w-44 items-center justify-center rounded-lg bg-[#f7f2ea] p-2">{artist.signature_preview_url ? <img src={artist.signature_preview_url} alt="Saved artist signature" className="max-h-full max-w-full object-contain" /> : <span className="text-[10px] text-muted">Preview unavailable</span>}</div><div className="min-w-0"><p className="text-xs font-semibold">Saved COA signature</p><p className="mt-1 text-[10px] leading-5 text-muted">Transparent ink artwork · 30 × 10 mm existing COA template slot</p><button type="button" disabled={signatureBusy || isSuspended} onClick={deleteArtistSignature} className="mt-2 text-[10px] font-bold uppercase tracking-wider text-[#965341] underline">Delete Signature</button></div></div>}
                     <div className="mt-3 flex flex-wrap items-center gap-3">
-                      <label className="min-w-0 flex-1 text-xs"><span className="sr-only">Choose handwritten signature image</span><input type="file" accept="image/png,image/jpeg,image/webp" className="block w-full text-xs" onChange={(event) => { setSignatureFile(event.target.files?.[0] || null); setSignatureStatus(''); }} /><small className="mt-1 block text-muted">JPG, PNG or WEBP · up to 8 MB · use a clear dark signature on light paper.</small></label>
-                      <button type="button" disabled={!signatureFile || signatureBusy || isSuspended} onClick={uploadArtistSignature} className="btn-primary inline-flex items-center gap-2">{signatureBusy ? 'Preparing & saving…' : artist.signature_storage_path ? 'Replace Signature' : 'Save Signature'}<PenLine size={14} /></button>
+                      <label className="inline-flex cursor-pointer items-center justify-center rounded-full border border-[#B88746] px-4 py-2.5 text-xs font-semibold text-[#795b37] hover:bg-[#f6eee4]">{artist.signature_storage_path ? 'Change Signature' : 'Choose Signature'}<input type="file" accept="image/png,image/jpeg,image/webp" className="sr-only" onChange={(event) => { const file = event.target.files?.[0] || null; if (file) { setSignatureCropSource(file); setSignatureFile(null); setSignatureStatus(''); } event.target.value = ''; }} /></label><small className="block w-full text-muted">JPG, PNG or WEBP · up to 8 MB · opens a square cutout editor with zoom and drag positioning.</small>
+                      <button type="button" disabled={!signatureFile || signatureBusy || isSuspended} onClick={uploadArtistSignature} className="btn-primary inline-flex items-center gap-2">{signatureBusy ? 'Preparing & saving…' : artist.signature_storage_path ? 'Save Changed Signature' : 'Save Signature'}<PenLine size={14} /></button>
                     </div>
-                    {signatureFile && <p className="mt-2 text-xs text-muted">Selected: {signatureFile.name}</p>}
+                    {signatureFile && <p className="mt-2 text-xs font-semibold text-[#796044]">Cutout ready: {signatureFile.name}</p>}
                     {signatureStatus && <p className="mt-2 text-xs font-semibold text-green-800">{signatureStatus}</p>}
                   </div>
 
@@ -2164,9 +2191,7 @@ export default function ArtistPage() {
                             <input
                               type="file"
                               accept="image/jpeg,image/png,image/webp,image/avif"
-                              onChange={(e) => setProfilePhoto(
-                                e.target.files?.[0] || null
-                              )}
+                              onChange={(e) => { setProfilePhotoCropSource(e.target.files?.[0] || null); e.target.value = ''; }}
                               className="sr-only"
                             />
 
@@ -2430,9 +2455,8 @@ export default function ArtistPage() {
                             <label className="label">
                               Bank account number
 
-                              <input
+                              <PasswordInput
                                 className="field mt-1"
-                                type="password"
                                 inputMode="numeric"
                                 autoComplete="off"
                                 required
@@ -2450,9 +2474,8 @@ export default function ArtistPage() {
                             <label className="label">
                               Confirm bank account number
 
-                              <input
+                              <PasswordInput
                                 className="field mt-1"
-                                type="password"
                                 inputMode="numeric"
                                 autoComplete="off"
                                 required
@@ -2573,6 +2596,9 @@ export default function ArtistPage() {
           </>
         )}
 
+        {artist && <div className="mt-8"><AccountSettings accountType="artist" /></div>}
+        <ImageCropperModal file={signatureCropSource} shape="square" title="Signature cutout" onCancel={() => setSignatureCropSource(null)} onSave={(file) => { setSignatureFile(file); setSignatureCropSource(null); }} />
+        <ImageCropperModal file={profilePhotoCropSource} shape="circle" title="Circular creator profile photo" onCancel={() => setProfilePhotoCropSource(null)} onSave={(file) => { setProfilePhoto(file); setProfilePhotoCropSource(null); }} />
         <p className="mt-14 text-center text-[9px] uppercase tracking-[.2em] text-muted">
           Artiste · Painters &amp; Fine-Art Photographers
         </p>

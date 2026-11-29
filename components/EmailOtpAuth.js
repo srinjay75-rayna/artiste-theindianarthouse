@@ -14,6 +14,7 @@ import {
   UserRoundPlus,
 } from 'lucide-react';
 import { setPortalSession } from '@/lib/client-auth';
+import PasswordInput from '@/components/PasswordInput';
 
 const RESEND_SECONDS = 30;
 const MAX_SERVER_COOLDOWN_SECONDS = 120;
@@ -44,6 +45,12 @@ export default function EmailOtpAuth({ accountType = 'customer', onSent }) {
   const [notice, setNotice] = useState('');
 
   const isArtist = accountType === 'artist';
+  useEffect(() => {
+    if (!isArtist) return;
+    const discipline = new URLSearchParams(window.location.search).get('discipline');
+    if (String(discipline || '').toLowerCase() === 'photographer') setCreatorRole('Photographer');
+    else if (String(discipline || '').toLowerCase() === 'painter') setCreatorRole('Painter');
+  }, [isArtist]);
   const accountLabel = isArtist ? 'Artist' : 'Customer';
   const dashboardPath = isArtist ? '/artist' : '/account';
   const onboardingPath = isArtist ? '/artist/onboarding' : '/account/onboarding';
@@ -548,9 +555,8 @@ export default function EmailOtpAuth({ accountType = 'customer', onSent }) {
                   ? 'Create Password'
                   : 'Portal Password'}
 
-              <input
+              <PasswordInput
                 className="field mt-1"
-                type="password"
                 autoComplete={
                   mode === 'signup'
                     ? 'new-password'

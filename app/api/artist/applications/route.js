@@ -25,11 +25,24 @@ async function getArtist(supabase, user) {
 
 export async function POST(request) {
   const uploadedPaths = [];
+  let lockAcquired = false;
+  let applicationCreated = false;
+  let lockSupabase = null;
+  let lockArtistId = null;
   try {
     const user = await getUserFromRequest(request, { accountType: 'artist' });
     const supabase = requireServiceRole();
     const artist = await getArtist(supabase, user);
     if (!artist) return NextResponse.json({ error: 'Create your Creator profile before submitting the application.' }, { status: 404 });
+    if (artist.is_founding_artist === true) return NextResponse.json({ error: 'Your Founding Artist application is already approved. Duplicate applications are locked.' }, { status: 409 });
+
+    const { data: previousApplications, error: previousApplicationsError } = await supabase.from('artist_applications')
+      .select('id,application_status').eq('artist_id', artist.id).order('created_at', { ascending: false }).limit(1);
+    if (previousApplicationsError) throw previousApplicationsError;
+    const previousStatus = String(previousApplications?.[0]?.application_status || '').trim().toLowerCase().replaceAll(' ', '_');
+    if (previousApplications?.length && ['pending', 'submitted', 'under_review', 'approved'].includes(previousStatus)) {
+      return NextResponse.json({ error: previousStatus === 'approved' ? 'Your Founding Artist application is already approved. Duplicate applications are locked.' : 'Your Founding Artist application has already been submitted and is under review.' }, { status: 409 });
+    }
 
     const form = await request.formData();
     const fullName = String(form.get('full_name') || '').trim();
@@ -53,6 +66,22 @@ export async function POST(request) {
       if (!IMAGE_TYPES.has(photo.type) || photo.size > 8 * 1024 * 1024) return NextResponse.json({ error: 'Each artwork photo must be JPG, PNG, WEBP or AVIF and no larger than 8 MB.' }, { status: 400 });
     }
 
+    // Acquire a unique per-artist submission lock before uploading or inserting.
+    // This closes the race where two simultaneous POST requests pass the
+    // read-before-write duplicate check at the same time.
+    if (previousApplications?.length && ['declined', 'rejected', 'denied', 'withdrawn'].includes(previousStatus)) {
+      const { error: staleLockError } = await supabase.from('artist_application_submission_locks').delete().eq('artist_id', artist.id);
+      if (staleLockError) throw staleLockError;
+    }
+    const { error: acquireLockError } = await supabase.from('artist_application_submission_locks').insert({ artist_id: artist.id });
+    if (acquireLockError) {
+      if (acquireLockError.code === '23505') return NextResponse.json({ error: 'Your Founding Artist application is already being submitted or has already been submitted.' }, { status: 409 });
+      throw acquireLockError;
+    }
+    lockAcquired = true;
+    lockSupabase = supabase;
+    lockArtistId = artist.id;
+
     const artworkPhotos = [];
     for (const photo of photos) {
       const path = `applications/${artist.id}/${crypto.randomUUID()}.${IMAGE_EXTENSIONS[photo.type]}`;
@@ -66,6 +95,13 @@ export async function POST(request) {
       artworkPhotos.push(supabase.storage.from('paintings').getPublicUrl(path).data.publicUrl);
     }
 
+    const photographer = artist.creator_role === 'Photographer';
+    const agreementTexts = { ...AGREEMENT_TEXTS, ...(photographer ? {
+      original_work: 'I confirm that every submitted photograph is my original work and that I hold the rights to sell it.',
+      commission_and_payout: 'I agree to Artiste’s published grade-based artist fee, fulfilment and payout terms.',
+      secure_packing: 'I agree that Artiste’s print-lab team will coordinate archival production, bespoke framing and insured dispatch for collector editions.',
+      promotion_permission: 'I permit Artiste to use approved photograph previews and promotional material to market my editions.',
+    } : {}) };
     const application = {
       artist_id: artist.id,
       user_id: user.id,
@@ -79,11 +115,12 @@ export async function POST(request) {
       art_style_bio: bio,
       artwork_photos: artworkPhotos,
       agreements: agreementValues,
-      agreement_texts: Object.fromEntries(AGREEMENT_KEYS.map((key) => [key, agreementValues[key] ? AGREEMENT_TEXTS[key] : ''])),
+      agreement_texts: Object.fromEntries(AGREEMENT_KEYS.map((key) => [key, agreementValues[key] ? agreementTexts[key] : ''])),
       updated_at: new Date().toISOString(),
     };
     const { data: savedApplication, error: applicationError } = await supabase.from('artist_applications').insert(application).select('*').single();
     if (applicationError) throw applicationError;
+    applicationCreated = true;
 
     const { error: artistUpdateError } = await supabase.from('artists').update({
       artist_name: studioName,
@@ -99,8 +136,11 @@ export async function POST(request) {
 
     return NextResponse.json({ application: savedApplication, message: 'Your Founding Artist application has been submitted successfully.' }, { status: 201 });
   } catch (error) {
-    if (uploadedPaths.length) {
+    if (uploadedPaths.length && !applicationCreated) {
       try { await requireServiceRole().storage.from('paintings').remove(uploadedPaths); } catch {}
+    }
+    if (lockAcquired && !applicationCreated && lockSupabase && lockArtistId) {
+      try { await lockSupabase.from('artist_application_submission_locks').delete().eq('artist_id', lockArtistId); } catch {}
     }
     return NextResponse.json({ error: error.message || 'Could not submit the Artist application.' }, { status: 400 });
   }

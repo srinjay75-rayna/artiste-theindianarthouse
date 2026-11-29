@@ -62,7 +62,13 @@ export async function GET(request) {
         if (paintingsError) throw paintingsError;
       }
     }
-    if (artist) artist = { ...artist, avatar_url: artist.avatar_url || artist.profile_photo_url || '' };
+    if (artist) {
+      artist = { ...artist, avatar_url: artist.avatar_url || artist.profile_photo_url || '' };
+      if (artist.signature_storage_path) {
+        const { data: signedSignature } = await supabase.storage.from('coa-assets').createSignedUrl(artist.signature_storage_path, 60 * 60);
+        artist.signature_preview_url = signedSignature?.signedUrl || '';
+      }
+    }
     return NextResponse.json({ artist, ledger, payoutAccount, application, user: { id: user.id, email: user.email } });
   } catch (error) { return NextResponse.json({ error: error.message || 'Please verify your email and sign in.' }, { status: 401 }); }
 }

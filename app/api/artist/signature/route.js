@@ -53,9 +53,29 @@ export async function POST(request) {
       .update({ signature_storage_path: storagePath, updated_at: new Date().toISOString() })
       .eq('id', artist.id).eq('user_id', user.id);
     if (updateError) throw updateError;
-    return NextResponse.json({ ok: true, signature_storage_path: storagePath, message: 'Your transparent signature has been saved for Certificates of Authenticity.' });
+    const { data: signedPreview } = await supabase.storage.from('coa-assets').createSignedUrl(storagePath, 60 * 60);
+    return NextResponse.json({ ok: true, signature_storage_path: storagePath, signature_preview_url: signedPreview?.signedUrl || '', message: 'Your transparent signature has been saved for Certificates of Authenticity.' });
   } catch (error) {
     console.error('Artist COA signature upload failed:', error?.message || error);
     return NextResponse.json({ error: error.message || 'Could not save the Artist signature.' }, { status: 400 });
+  }
+}
+
+export async function DELETE(request) {
+  try {
+    const user = await getUserFromRequest(request, { accountType: 'artist' });
+    const supabase = requireServiceRole();
+    const artist = await findCurrentArtist(supabase, user);
+    if (!artist) return NextResponse.json({ error: 'Artist profile not found.' }, { status: 404 });
+    if (artist.signature_storage_path) {
+      const { error: removeError } = await supabase.storage.from('coa-assets').remove([artist.signature_storage_path]);
+      if (removeError) throw removeError;
+    }
+    const { error: updateError } = await supabase.from('artists').update({ signature_storage_path: '', updated_at: new Date().toISOString() }).eq('id', artist.id).eq('user_id', user.id);
+    if (updateError) throw updateError;
+    return NextResponse.json({ ok: true, signature_storage_path: '', signature_preview_url: '', message: 'Your saved signature has been deleted.' });
+  } catch (error) {
+    console.error('Artist COA signature delete failed:', error?.message || error);
+    return NextResponse.json({ error: error.message || 'Could not delete the Artist signature.' }, { status: 400 });
   }
 }

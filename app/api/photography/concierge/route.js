@@ -22,7 +22,7 @@ export async function POST(request) {
     const host = process.env.SMTP_HOST, port = Number(process.env.SMTP_PORT || 587), user = process.env.SMTP_USER, pass = process.env.SMTP_PASS;
     if (host && user && pass && Number.isInteger(port)) {
       const tx = nodemailer.createTransport({ host, port, secure: port === 465, requireTLS: port !== 465, auth: { user, pass }, connectionTimeout: 10000, greetingTimeout: 10000, socketTimeout: 20000 });
-      await tx.sendMail({ from: process.env.SMTP_FROM || `Artiste <${user}>`, to: 'artiste.galleryindia@gmail.com', subject: `Grade V Royal 1-of-1 enquiry · ${painting.title}`, text: `New private concierge inquiry\nArtwork: ${painting.title}\nArtist: ${painting.artist_name}\nName: ${fullName}\nEmail: ${email}\nPhone: ${phone || 'Not supplied'}\n\nInquiry:\n${inquiry}\n\nRecord: ${data.id}` });
+      await tx.sendMail({ from: process.env.SMTP_FROM || `Artiste <${user}>`, to: 'artiste.galleryindia@gmail.com', subject: `Custom-size photography enquiry · ${painting.title}`, text: `New private concierge inquiry\nArtwork: ${painting.title}\nArtist: ${painting.artist_name}\nName: ${fullName}\nEmail: ${email}\nPhone: ${phone || 'Not supplied'}\n\nInquiry:\n${inquiry}\n\nRecord: ${data.id}` });
       emailSent = true;
     }
     return NextResponse.json({ ok: true, emailSent, message: 'Your private concierge inquiry has been recorded.' }, { status: 201 });

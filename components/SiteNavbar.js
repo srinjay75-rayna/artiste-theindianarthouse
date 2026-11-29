@@ -15,6 +15,7 @@ import {
   MapPin,
   FileText,
   ShieldCheck,
+  Settings,
 } from 'lucide-react';
 
 import {
@@ -390,7 +391,7 @@ export default function SiteNavbar() {
     { label: 'Collection', href: '/#gallery' },
     { label: 'Our Artists', href: '/artists' },
     { label: 'Journal', href: '/#journal' },
-    { label: 'Sell Art', href: '/artist' },
+    { label: 'Sell Art', href: '/sell-art' },
   ];
 
   const customerLinks = [
@@ -616,7 +617,7 @@ export default function SiteNavbar() {
                             setProfileOpen(false);
                             setMobileOpen(false);
                             if (pathname === '/account') {
-                              const targetTab = href.endsWith('#orders') ? 'orders' : 'details';
+                              const targetTab = href.endsWith('#orders') ? 'orders' : href.endsWith('#settings') ? 'settings' : 'details';
                               event.preventDefault();
                               const nextUrl = `/account${window.location.search}#${targetTab}`;
                               if (window.location.pathname + window.location.search + window.location.hash !== nextUrl) {
@@ -648,6 +649,9 @@ export default function SiteNavbar() {
                       ))}
 
                     </div>
+                    <Link href={identity.kind === 'creator' ? '/artist#settings' : '/account#settings'} role="menuitem" onClick={() => { setProfileOpen(false); setMobileOpen(false); }} className="flex items-center gap-3 border-t border-[#D9C6A6]/70 px-4 py-3 text-xs font-medium text-[#45534B] transition hover:bg-[#F3ECE1] hover:text-[#B85D3B]">
+                      <Settings size={15} strokeWidth={1.7}/> Settings
+                    </Link>
 
                     <button
                       type="button"

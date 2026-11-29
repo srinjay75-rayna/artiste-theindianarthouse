@@ -19,6 +19,7 @@ import {
 } from '@/lib/client-auth';
 import EmailOtpAuth from '@/components/EmailOtpAuth';
 import IndianAddressForm from '@/components/IndianAddressForm';
+import AccountSettings from '@/components/AccountSettings';
 
 const blank = {
   full_name: '',
@@ -56,6 +57,7 @@ export default function AccountPage() {
     const requested = String(value || '').toLowerCase();
     if (requested === 'orders' || requested === 'my orders') return 'My Orders';
     if (requested === 'details' || requested === 'my details' || requested === 'profile') return 'My Details';
+    if (requested === 'settings') return 'Settings';
     return '';
   };
 
@@ -63,7 +65,7 @@ export default function AccountPage() {
     const nextTab = normaliseAccountTab(value);
     if (!nextTab) return;
     if (shouldScroll) {
-      pendingScrollTargetRef.current = nextTab === 'My Orders' ? 'orders' : 'details';
+      pendingScrollTargetRef.current = nextTab === 'My Orders' ? 'orders' : nextTab === 'Settings' ? 'settings' : 'details';
       setScrollRequest((current) => current + 1);
     }
     setTab(nextTab);
@@ -337,10 +339,10 @@ export default function AccountPage() {
             )}
 
             <div className="mt-6 flex flex-wrap gap-2">
-              {['My Orders', 'My Details'].map((name) => (
+              {['My Orders', 'My Details', 'Settings'].map((name) => (
                 <button
                   key={name}
-                  onClick={() => setTab(name)}
+                  onClick={() => { setTab(name); if (name === 'Settings') document.getElementById('settings')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }}
                   className={`rounded-full px-5 py-2 text-xs font-bold uppercase tracking-wider ${
                     tab === name
                       ? 'bg-ink text-white'
@@ -620,6 +622,7 @@ export default function AccountPage() {
                 )}
               </section>
             )}
+            <div className="mt-8"><AccountSettings accountType="customer" /></div>
           </>
         )}
 
