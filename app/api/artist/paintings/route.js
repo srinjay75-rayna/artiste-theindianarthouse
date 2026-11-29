@@ -3,7 +3,7 @@ import crypto from 'node:crypto';
 import { requireServiceRole } from '@/lib/supabase';
 import { getUserFromRequest } from '@/lib/auth-server';
 import { isArtistFoundingApproved } from '@/lib/artist-approval';
-import { calculatePhotographyGradePrices, getPrintLabCosts } from '@/lib/photography-pricing';
+import { calculatePhotographyGrade, validateGradeOneArtistFee } from '@/lib/pricingEngine';
 
 export const runtime = 'nodejs';
 const IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/avif']);
@@ -90,11 +90,18 @@ export async function POST(request) {
     const numeric = {};
     let artistFeeGrade1 = null;
     if (photographerStudio) {
-      artistFeeGrade1 = Number(form.get('artist_fee_grade_1'));
-      if (!Number.isFinite(artistFeeGrade1) || artistFeeGrade1 <= 0 || artistFeeGrade1 > 100000000) return NextResponse.json({ error: 'Enter a valid positive Grade I Artist Fee.' }, { status: 400 });
-      const gradeOne = calculatePhotographyGradePrices(artistFeeGrade1, getPrintLabCosts())[0];
+      try {
+        artistFeeGrade1 = validateGradeOneArtistFee(form.get('artist_fee_grade_1'), Boolean(artist.experience_years_15_plus));
+      } catch (feeError) {
+        return NextResponse.json({ error: feeError.message }, { status: 400 });
+      }
+      const gradeOne = calculatePhotographyGrade(artistFeeGrade1, 1);
       numeric.price = gradeOne.collector_price;
       numeric.weight_kg = 1; numeric.length_cm = 48; numeric.breadth_cm = 36; numeric.height_cm = 6;
+      const { error: artistFeeSaveError } = await supabase.from('artists')
+        .update({ grade_1_artist_fee: artistFeeGrade1 })
+        .eq('id', artist.id);
+      if (artistFeeSaveError) throw artistFeeSaveError;
     } else {
       for (const field of ['price', 'length_cm', 'breadth_cm', 'height_cm', 'weight_kg']) {
         numeric[field] = Number(form.get(field));
@@ -114,7 +121,7 @@ export async function POST(request) {
     }
     const { data, error } = await supabase.from('paintings').insert({
       title, medium, dimensions, description, framed_status: framedStatus, delivery_format: deliveryFormat, delivery_format_other: deliveryFormatOther, packing_mode: packingMode, gallery_images: galleryImages, certificate_id: `ART-COA-${crypto.randomUUID().replaceAll('-', '').slice(0, 12).toUpperCase()}`,
-      category, ...numeric, image_url: galleryImages[0], stock_quantity: stockQuantity, edition_details: photographerStudio ? 'Limited edition · 30 / 20 / 10 / 5 copies by grade' : editionDetails, print_details: photographerStudio ? 'Hahnemühle archival fine-art print and luxury framing by selected collector grade' : printDetails, artist_fee_grade_1: artistFeeGrade1, print_lab_managed: photographerStudio, is_sold: false,
+      category, ...numeric, image_url: galleryImages[0], stock_quantity: stockQuantity, edition_details: photographerStudio ? 'Limited edition · 30 / 20 / 10 / 5 / 3 copies by grade' : editionDetails, print_details: photographerStudio ? 'Hahnemühle archival fine-art print and bespoke museum framing by selected collector grade' : printDetails, artist_fee_grade_1: artistFeeGrade1, grade_1_artist_fee: artistFeeGrade1, print_lab_managed: photographerStudio, is_sold: false,
       artist_id: artist.id, artist_name: artist.artist_name, avatar_url: artist.avatar_url || artist.profile_photo_url || '', is_approved: true, pickup_pincode: null, pickup_location: 'Primary',
     }).select('*').single();
     if (error) throw error;
@@ -123,6 +130,8 @@ export async function POST(request) {
       const rows = [{ grade: 1, edition_limit: 30 }, { grade: 2, edition_limit: 20 }, { grade: 3, edition_limit: 10 }, { grade: 4, edition_limit: 5 }].map((grade) => ({ painting_id: data.id, ...grade }));
       const { error: editionError } = await supabase.from('photography_editions').upsert(rows, { onConflict: 'painting_id,grade', ignoreDuplicates: true });
       if (editionError) { await supabase.from('paintings').delete().eq('id', data.id); throw editionError; }
+      const { error: sovereignEditionError } = await supabase.from('photography_grade5_editions').upsert({ painting_id: data.id, edition_limit: 3 }, { onConflict: 'painting_id', ignoreDuplicates: true });
+      if (sovereignEditionError) { await supabase.from('paintings').delete().eq('id', data.id); throw sovereignEditionError; }
     }
 
     if (!artist.is_approved) {

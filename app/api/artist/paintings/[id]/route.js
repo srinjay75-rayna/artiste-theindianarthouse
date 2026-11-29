@@ -60,7 +60,10 @@ export async function PATCH(request, { params }) {
       if (body.gallery_images !== undefined) requestedGalleryImages = body.gallery_images;
     }
 
-    const allowed = ['title', 'medium', 'dimensions', 'description', 'framed_status', 'price', 'weight_kg', 'length_cm', 'breadth_cm', 'height_cm', 'category', 'edition_details', 'print_details', 'delivery_format', 'delivery_format_other', 'packing_mode'];
+    if (artist.creator_role === 'Photographer' && body.price !== undefined) {
+      return NextResponse.json({ error: 'Photography edition retail prices are calculated from your Grade I Artist Fee and cannot be edited directly.' }, { status: 400 });
+    }
+    const allowed = ['title', 'medium', 'dimensions', 'description', 'framed_status', ...(artist.creator_role === 'Photographer' ? [] : ['price']), 'weight_kg', 'length_cm', 'breadth_cm', 'height_cm', 'category', 'edition_details', 'print_details', 'delivery_format', 'delivery_format_other', 'packing_mode'];
     const update = {};
     for (const key of allowed) if (body[key] !== undefined) update[key] = body[key];
     if (update.framed_status !== undefined && !['Framed', 'Unframed'].includes(update.framed_status)) return NextResponse.json({ error: 'Choose Framed or Unframed.' }, { status: 400 });

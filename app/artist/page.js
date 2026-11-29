@@ -27,7 +27,6 @@ import FoundingArtistApplication from '@/components/FoundingArtistApplication';
 import ImageCropperModal from '@/components/ImageCropperModal';
 import AccountSettings from '@/components/AccountSettings';
 import PasswordInput from '@/components/PasswordInput';
-import { calculatePhotographyGradePrices } from '@/lib/photography-pricing';
 
 const ArtistPrivateEarnings = dynamic(
   () => import('@/components/ArtistPrivateEarnings'),
@@ -125,6 +124,8 @@ export default function ArtistPage() {
   const [signatureCropSource, setSignatureCropSource] = useState(null);
   const [signatureBusy, setSignatureBusy] = useState(false);
   const [signatureStatus, setSignatureStatus] = useState('');
+  const [photographyPayouts, setPhotographyPayouts] = useState([]);
+  const [experienceSaving, setExperienceSaving] = useState(false);
 
   const [form, setForm] = useState(artworkBlank);
   const [photos, setPhotos] = useState([]);
@@ -257,6 +258,49 @@ export default function ArtistPage() {
     return data;
   }
 
+  async function updatePhotographerExperience(value) {
+    if (experienceSaving) return;
+    setExperienceSaving(true);
+    setError('');
+    try {
+      const result = await api('/api/artist/photography-pricing', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ experience_years_15_plus: value === 'true', grade_1_artist_fee: form.artist_fee_grade_1 }),
+      });
+      setArtist((current) => current ? { ...current, experience_years_15_plus: result.experience_years_15_plus, grade_1_artist_fee: result.grade_1_artist_fee } : current);
+      setPhotographyPayouts([]);
+      setNotice(result.message || 'Photography experience saved.');
+    } catch (err) {
+      setError(err.message || 'Could not update photography experience.');
+    } finally {
+      setExperienceSaving(false);
+    }
+  }
+
+  useEffect(() => {
+    if (artist?.creator_role !== 'Photographer') {
+      setPhotographyPayouts([]);
+      return undefined;
+    }
+    const fee = Number(form.artist_fee_grade_1);
+    const cap = artist.experience_years_15_plus ? 2000 : 1500;
+    if (!Number.isFinite(fee) || fee < 1000 || fee > cap) {
+      setPhotographyPayouts([]);
+      return undefined;
+    }
+    let active = true;
+    const timer = setTimeout(async () => {
+      try {
+        const result = await api(`/api/artist/photography-pricing?grade_1_artist_fee=${encodeURIComponent(fee)}`);
+        if (active) setPhotographyPayouts(result.payouts || []);
+      } catch {
+        if (active) setPhotographyPayouts([]);
+      }
+    }, 250);
+    return () => { active = false; clearTimeout(timer); };
+  }, [form.artist_fee_grade_1, artist?.id, artist?.creator_role, artist?.experience_years_15_plus]);
+
   /* ==========================================
      LOAD ARTIST PROFILE AND STUDIO DATA
   ========================================== */
@@ -280,9 +324,13 @@ export default function ArtistPage() {
       setApplication(data.application || null);
       setLedger(data.ledger || []);
 
-      setForm((current) => current.title || current.medium || current.price
-        ? current
-        : { ...current, category: data.artist?.creator_role === 'Photographer' ? 'Photography' : 'Painting' });
+      setForm((current) => ({
+        ...current,
+        category: current.title || current.medium || current.price
+          ? current.category
+          : (data.artist?.creator_role === 'Photographer' ? 'Photography' : current.category),
+        artist_fee_grade_1: current.artist_fee_grade_1 || String(data.artist?.grade_1_artist_fee ?? '1000'),
+      }));
 
       const complete = Boolean(
         data.artist?.artist_name &&
@@ -395,6 +443,7 @@ export default function ArtistPage() {
       setAchievements([]);
       setSignatureFile(null);
       setSignatureStatus('');
+      setPhotographyPayouts([]);
       setPayoutAccount(null);
       setPayoutForm(payoutBlank);
       setVerifiedIfsc(null);
@@ -724,6 +773,15 @@ export default function ArtistPage() {
     const photoLimit = photographerStudio ? 4 : (form.category === 'Photography' ? 2 : 4);
     const minimumPhotos = photographerStudio ? 3 : 1;
 
+    if (photographerStudio) {
+      const gradeOneFee = Number(form.artist_fee_grade_1);
+      const maximumFee = artist?.experience_years_15_plus ? 2000 : 1500;
+      if (!Number.isFinite(gradeOneFee) || gradeOneFee < 1000 || gradeOneFee > maximumFee) {
+        setError(`Your Grade I Artist Fee must be between ₹1,000 and ₹${maximumFee.toLocaleString('en-IN')} for the selected experience band.`);
+        return;
+      }
+    }
+
     if (photos.length < minimumPhotos || photos.length > photoLimit) {
       setError(
         `Choose between ${minimumPhotos} and ${photoLimit} photos for this ${form.category === 'Photography' ? 'Fine-Art Photography' : 'Original Painting'}.`
@@ -909,6 +967,7 @@ export default function ArtistPage() {
     const data = new FormData();
 
     Object.entries(draft).forEach(([key, value]) => {
+      if (artist?.creator_role === 'Photographer' && key === 'price') return;
       data.set(key, String(value ?? ''));
     });
 
@@ -998,6 +1057,7 @@ export default function ArtistPage() {
       setAchievements([]);
       setSignatureFile(null);
       setSignatureStatus('');
+      setPhotographyPayouts([]);
       setPayoutAccount(null);
       setPayoutForm(payoutBlank);
       setVerifiedIfsc(null);
@@ -1215,8 +1275,15 @@ export default function ArtistPage() {
                       <form onSubmit={uploadArtwork} className="mt-5 grid gap-4">
                         <div className="rounded-2xl border border-[#D9C6A6] bg-white/70 p-4">
                           <p className="eyebrow">Fine-Art Photography · Simple listing</p>
-                          <p className="mt-1 text-xs leading-5 text-muted">Set your Grade I artist fee once. The other collector grades scale automatically; your full proportional artist fee remains yours.</p>
+                          <p className="mt-1 text-xs leading-5 text-muted">Choose your professional experience band, then enter only your desired Grade I Artist Fee. Your guaranteed payout for each edition is shown below.</p>
                         </div>
+                        <label className="label">Professional Photography Experience
+                          <select className="field mt-1" value={artist?.experience_years_15_plus ? 'true' : 'false'} disabled={experienceSaving || isSuspended} onChange={(event) => updatePhotographerExperience(event.target.value)}>
+                            <option value="false">Under 15 Years</option>
+                            <option value="true">15 Years or More</option>
+                          </select>
+                          <small className="mt-1 block text-muted">{experienceSaving ? 'Saving experience band…' : artist?.experience_years_15_plus ? 'Grade I Artist Fee ceiling: ₹2,000' : 'Grade I Artist Fee ceiling: ₹1,500'}</small>
+                        </label>
                         <input type="hidden" name="category" value="Photography" />
                         <label className="label">Photograph Title
                           <input className="field mt-1" required maxLength={120} value={form.title} onChange={(e) => setForm((current) => ({ ...current, category: 'Photography', title: e.target.value }))} />
@@ -1228,10 +1295,11 @@ export default function ArtistPage() {
                           <input id="artist-painting-photo" type="file" accept="image/jpeg,image/png,image/webp,image/avif" multiple required onChange={(e) => setPhotos(Array.from(e.target.files || []).slice(0, 4))} className="mt-2 block w-full text-xs" />
                           <small className="mt-1 block text-muted">Upload 3–4 JPG, PNG, WEBP or AVIF images · maximum 8 MB each. {photos.length} selected.</small>
                         </label>
-                        <label className="label">Your Desired Artist Fee for Grade I (12 × 18 in, Edition of 30) in ₹
-                          <input className="field mt-1" type="number" min="1" step="0.01" required value={form.artist_fee_grade_1} onChange={(e) => setForm((current) => ({ ...current, artist_fee_grade_1: e.target.value }))} placeholder="Enter your Grade I artist fee" />
+                        <label className="label">Your Desired Artist Fee for Grade I (12 × 18 in · Edition of 30) in ₹
+                          <input className="field mt-1" type="number" min="1000" max={artist?.experience_years_15_plus ? 2000 : 1500} step="1" required value={form.artist_fee_grade_1} onChange={(e) => setForm((current) => ({ ...current, artist_fee_grade_1: e.target.value }))} placeholder="₹1,000 minimum" />
+                          <small className="mt-1 block text-muted">Minimum ₹1,000 · Maximum ₹{(artist?.experience_years_15_plus ? 2000 : 1500).toLocaleString('en-IN')}</small>
                         </label>
-                        {form.artist_fee_grade_1 && Number(form.artist_fee_grade_1) > 0 && <div className="rounded-2xl border border-[#D9C6A6] bg-[#FAF6F0] p-4"><p className="eyebrow">Live collector price preview</p><div className="mt-3 grid gap-2">{calculatePhotographyGradePrices(form.artist_fee_grade_1).map((grade) => <div key={grade.grade} className="flex flex-wrap items-center justify-between gap-2 border-b border-[#e9dfd2] pb-2 text-xs"><span><b>{grade.label}</b> · {grade.size} · Edition of {grade.edition}<small className="block text-muted">Artist fee {money(grade.artist_fee)} + print lab &amp; framing {money(grade.lab_cost)}</small></span><b className="text-base text-clay">{money(grade.collector_price)}</b></div>)}</div><p className="mt-2 text-[10px] leading-5 text-muted">Print lab and framing costs are controlled by the Artiste environment settings and can be updated site-wide.</p></div>}
+                        {photographyPayouts.length > 0 && <div className="rounded-2xl border border-[#D9C6A6] bg-[#FAF6F0] p-4"><p className="eyebrow">Your guaranteed artist payout</p><div className="mt-3 grid gap-2">{photographyPayouts.map((grade) => <div key={grade.grade} className="flex flex-wrap items-center justify-between gap-2 border-b border-[#e9dfd2] pb-2 text-xs"><span><b>Grade {['I','II','III','IV','V'][grade.grade - 1]}</b> · {['The Collector’s Sheet','The Gallery Frame','The Atelier Canvas','The Museum Shadow Box','The Sovereign Edition'][grade.grade - 1]}<small className="block text-muted">{['12 × 18 in · Edition of 30','16 × 24 in · Edition of 20','24 × 36 in · Edition of 10','30 × 45 in · Edition of 5','36 × 54 in · Edition of 3'][grade.grade - 1]}</small></span><b className="text-base text-clay">{money(grade.artist_payout)}</b></div>)}</div></div>}
                         <button disabled={busy || isSuspended} className="btn-primary inline-flex items-center justify-center gap-2">{busy ? 'Publishing…' : isSuspended ? 'Studio suspended' : 'Publish Photography'} <ArrowUpRight size={15} /></button>
                       </form>
                     ) : (
@@ -1806,22 +1874,27 @@ export default function ArtistPage() {
                                       </select>
                                     </label>
 
-                                    <label className="label">
-                                      Price (₹)
-
-                                      <input
-                                        className="field mt-1"
-                                        type="number"
-                                        min="1"
-                                        step="0.01"
-                                        required
-                                        value={paintingEditForm.price || ''}
-                                        onChange={(e) => setPaintingEditForm((current) => ({
-                                          ...current,
-                                          price: e.target.value,
-                                        }))}
-                                      />
-                                    </label>
+                                    {artist?.creator_role === 'Photographer' ? (
+                                      <p className="rounded-lg border border-[#D9C6A6] bg-[#FAF7F1] p-3 text-xs leading-5 text-[#675B4C]">
+                                        Photography edition retail prices are calculated privately from your saved Grade I Artist Fee. You do not need to enter or edit a retail price here.
+                                      </p>
+                                    ) : (
+                                      <label className="label">
+                                        Price (₹)
+                                        <input
+                                          className="field mt-1"
+                                          type="number"
+                                          min="1"
+                                          step="0.01"
+                                          required
+                                          value={paintingEditForm.price || ''}
+                                          onChange={(e) => setPaintingEditForm((current) => ({
+                                            ...current,
+                                            price: e.target.value,
+                                          }))}
+                                        />
+                                      </label>
+                                    )}
 
                                   </div>
 

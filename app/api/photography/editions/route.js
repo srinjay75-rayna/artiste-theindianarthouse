@@ -7,9 +7,15 @@ export async function GET(request) {
     const paintingId = String(new URL(request.url).searchParams.get('paintingId') || '').trim();
     if (!/^[0-9a-f-]{20,40}$/i.test(paintingId)) return NextResponse.json({ error: 'A valid artwork ID is required.' }, { status: 400 });
     const supabase = requireServiceRole();
-    const { data, error } = await supabase.from('photography_editions').select('grade,edition_limit,sold_count').eq('painting_id', paintingId).order('grade');
+    const [{ data, error }, { data: sovereign, error: sovereignError }] = await Promise.all([
+      supabase.from('photography_editions').select('grade,edition_limit,sold_count').eq('painting_id', paintingId).order('grade'),
+      supabase.from('photography_grade5_editions').select('edition_limit,sold_count').eq('painting_id', paintingId).maybeSingle(),
+    ]);
     if (error) throw error;
-    return NextResponse.json({ editions: data || [] }, { headers: { 'Cache-Control': 'no-store, max-age=0' } });
+    if (sovereignError) throw sovereignError;
+    const editions = [...(data || [])];
+    if (sovereign) editions.push({ grade: 5, edition_limit: sovereign.edition_limit, sold_count: sovereign.sold_count });
+    return NextResponse.json({ editions }, { headers: { 'Cache-Control': 'no-store, max-age=0' } });
   } catch (error) {
     return NextResponse.json({ error: error.message || 'Could not load edition availability.' }, { status: 500 });
   }

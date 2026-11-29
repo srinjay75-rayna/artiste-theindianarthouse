@@ -5,7 +5,8 @@ import { getCourierRatesByPickup, groupPaintingsByPickup } from '@/lib/shiprocke
 import { getUserFromRequest } from '@/lib/auth-server';
 import { normaliseIndianPhone } from '@/lib/india-address';
 import { calculatePartnerPackingCharge } from '@/lib/packing';
-import { calculatePhotographyGradePrices, getPrintLabCosts, photographyGrade } from '@/lib/photography-pricing';
+import { photographyGrade } from '@/lib/photography-pricing';
+import { calculatePhotographyGrade, validateGradeOneArtistFee } from '@/lib/pricingEngine';
 
 export const runtime = 'nodejs';
 const money = (value) => Math.round(Number(value || 0) * 100) / 100;
@@ -54,7 +55,7 @@ export async function POST(request) {
     const [{ data: profile, error: profileError }, { data: paintings, error: paintingError }] = await Promise.all([
       supabase.from('profiles').select('*').eq('id', user.id).maybeSingle(),
       supabase.from('paintings')
-        .select('id,title,medium,dimensions,price,weight_kg,length_cm,breadth_cm,height_cm,image_url,is_sold,is_approved,stock_quantity,artist_id,artist_name,category,edition_details,print_details,description,framed_status,certificate_id,gallery_images,delivery_format,delivery_format_other,packing_mode,artist_fee_grade_1,print_lab_managed')
+        .select('id,title,medium,dimensions,price,weight_kg,length_cm,breadth_cm,height_cm,image_url,is_sold,is_approved,stock_quantity,artist_id,artist_name,category,edition_details,print_details,description,framed_status,certificate_id,gallery_images,delivery_format,delivery_format_other,packing_mode,artist_fee_grade_1,grade_1_artist_fee,print_lab_managed')
         .in('id', ids).eq('is_sold', false).gt('stock_quantity', 0).eq('is_approved', true),
     ]);
     if (profileError) throw profileError;
@@ -76,7 +77,7 @@ export async function POST(request) {
     const artistIds = [...new Set(paintings.map((painting) => painting.artist_id).filter(Boolean))];
     const paintingIds = paintings.map((painting) => painting.id);
     const [{ data: artists, error: artistsError }, { data: payoutAccounts, error: payoutError }, { data: legacyOrigins, error: originError }] = await Promise.all([
-      artistIds.length ? supabase.from('artists').select('id,user_id,artist_name,creator_role,is_approved,is_founding_artist,commission_rate,pickup_contact_name,pickup_phone,pickup_address,pickup_landmark,pickup_locality,city,state,pickup_pincode,pickup_location').in('id', artistIds) : Promise.resolve({ data: [], error: null }),
+      artistIds.length ? supabase.from('artists').select('id,user_id,artist_name,creator_role,is_approved,is_founding_artist,commission_rate,pickup_contact_name,pickup_phone,pickup_address,pickup_landmark,pickup_locality,city,state,pickup_pincode,pickup_location,experience_years_15_plus,grade_1_artist_fee').in('id', artistIds) : Promise.resolve({ data: [], error: null }),
       artistIds.length ? supabase.from('artist_payout_accounts').select('artist_id,account_holder_name,bank_account_number_encrypted,bank_account_number_masked,ifsc_code,bank_name,branch_name,upi_id,verified_at').in('artist_id', artistIds) : Promise.resolve({ data: [], error: null }),
       supabase.from('painting_shipping_origins').select('painting_id,pickup_pincode,pickup_location').in('painting_id', paintingIds),
     ]);
@@ -97,7 +98,8 @@ export async function POST(request) {
         if (isPhotographer) {
           if (!payout?.verified_at) throw new Error(`The Photographer “${artist.artist_name}” must complete verified payout details before checkout.`);
           const grade = photographyGrade(photographyGradeById.get(String(painting.id)));
-          const pricing = calculatePhotographyGradePrices(painting.artist_fee_grade_1, getPrintLabCosts()).find((row) => row.grade === grade.grade);
+          const gradeOneFee = validateGradeOneArtistFee(artist.grade_1_artist_fee ?? painting.grade_1_artist_fee ?? painting.artist_fee_grade_1 ?? 1000, Boolean(artist.experience_years_15_plus));
+          const pricing = calculatePhotographyGrade(gradeOneFee, grade.grade);
           if (!pricing) throw new Error(`The Photographer “${artist.artist_name}” has not set a valid Grade I artist fee for “${painting.title}”.`);
           const printPin = String(process.env.PRINT_LAB_PICKUP_PIN || '').trim();
           if (!/^\d{6}$/.test(printPin)) throw new Error('PRINT_LAB_PICKUP_PIN must be configured as a valid 6-digit PIN code before photography checkout can continue.');
@@ -195,8 +197,8 @@ export async function POST(request) {
           edition_grade_name: item.selectedPhotographyGrade?.name || '', edition_size: item.selectedPhotographyGrade?.size || '',
           edition_limit: item.selectedPhotographyGrade?.edition || null,
           substrate_specs: item.selectedPhotographyGrade?.substrate || '',
-          framing_specs: item.selectedPhotographyGrade?.substrate || '',
-          photography_artist_fee: item.photographyPricing?.artist_fee || null,
+          framing_specs: item.selectedPhotographyGrade?.framing || '',
+          photography_artist_fee: item.photographyPricing?.artist_payout || null,
           print_lab_managed: Boolean(item.print_lab_managed),
           delivery_format: item.delivery_format || '', delivery_format_other: item.delivery_format_other || '',
           packing_mode: item.print_lab_managed ? 'print_lab' : (item.packing_mode || 'self'),
@@ -240,16 +242,19 @@ export async function POST(request) {
         certificate_id: painting.certificate_id || '',
         price,
         platform_fee: platformFee,
-        artist_payout: isPhotographerPrint ? money(painting.photographyPricing.artist_fee) : money(price - platformFee),
-        photography_artist_fee: isPhotographerPrint ? money(painting.photographyPricing.artist_fee) : null,
+        artist_payout: isPhotographerPrint ? money(painting.photographyPricing.artist_payout) : money(price - platformFee),
+        photography_artist_fee: isPhotographerPrint ? money(painting.photographyPricing.artist_payout) : null,
         photography_lab_cost: isPhotographerPrint ? money(painting.photographyPricing.lab_cost) : null,
+        photography_host_profit: isPhotographerPrint ? money(painting.photographyPricing.host_profit) : null,
+        photography_lab_cost_is_estimate: isPhotographerPrint ? Boolean(painting.photographyPricing.lab_cost_is_estimate) : false,
+        photography_pricing_mode: isPhotographerPrint ? painting.photographyPricing.pricing_mode : null,
         edition_grade: isPhotographerPrint ? painting.selectedPhotographyGrade.grade : null,
         edition_grade_name: isPhotographerPrint ? painting.selectedPhotographyGrade.name : '',
         edition_size: isPhotographerPrint ? painting.selectedPhotographyGrade.size : '',
         edition_limit: isPhotographerPrint ? painting.selectedPhotographyGrade.edition : null,
         edition_number: null,
         substrate_specs: isPhotographerPrint ? painting.selectedPhotographyGrade.substrate : '',
-        framing_specs: isPhotographerPrint ? painting.selectedPhotographyGrade.substrate : '',
+        framing_specs: isPhotographerPrint ? painting.selectedPhotographyGrade.framing : '',
         print_lab_managed: Boolean(isPhotographerPrint),
         image_url: painting.image_url,
         high_res_image_url: (Array.isArray(painting.gallery_images) && painting.gallery_images[0]) || painting.image_url || '',

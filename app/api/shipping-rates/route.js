@@ -3,7 +3,8 @@ import { requireServiceRole } from '@/lib/supabase';
 import { getCourierRatesByPickup, groupPaintingsByPickup } from '@/lib/shiprocket';
 import { calculatePartnerPackingCharge } from '@/lib/packing';
 import { getUserFromRequest } from '@/lib/auth-server';
-import { calculatePhotographyGradePrices, getPrintLabCosts, photographyGrade } from '@/lib/photography-pricing';
+import { photographyGrade } from '@/lib/photography-pricing';
+import { calculatePhotographyGrade, validateGradeOneArtistFee } from '@/lib/pricingEngine';
 import { enforceRateLimit, rateLimitJsonResponse, readJsonBody } from '@/lib/request-guard';
 
 export const runtime = 'nodejs';
@@ -25,14 +26,14 @@ export async function POST(request) {
 
     const supabase = requireServiceRole();
     const { data: paintings, error } = await supabase.from('paintings')
-      .select('id,title,price,weight_kg,length_cm,breadth_cm,height_cm,artist_id,artist_name,category,artist_fee_grade_1,print_lab_managed,is_sold,is_approved,stock_quantity,delivery_format,delivery_format_other,packing_mode')
+      .select('id,title,price,weight_kg,length_cm,breadth_cm,height_cm,artist_id,artist_name,category,artist_fee_grade_1,grade_1_artist_fee,print_lab_managed,is_sold,is_approved,stock_quantity,delivery_format,delivery_format_other,packing_mode')
       .in('id', ids).eq('is_sold', false).eq('is_approved', true).gt('stock_quantity', 0);
     if (error) throw error;
     if (!paintings || paintings.length !== ids.length) return NextResponse.json({ error: 'One or more artworks are sold or no longer available.' }, { status: 409 });
 
     const artistIds = [...new Set(paintings.map((painting) => painting.artist_id).filter(Boolean))];
     const [{ data: artists, error: artistError }, { data: accounts, error: accountError }, { data: legacyOrigins, error: originError }] = await Promise.all([
-      artistIds.length ? supabase.from('artists').select('id,artist_name,creator_role,is_approved,pickup_pincode,pickup_location,city,state').in('id', artistIds) : Promise.resolve({ data: [], error: null }),
+      artistIds.length ? supabase.from('artists').select('id,artist_name,creator_role,is_approved,pickup_pincode,pickup_location,city,state,experience_years_15_plus,grade_1_artist_fee').in('id', artistIds) : Promise.resolve({ data: [], error: null }),
       artistIds.length ? supabase.from('artist_payout_accounts').select('artist_id,verified_at').in('artist_id', artistIds) : Promise.resolve({ data: [], error: null }),
       supabase.from('painting_shipping_origins').select('painting_id,pickup_pincode,pickup_location').in('painting_id', ids),
     ]);
@@ -55,7 +56,8 @@ export async function POST(request) {
           const grade = photographyGrade(gradeById.get(String(painting.id)));
           const printPin = String(process.env.PRINT_LAB_PICKUP_PIN || '').trim();
           if (!/^\d{6}$/.test(printPin)) throw new Error('PRINT_LAB_PICKUP_PIN must be configured as a valid 6-digit PIN code before photography checkout can continue.');
-          const photographyPrice = calculatePhotographyGradePrices(painting.artist_fee_grade_1, getPrintLabCosts()).find((row) => row.grade === grade.grade);
+          const gradeOneFee = validateGradeOneArtistFee(artist.grade_1_artist_fee ?? painting.grade_1_artist_fee ?? painting.artist_fee_grade_1 ?? 1000, Boolean(artist.experience_years_15_plus));
+          const photographyPrice = calculatePhotographyGrade(gradeOneFee, grade.grade);
           if (!photographyPrice) throw new Error(`The Photographer has not configured a valid Grade I artist fee for “${painting.title}”.`);
           return {
             ...painting,

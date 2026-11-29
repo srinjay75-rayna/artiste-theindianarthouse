@@ -114,8 +114,6 @@ export async function GET(request, { params }) {
       coa_serial: item.coa_serial || item.certificate_id || '',
       substrate_specs: item.substrate_specs || '',
       framing_specs: item.framing_specs || '',
-      photography_artist_fee: Number(item.photography_artist_fee || item.artist_payout || 0),
-      photography_lab_cost: Number(item.photography_lab_cost || 0),
       print_lab_managed: Boolean(item.print_lab_managed),
     })) : (order.painting_id || order.painting_title ? [{
       id: order.painting_id || order.id,

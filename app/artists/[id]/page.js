@@ -27,7 +27,7 @@ export default async function ArtistCollectionPage({ params }) {
   if (!artist) notFound();
   artist.creator_role = artist.creator_role === 'Photographer' ? 'Photographer' : 'Painter';
 
-  const fullColumns = 'id,title,medium,dimensions,price,weight_kg,length_cm,breadth_cm,height_cm,image_url,is_sold,artist_id,artist_name,avatar_url,is_approved,category,stock_quantity,edition_details,print_details,gallery_images,framed_status,certificate_id,description,delivery_format,delivery_format_other,artist_fee_grade_1,print_lab_managed,created_at';
+  const fullColumns = 'id,title,medium,dimensions,price,weight_kg,length_cm,breadth_cm,height_cm,image_url,is_sold,artist_id,artist_name,avatar_url,is_approved,category,stock_quantity,edition_details,print_details,gallery_images,framed_status,certificate_id,description,delivery_format,delivery_format_other,created_at';
   const legacyColumns = 'id,title,medium,dimensions,price,image_url,is_sold,artist_id,artist_name,avatar_url,is_approved,created_at';
   // Retry with the core legacy projection if an older database has not yet
   // applied one of the optional photography / stock columns.
