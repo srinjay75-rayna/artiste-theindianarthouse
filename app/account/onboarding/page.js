@@ -146,7 +146,7 @@ export default function CustomerOnboardingPage() {
       <label className="label">+91 Mobile Number<div className="mt-1 flex items-center rounded-xl border border-[#D9C6A6] bg-[#FAF6F0] px-3"><span className="mr-2 text-sm text-muted">+91</span><input className="w-full bg-transparent py-3 text-sm outline-none" type="tel" inputMode="numeric" autoComplete="tel-national" required pattern="[0-9]{10}" maxLength={10} value={normaliseIndianPhone(profile.phone)} onChange={(e) => updatePhone(e.target.value)} placeholder="10-digit mobile number" /></div><span className="mt-1 block text-[10px] font-normal normal-case tracking-normal text-muted">Enter or confirm the mobile number you want associated with your orders.</span></label>
       <h2 className="flex items-center gap-2 font-display text-2xl"><MapPin size={19} className="text-clay" /> Shipping Address</h2>
       <IndianAddressForm value={profile} onChange={(patch) => setProfile((current) => ({ ...current, ...patch }))} showContact={false} addressLabel="Full street address" />
-      <button disabled={busy} className="btn-primary flex items-center justify-center gap-2">{busy ? 'Saving your address…' : 'Save address & continue'} <ArrowUpRight size={15} /></button>
+      <button disabled={busy} aria-busy={busy} className="btn-primary flex items-center justify-center gap-2">{busy ? <><span className="inline-spinner"/> Saving your address…</> : <>Save address &amp; continue <ArrowUpRight size={15}/></>}</button>
       <p className="text-center text-[10px] leading-5 text-muted">Your phone, landmark, address and order history are private to your verified Customer account.</p>
     </form>
   </div></main>;

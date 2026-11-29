@@ -5,6 +5,7 @@ import { calculatePartnerPackingCharge } from '@/lib/packing';
 import { getUserFromRequest } from '@/lib/auth-server';
 import { photographyGrade } from '@/lib/photography-pricing';
 import { calculatePhotographyGrade, validateGradeOneArtistFee } from '@/lib/pricingEngine';
+import { effectiveDiscountSettings, effectiveHostProfitOverrides, isDiscountCurrentlyActive, isPhotographyGradeReleased } from '@/lib/photography-commerce';
 import { enforceRateLimit, rateLimitJsonResponse, readJsonBody } from '@/lib/request-guard';
 
 export const runtime = 'nodejs';
@@ -43,6 +44,21 @@ export async function POST(request) {
     const artistMap = new Map((artists || []).map((artist) => [artist.id, artist]));
     const accountMap = new Map((accounts || []).map((account) => [account.artist_id, account]));
     const originMap = new Map((legacyOrigins || []).map((origin) => [origin.painting_id, origin]));
+    const photographyPaintingIds = paintings
+      .filter((painting) => artistMap.get(painting.artist_id)?.creator_role === 'Photographer' && painting.category === 'Photography')
+      .map((painting) => painting.id);
+    let globalCommerce = null;
+    let artworkCommerceMap = new Map();
+    if (photographyPaintingIds.length) {
+      const [{ data: globalRow, error: globalError }, { data: artworkRows, error: artworkSettingsError }] = await Promise.all([
+        supabase.from('photography_global_settings').select('*').eq('id', 1).maybeSingle(),
+        supabase.from('photography_artwork_settings').select('*').in('painting_id', photographyPaintingIds),
+      ]);
+      if (globalError) throw globalError;
+      if (artworkSettingsError) throw artworkSettingsError;
+      globalCommerce = globalRow || {};
+      artworkCommerceMap = new Map((artworkRows || []).map((row) => [String(row.painting_id), row]));
+    }
 
     const enriched = paintings.map((painting) => {
       const parsedWeight = painting.weight_kg === null || painting.weight_kg === undefined || painting.weight_kg === '' ? NaN : Number(painting.weight_kg);
@@ -57,7 +73,16 @@ export async function POST(request) {
           const printPin = String(process.env.PRINT_LAB_PICKUP_PIN || '').trim();
           if (!/^\d{6}$/.test(printPin)) throw new Error('PRINT_LAB_PICKUP_PIN must be configured as a valid 6-digit PIN code before photography checkout can continue.');
           const gradeOneFee = validateGradeOneArtistFee(artist.grade_1_artist_fee ?? painting.grade_1_artist_fee ?? painting.artist_fee_grade_1 ?? 1000, Boolean(artist.experience_years_15_plus));
-          const photographyPrice = calculatePhotographyGrade(gradeOneFee, grade.grade);
+          const artworkSettings = artworkCommerceMap.get(String(painting.id)) || {};
+          if (!isPhotographyGradeReleased(artworkSettings.edition_release_mode, grade.grade)) {
+            throw new Error(`This artwork is currently released only in ${artworkSettings.edition_release_mode === 'grade_5' ? 'Grade V' : 'Grade IV and Grade V'} formats.`);
+          }
+          const commerceSettings = { global: globalCommerce || {}, artwork: artworkSettings };
+          const discount = effectiveDiscountSettings(commerceSettings);
+          const photographyPrice = calculatePhotographyGrade(gradeOneFee, grade.grade, {
+            hostProfitOverrides: effectiveHostProfitOverrides(commerceSettings),
+            discountPercent: isDiscountCurrentlyActive(discount) ? discount.percent : 0,
+          });
           if (!photographyPrice) throw new Error(`The Photographer has not configured a valid Grade I artist fee for “${painting.title}”.`);
           return {
             ...painting,

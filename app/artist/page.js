@@ -714,10 +714,8 @@ export default function ArtistPage() {
       }
       if (maxX < minX || maxY < minY) throw new Error('No dark signature strokes were found. Use a clear dark-ink signature on light paper.');
       context.putImageData(pixels, 0, 0);
-      const padX = Math.max(2, Math.round((maxX - minX + 1) * 0.025));
-      const padY = Math.max(2, Math.round((maxY - minY + 1) * 0.08));
-      minX = Math.max(0, minX - padX); minY = Math.max(0, minY - padY);
-      maxX = Math.min(canvas.width - 1, maxX + padX); maxY = Math.min(canvas.height - 1, maxY + padY);
+      // Strict ink bounding box: do not leave a safety margin around the
+      // opaque strokes. The resulting PNG has zero transparent edge padding.
       const trimCanvas = document.createElement('canvas');
       trimCanvas.width = maxX - minX + 1; trimCanvas.height = maxY - minY + 1;
       const trimContext = trimCanvas.getContext('2d');
@@ -1300,7 +1298,7 @@ export default function ArtistPage() {
                           <small className="mt-1 block text-muted">Minimum ₹1,000 · Maximum ₹{(artist?.experience_years_15_plus ? 2000 : 1500).toLocaleString('en-IN')}</small>
                         </label>
                         {photographyPayouts.length > 0 && <div className="rounded-2xl border border-[#D9C6A6] bg-[#FAF6F0] p-4"><p className="eyebrow">Your guaranteed artist payout</p><div className="mt-3 grid gap-2">{photographyPayouts.map((grade) => <div key={grade.grade} className="flex flex-wrap items-center justify-between gap-2 border-b border-[#e9dfd2] pb-2 text-xs"><span><b>Grade {['I','II','III','IV','V'][grade.grade - 1]}</b> · {['The Collector’s Sheet','The Gallery Frame','The Atelier Canvas','The Museum Shadow Box','The Sovereign Edition'][grade.grade - 1]}<small className="block text-muted">{['12 × 18 in · Edition of 30','16 × 24 in · Edition of 20','24 × 36 in · Edition of 10','30 × 45 in · Edition of 5','36 × 54 in · Edition of 3'][grade.grade - 1]}</small></span><b className="text-base text-clay">{money(grade.artist_payout)}</b></div>)}</div></div>}
-                        <button disabled={busy || isSuspended} className="btn-primary inline-flex items-center justify-center gap-2">{busy ? 'Publishing…' : isSuspended ? 'Studio suspended' : 'Publish Photography'} <ArrowUpRight size={15} /></button>
+                        <button disabled={busy || isSuspended} aria-busy={busy} className="btn-primary inline-flex items-center justify-center gap-2">{busy ? <><span className="inline-spinner"/> Publishing…</> : isSuspended ? 'Studio suspended' : <>Publish Photography <ArrowUpRight size={15}/></>}</button>
                       </form>
                     ) : (
                     <form
@@ -1643,7 +1641,7 @@ export default function ArtistPage() {
                             <label className="label">Award / Exhibition Title<input className="field mt-1" required maxLength={180} value={achievementForm.title} onChange={(e) => setAchievementForm((current) => ({ ...current, title: e.target.value }))} placeholder="e.g. State Akademi Award 2025" /></label>
                             <div className="grid gap-3 sm:grid-cols-2"><label className="label">Year<input className="field mt-1" type="number" min="1900" max={new Date().getFullYear() + 1} required value={achievementForm.year} onChange={(e) => setAchievementForm((current) => ({ ...current, year: e.target.value }))} /></label><label className="label">Award / Exhibition Photos (1–3)<input className="mt-2 block w-full text-xs" type="file" accept="image/jpeg,image/png,image/webp,image/avif" multiple required onChange={(e) => setAchievementPhotos(Array.from(e.target.files || []).slice(0, 3))} /><small className="text-muted">{achievementPhotos.length} selected · JPG, PNG, WEBP or AVIF · 8 MB max each</small></label></div>
                             <label className="label">Short Description<textarea className="field mt-1 min-h-20" maxLength={1600} value={achievementForm.description} onChange={(e) => setAchievementForm((current) => ({ ...current, description: e.target.value }))} placeholder="A few lines about the award, recognition or exhibition." /></label>
-                            <button disabled={achievementBusy || isSuspended} className="btn-primary">{achievementBusy ? 'Saving…' : 'Add Achievement'}</button>
+                            <button disabled={achievementBusy || isSuspended} aria-busy={achievementBusy} className="btn-primary">{achievementBusy ? <><span className="inline-spinner"/> Saving…</> : 'Add Achievement'}</button>
                           </form>
                           {achievements.length > 0 && <div className="mt-5 grid gap-3">{achievements.map((award) => <article key={award.id} className="rounded-xl border border-[#D9C6A6] bg-white/70 p-3"><div className="flex flex-wrap items-start justify-between gap-2"><div><p className="text-sm font-semibold">{award.title}</p><p className="text-[10px] uppercase tracking-widest text-clay">{award.achievement_year}</p><p className="mt-1 text-xs leading-5 text-muted">{award.description}</p></div><button type="button" disabled={achievementBusy} onClick={() => removeAchievement(award.id)} className="text-[10px] font-bold uppercase text-red-700 underline">Remove</button></div><div className="mt-2 flex gap-2">{(award.photo_urls || []).map((url, index) => <img key={index} src={url} alt={`${award.title} photo ${index + 1}`} className="h-14 w-14 rounded-lg object-cover" />)}</div></article>)}</div>}
                         </section>
@@ -2158,10 +2156,10 @@ export default function ArtistPage() {
                       </div>
                       <span className={`rounded-full px-3 py-1 text-[10px] font-bold uppercase tracking-wider ${artist.signature_storage_path ? 'bg-green-50 text-green-800' : 'bg-[#F3ECE1] text-[#7C6547]'}`}>{artist.signature_storage_path ? 'Signature saved' : 'Signature not added'}</span>
                     </div>
-                    {artist.signature_storage_path && <div className="mt-4 flex items-center gap-4 rounded-xl border border-[#D9C6A6] bg-white/70 p-3"><div className="flex h-16 w-44 items-center justify-center rounded-lg bg-[#f7f2ea] p-2">{artist.signature_preview_url ? <img src={artist.signature_preview_url} alt="Saved artist signature" className="max-h-full max-w-full object-contain" /> : <span className="text-[10px] text-muted">Preview unavailable</span>}</div><div className="min-w-0"><p className="text-xs font-semibold">Saved COA signature</p><p className="mt-1 text-[10px] leading-5 text-muted">Transparent ink artwork · 30 × 10 mm existing COA template slot</p><button type="button" disabled={signatureBusy || isSuspended} onClick={deleteArtistSignature} className="mt-2 text-[10px] font-bold uppercase tracking-wider text-[#965341] underline">Delete Signature</button></div></div>}
+                    {artist.signature_storage_path && <div className="mt-4 flex items-center gap-4 rounded-xl border border-[#D9C6A6] bg-white/70 p-3"><div className="flex h-16 w-44 items-center justify-center rounded-lg bg-[#f7f2ea] p-2">{artist.signature_preview_url ? <img src={artist.signature_preview_url} alt="Saved artist signature" className="max-h-full max-w-full object-contain" /> : <span className="text-[10px] text-muted">Preview unavailable</span>}</div><div className="min-w-0"><p className="text-xs font-semibold">Saved COA signature</p><p className="mt-1 text-[10px] leading-5 text-muted">Transparent ink artwork · 34 × 12 mm COA signature plaque</p><button type="button" disabled={signatureBusy || isSuspended} aria-busy={signatureBusy} onClick={deleteArtistSignature} className="mt-2 inline-flex items-center gap-2 text-[10px] font-bold uppercase tracking-wider text-[#965341] underline">{signatureBusy && <span className="inline-spinner" aria-hidden="true"/>}{signatureBusy ? 'Deleting…' : 'Delete Signature'}</button></div></div>}
                     <div className="mt-3 flex flex-wrap items-center gap-3">
                       <label className="inline-flex cursor-pointer items-center justify-center rounded-full border border-[#B88746] px-4 py-2.5 text-xs font-semibold text-[#795b37] hover:bg-[#f6eee4]">{artist.signature_storage_path ? 'Change Signature' : 'Choose Signature'}<input type="file" accept="image/png,image/jpeg,image/webp" className="sr-only" onChange={(event) => { const file = event.target.files?.[0] || null; if (file) { setSignatureCropSource(file); setSignatureFile(null); setSignatureStatus(''); } event.target.value = ''; }} /></label><small className="block w-full text-muted">JPG, PNG or WEBP · up to 8 MB · opens a square cutout editor with zoom and drag positioning.</small>
-                      <button type="button" disabled={!signatureFile || signatureBusy || isSuspended} onClick={uploadArtistSignature} className="btn-primary inline-flex items-center gap-2">{signatureBusy ? 'Preparing & saving…' : artist.signature_storage_path ? 'Save Changed Signature' : 'Save Signature'}<PenLine size={14} /></button>
+                      <button type="button" disabled={!signatureFile || signatureBusy || isSuspended} aria-busy={signatureBusy} onClick={uploadArtistSignature} className="btn-primary inline-flex items-center gap-2">{signatureBusy ? <span className="inline-spinner" aria-hidden="true"/> : <PenLine size={14} />}{signatureBusy ? 'Preparing & saving…' : artist.signature_storage_path ? 'Save Changed Signature' : 'Save Signature'}</button>
                     </div>
                     {signatureFile && <p className="mt-2 text-xs font-semibold text-[#796044]">Cutout ready: {signatureFile.name}</p>}
                     {signatureStatus && <p className="mt-2 text-xs font-semibold text-green-800">{signatureStatus}</p>}
@@ -2426,10 +2424,10 @@ export default function ArtistPage() {
 
                         <button
                           disabled={busy}
+                          aria-busy={busy}
                           className="btn-primary mt-5 inline-flex items-center gap-2"
                         >
-                          {busy ? 'Saving profile…' : 'Save Studio Profile'}
-                          <ArrowUpRight size={15} />
+                          {busy ? <><span className="inline-spinner"/> Saving profile…</> : <>Save Studio Profile <ArrowUpRight size={15}/></>}
                         </button>
 
                       </form>
@@ -2670,7 +2668,7 @@ export default function ArtistPage() {
         )}
 
         {artist && <div className="mt-8"><AccountSettings accountType="artist" /></div>}
-        <ImageCropperModal file={signatureCropSource} shape="square" title="Signature cutout" onCancel={() => setSignatureCropSource(null)} onSave={(file) => { setSignatureFile(file); setSignatureCropSource(null); }} />
+        <ImageCropperModal file={signatureCropSource} shape="square" title="Signature cutout" initialZoom={1.65} maxZoom={4} onCancel={() => setSignatureCropSource(null)} onSave={(file) => { setSignatureFile(file); setSignatureCropSource(null); }} />
         <ImageCropperModal file={profilePhotoCropSource} shape="circle" title="Circular creator profile photo" onCancel={() => setProfilePhotoCropSource(null)} onSave={(file) => { setProfilePhoto(file); setProfilePhotoCropSource(null); }} />
         <p className="mt-14 text-center text-[9px] uppercase tracking-[.2em] text-muted">
           Artiste · Painters &amp; Fine-Art Photographers

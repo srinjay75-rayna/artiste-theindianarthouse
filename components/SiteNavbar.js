@@ -486,7 +486,7 @@ export default function SiteNavbar() {
           <button
             type="button"
             onClick={openCart}
-            className="inline-flex items-center gap-2 rounded-full border border-[#C69C6D]/70 bg-[#F3ECE1] px-3.5 py-2.5 text-[9px] font-bold uppercase tracking-[.13em] text-[#263832] transition hover:-translate-y-0.5 hover:border-[#B85D3B] hover:text-[#B85D3B] sm:px-4"
+            className="inline-flex items-center gap-2 rounded-full border border-[#C69C6D]/70 bg-[#F3ECE1] px-3.5 py-2.5 text-[9px] font-bold uppercase tracking-[.13em] text-[#263832] transition-colors duration-200 hover:border-[#B88746] hover:text-[#B88746] sm:px-4"
           >
             <ShoppingBag size={15} strokeWidth={1.8} />
             <span>Cart</span>

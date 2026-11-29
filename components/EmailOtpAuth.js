@@ -628,6 +628,7 @@ export default function EmailOtpAuth({ accountType = 'customer', onSent }) {
 
           <div className="flex flex-wrap gap-2">
             <button
+              aria-busy={busy}
               disabled={
                 busy ||
                 (cooling && (!otpSent || !otp)) ||
@@ -636,7 +637,7 @@ export default function EmailOtpAuth({ accountType = 'customer', onSent }) {
               className="btn-primary inline-flex items-center justify-center gap-2"
             >
               {busy
-                ? 'Please wait…'
+                ? <><span className="inline-spinner"/> Please wait…</>
                 : mode === 'signup' && !otpSent
                   ? 'Send verification code'
                   : needsCodeStep && !otpSent

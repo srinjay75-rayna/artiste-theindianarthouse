@@ -7,6 +7,7 @@ import { normaliseIndianPhone } from '@/lib/india-address';
 import { calculatePartnerPackingCharge } from '@/lib/packing';
 import { photographyGrade } from '@/lib/photography-pricing';
 import { calculatePhotographyGrade, validateGradeOneArtistFee } from '@/lib/pricingEngine';
+import { effectiveDiscountSettings, effectiveHostProfitOverrides, isDiscountCurrentlyActive, isPhotographyGradeReleased } from '@/lib/photography-commerce';
 
 export const runtime = 'nodejs';
 const money = (value) => Math.round(Number(value || 0) * 100) / 100;
@@ -85,6 +86,15 @@ export async function POST(request) {
     if (payoutError) throw payoutError;
     if (originError) throw originError;
 
+    // Private host pricing and release settings are resolved only on the server.
+    const [{ data: globalCommerce, error: globalCommerceError }, { data: artworkCommerceRows, error: artworkCommerceError }] = await Promise.all([
+      supabase.from('photography_global_settings').select('*').eq('id', 1).maybeSingle(),
+      supabase.from('photography_artwork_settings').select('*').in('painting_id', paintingIds),
+    ]);
+    if (globalCommerceError) throw globalCommerceError;
+    if (artworkCommerceError) throw artworkCommerceError;
+    const artworkCommerceMap = new Map((artworkCommerceRows || []).map((row) => [String(row.painting_id), row]));
+
     const artistMap = new Map((artists || []).map((artist) => [artist.id, artist]));
     const payoutMap = new Map((payoutAccounts || []).map((account) => [account.artist_id, account]));
     const originMap = new Map((legacyOrigins || []).map((origin) => [origin.painting_id, origin]));
@@ -99,7 +109,17 @@ export async function POST(request) {
           if (!payout?.verified_at) throw new Error(`The Photographer “${artist.artist_name}” must complete verified payout details before checkout.`);
           const grade = photographyGrade(photographyGradeById.get(String(painting.id)));
           const gradeOneFee = validateGradeOneArtistFee(artist.grade_1_artist_fee ?? painting.grade_1_artist_fee ?? painting.artist_fee_grade_1 ?? 1000, Boolean(artist.experience_years_15_plus));
-          const pricing = calculatePhotographyGrade(gradeOneFee, grade.grade);
+          const artworkSettings = artworkCommerceMap.get(String(painting.id)) || {};
+          const commerceSettings = { global: globalCommerce || {}, artwork: artworkSettings };
+          if (!isPhotographyGradeReleased(artworkSettings.edition_release_mode, grade.grade)) {
+            throw new Error(`This artwork is currently released only in ${artworkSettings.edition_release_mode === 'grade_5' ? 'Grade V' : 'Grade IV and Grade V'} formats.`);
+          }
+          const discountSettings = effectiveDiscountSettings(commerceSettings);
+          const discountActive = isDiscountCurrentlyActive(discountSettings);
+          const pricing = calculatePhotographyGrade(gradeOneFee, grade.grade, {
+            hostProfitOverrides: effectiveHostProfitOverrides(commerceSettings),
+            discountPercent: discountActive ? discountSettings.percent : 0,
+          });
           if (!pricing) throw new Error(`The Photographer “${artist.artist_name}” has not set a valid Grade I artist fee for “${painting.title}”.`);
           const printPin = String(process.env.PRINT_LAB_PICKUP_PIN || '').trim();
           if (!/^\d{6}$/.test(printPin)) throw new Error('PRINT_LAB_PICKUP_PIN must be configured as a valid 6-digit PIN code before photography checkout can continue.');
@@ -246,6 +266,10 @@ export async function POST(request) {
         photography_artist_fee: isPhotographerPrint ? money(painting.photographyPricing.artist_payout) : null,
         photography_lab_cost: isPhotographerPrint ? money(painting.photographyPricing.lab_cost) : null,
         photography_host_profit: isPhotographerPrint ? money(painting.photographyPricing.host_profit) : null,
+        photography_host_profit_before_discount: isPhotographerPrint ? money(painting.photographyPricing.host_profit_before_discount) : null,
+        photography_original_price: isPhotographerPrint ? money(painting.photographyPricing.original_collector_price) : null,
+        photography_discount_amount: isPhotographerPrint ? money(painting.photographyPricing.discount_amount) : null,
+        photography_discount_percent: isPhotographerPrint ? money(painting.photographyPricing.discount_percent) : null,
         photography_lab_cost_is_estimate: isPhotographerPrint ? Boolean(painting.photographyPricing.lab_cost_is_estimate) : false,
         photography_pricing_mode: isPhotographerPrint ? painting.photographyPricing.pricing_mode : null,
         edition_grade: isPhotographerPrint ? painting.selectedPhotographyGrade.grade : null,

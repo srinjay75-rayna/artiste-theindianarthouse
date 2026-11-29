@@ -73,7 +73,7 @@ export default function FoundingArtistApplication({ application = null, discipli
       <fieldset><legend className="mb-3 text-sm font-semibold">6. Four mandatory agreements</legend><div className="grid gap-3">{agreementItems.map(([key,label]) => <label key={key} className="flex items-start gap-3 text-xs leading-5"><input className="mt-1" type="checkbox" checked={Boolean(agreements[key])} onChange={(e) => setAgreements((current) => ({...current,[key]:e.target.checked}))}/><span>{label}</span></label>)}</div></fieldset>
       {error && <p role="alert" className="rounded-xl bg-red-50 p-3 text-sm text-red-800">{error}</p>}
       {notice && <p role="status" className="flex items-start gap-2 rounded-xl bg-green-50 p-3 text-sm text-green-800"><CheckCircle2 size={16} className="mt-0.5 shrink-0"/>{notice}</p>}
-      <button type="submit" disabled={busy || !allAgreementsAccepted} aria-disabled={busy || !allAgreementsAccepted} className="btn-primary inline-flex items-center justify-center gap-2 disabled:cursor-not-allowed disabled:opacity-45">{busy ? 'Submitting application…' : 'Submit Founding Artist Application'}<ArrowUpRight size={15}/></button>
+      <button type="submit" disabled={busy || !allAgreementsAccepted} aria-disabled={busy || !allAgreementsAccepted} aria-busy={busy} className="btn-primary inline-flex items-center justify-center gap-2 disabled:cursor-not-allowed disabled:opacity-45">{busy ? <><span className="inline-spinner"/> Submitting application…</> : <>Submit Founding Artist Application <ArrowUpRight size={15}/></>}</button>
     </form>}
   </section>;
 }

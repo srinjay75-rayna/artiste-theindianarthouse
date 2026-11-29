@@ -2,10 +2,11 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { ArrowLeft, ArrowUpRight, CheckCircle2, Download, RefreshCw, ShieldCheck, Trash2, UserRound, Wallet, XCircle, FileText, Plus, Printer, X } from 'lucide-react';
+import OwnerCommerceSettings from '@/components/OwnerCommerceSettings';
 
 const money = (v) => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }).format(Number(v || 0));
 const blank = { title: '', medium: '', dimensions: '', price: '', weight_kg: '0.5', length_cm: '', breadth_cm: '', height_cm: '' };
-const tabs = ['Paintings', 'Artists', 'Founding Applications', 'Orders', 'Open Creative Entries', 'ACCOUNTS & LEDGER'];
+const tabs = ['Paintings', 'Artists', 'Founding Applications', 'Orders', 'Pricing & Collector Privileges', 'Open Creative Entries', 'ACCOUNTS & LEDGER'];
 const dash = (v) => v || '—';
 const roleName = (value) => value === 'Photographer' ? 'Photographer' : 'Artist';
 const roleRate = (_value, isFoundingArtist = false) => isFoundingArtist ? 0.20 : 0.25;
@@ -422,6 +423,8 @@ export default function AdminDashboard() {
             {paintings.map((p) => <article key={p.id} className="flex gap-3 rounded-2xl border border-[#D9C6A6] bg-[#F3ECE1] p-3"><img src={p.image_url} alt={p.title} className="h-24 w-20 rounded-xl object-cover"/><div className="min-w-0 flex-1"><div className="flex flex-wrap items-center gap-2"><b className="font-display text-xl">{p.title}</b><span className="pill">{p.is_sold ? 'Sold' : 'Available'}</span><span className="pill">{p.is_approved ? 'Approved' : 'Pending'}</span></div><p className="text-xs text-muted">Created by {p.artist_name || 'Artiste Studio'} · {money(p.price)}</p><div className="mt-2 flex flex-wrap gap-2"><button className="action-btn" disabled={busy} onClick={() => updatePainting(p, { is_sold: !p.is_sold })}>Mark {p.is_sold ? 'available' : 'sold'}</button><button className="action-btn" disabled={busy} onClick={() => updatePainting(p, { is_approved: !p.is_approved })}>{p.is_approved ? 'Unpublish' : 'Approve'}</button><button className="action-btn danger inline-flex items-center gap-1" disabled={busy} onClick={() => deletePainting(p)}><Trash2 size={13}/> Delete</button></div></div></article>)}
           </div></section>
         </div>}
+
+        {tab === 'Pricing & Collector Privileges' && <OwnerCommerceSettings paintings={paintings} />}
 
         {tab === 'Artists' && <section>
           <h2 className="mb-4 font-display text-3xl">Artist applications <span className="text-muted">({artists.length})</span></h2>

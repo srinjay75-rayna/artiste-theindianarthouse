@@ -1,6 +1,13 @@
 import { NextResponse } from 'next/server';
 import { requireServiceRole } from '@/lib/supabase';
 import { calculatePhotographyPricing, validateGradeOneArtistFee } from '@/lib/pricingEngine';
+import {
+  effectiveDiscountSettings,
+  effectiveHostProfitOverrides,
+  isDiscountCurrentlyActive,
+  loadPhotographyCommerceSettings,
+  publicReleaseSettings,
+} from '@/lib/photography-commerce';
 
 export const dynamic = 'force-dynamic';
 
@@ -20,27 +27,42 @@ export async function GET(request) {
     if (error) throw error;
     if (!painting) return NextResponse.json({ error: 'This photography edition is not available.' }, { status: 404 });
 
-    // Prefer the existing live fee column for legacy artwork records. New V22.1
-    // listings save the same fee in both columns for backwards compatibility.
     let experienceYears15Plus = false;
     let artist = null;
     if (painting.artist_id) {
       const { data, error: artistError } = await supabase.from('artists')
-        .select('experience_years_15_plus,grade_1_artist_fee')
+        .select('id,experience_years_15_plus,grade_1_artist_fee')
         .eq('id', painting.artist_id)
         .maybeSingle();
       if (artistError) throw artistError;
       artist = data || null;
       experienceYears15Plus = Boolean(artist?.experience_years_15_plus);
     }
-    const fee = validateGradeOneArtistFee(artist?.grade_1_artist_fee ?? painting.grade_1_artist_fee ?? painting.artist_fee_grade_1 ?? 1000, experienceYears15Plus);
-    const prices = calculatePhotographyPricing(fee).map(({ grade, collector_price }) => ({
-      grade,
-      collector_price,
-    }));
-    return NextResponse.json({ prices }, {
-      headers: { 'Cache-Control': 'no-store, max-age=0' },
+    const fee = validateGradeOneArtistFee(
+      artist?.grade_1_artist_fee ?? painting.grade_1_artist_fee ?? painting.artist_fee_grade_1 ?? 1000,
+      experienceYears15Plus,
+    );
+    const commerce = await loadPhotographyCommerceSettings(supabase, paintingId);
+    const discount = effectiveDiscountSettings(commerce);
+    const discountActive = isDiscountCurrentlyActive(discount);
+    const pricing = calculatePhotographyPricing(fee, {
+      hostProfitOverrides: effectiveHostProfitOverrides(commerce),
+      discountPercent: discountActive ? discount.percent : 0,
     });
+    const release = publicReleaseSettings(commerce);
+    const prices = pricing.map((row) => ({
+      grade: row.grade,
+      collector_price: row.collector_price,
+      original_price: row.original_collector_price,
+      discount_percent: discountActive ? row.discount_percent : 0,
+      discount_active: discountActive && row.discount_amount > 0,
+    }));
+    return NextResponse.json({
+      prices,
+      discount_active: discountActive,
+      discount_percent: discountActive ? discount.percent : 0,
+      ...release,
+    }, { headers: { 'Cache-Control': 'no-store, max-age=0' } });
   } catch (error) {
     console.error('Photography price calculation failed:', error.message);
     return NextResponse.json({ error: 'Photography edition prices are temporarily unavailable.' }, { status: 500 });

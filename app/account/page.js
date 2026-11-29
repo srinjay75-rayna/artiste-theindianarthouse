@@ -603,8 +603,7 @@ export default function AccountPage() {
                         disabled={busy}
                         className="btn-primary inline-flex items-center justify-center gap-2"
                       >
-                        {busy ? 'Saving…' : 'Save Customer details'}
-                        <ArrowUpRight size={15} />
+                        {busy ? <><span className="inline-spinner"/> Saving…</> : <>Save Customer details <ArrowUpRight size={15}/></>}
                       </button>
 
                       <button
