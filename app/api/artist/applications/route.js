@@ -1,13 +1,11 @@
 import { NextResponse } from 'next/server';
-import crypto from 'node:crypto';
 import { requireServiceRole } from '@/lib/supabase';
 import { getUserFromRequest } from '@/lib/auth-server';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-const IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/avif']);
-const IMAGE_EXTENSIONS = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/avif': 'avif' };
+const PORTFOLIO_BUCKET = 'artist-portfolios';
 const AGREEMENT_TEXTS = {
   original_work: 'I confirm that every submitted artwork is 100% original work created by me and that I hold the rights to sell it.',
   commission_and_payout: 'I agree to the applicable commission tier: 80% Artist / 20% Platform for the first 10 approved Founding Artists, and 75% Artist / 25% Platform for every subsequent approved artist. I understand payout is released 48 hours after courier delivery is marked Delivered.',
@@ -15,12 +13,40 @@ const AGREEMENT_TEXTS = {
   promotion_permission: 'I permit Artiste to use approved artwork photos and promotional / behind-the-scenes clips to market my work.',
 };
 const AGREEMENT_KEYS = Object.keys(AGREEMENT_TEXTS);
+const TOO_LARGE_MESSAGE = 'Your selected photos are too large—please upload slightly smaller images (under 4 MB total)';
 
 async function getArtist(supabase, user) {
   const role = user.user_metadata?.creator_role === 'Photographer' ? 'Photographer' : 'Painter';
   const { data, error } = await supabase.from('artists').select('*').eq('user_id', user.id).eq('creator_role', role).maybeSingle();
   if (error) throw error;
   return data;
+}
+
+function extractArtistPortfolioPaths(portfolioUrls, artistId) {
+  if (!Array.isArray(portfolioUrls) || portfolioUrls.length < 3 || portfolioUrls.length > 5) {
+    throw new Error('Upload 3–5 clear photographs of available original artworks.');
+  }
+  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  if (!supabaseUrl) throw new Error('Supabase Storage is not configured.');
+  const expectedOrigin = new URL(supabaseUrl).origin;
+  const expectedPrefix = `/storage/v1/object/public/${PORTFOLIO_BUCKET}/applications/${artistId}/`;
+  const paths = [];
+  const normalizedUrls = [];
+  for (const rawValue of portfolioUrls) {
+    const rawUrl = String(rawValue || '');
+    let parsed;
+    try { parsed = new URL(rawUrl); } catch { throw new Error('One of the portfolio photo links is invalid. Please upload your photos again.'); }
+    if (parsed.origin !== expectedOrigin || !parsed.pathname.startsWith(expectedPrefix) || parsed.search || parsed.hash) {
+      throw new Error('Portfolio photos must be uploaded through Artiste’s secure portfolio uploader.');
+    }
+    const fileName = decodeURIComponent(parsed.pathname.slice(expectedPrefix.length));
+    if (!/^[a-f0-9-]{20,40}\.jpg$/i.test(fileName)) throw new Error('One of the portfolio photo links is invalid. Please upload your photos again.');
+    const path = `applications/${artistId}/${fileName}`;
+    if (paths.includes(path)) throw new Error('Please upload three to five different portfolio photographs.');
+    paths.push(path);
+    normalizedUrls.push(rawUrl);
+  }
+  return { paths, urls: normalizedUrls };
 }
 
 export async function POST(request) {
@@ -30,6 +56,9 @@ export async function POST(request) {
   let lockSupabase = null;
   let lockArtistId = null;
   try {
+    const contentLength = Number(request.headers.get('content-length') || 0);
+    if (contentLength > 5 * 1024) return NextResponse.json({ error: TOO_LARGE_MESSAGE }, { status: 413 });
+
     const user = await getUserFromRequest(request, { accountType: 'artist' });
     const supabase = requireServiceRole();
     const artist = await getArtist(supabase, user);
@@ -44,31 +73,43 @@ export async function POST(request) {
       return NextResponse.json({ error: previousStatus === 'approved' ? 'Your Founding Artist application is already approved. Duplicate applications are locked.' : 'Your Founding Artist application has already been submitted and is under review.' }, { status: 409 });
     }
 
-    const form = await request.formData();
-    const fullName = String(form.get('full_name') || '').trim();
-    const studioName = String(form.get('studio_name') || '').trim();
-    const whatsapp = String(form.get('whatsapp_number') || '').replace(/\D/g, '').slice(-10);
-    const instagram = String(form.get('instagram_handle') || '').trim().replace(/^@/, '').slice(0, 60);
-    const city = String(form.get('city') || '').trim();
-    const pincode = String(form.get('pincode') || '').trim();
-    const bio = String(form.get('art_style_bio') || '').trim();
-    const photos = form.getAll('photos').filter((file) => file && typeof file.arrayBuffer === 'function' && file.size > 0);
-    const agreementValues = Object.fromEntries(AGREEMENT_KEYS.map((key) => [key, form.get(`agreement_${key}`) === 'true']));
+    const rawBody = await request.text();
+    if (Buffer.byteLength(rawBody, 'utf8') > 5 * 1024) return NextResponse.json({ error: TOO_LARGE_MESSAGE }, { status: 413 });
+    const body = JSON.parse(rawBody || '{}');
+    const fullName = String(body.full_name || '').trim();
+    const studioName = String(body.studio_name || '').trim();
+    const whatsapp = String(body.whatsapp_number || '').replace(/\D/g, '').slice(-10);
+    const instagram = String(body.instagram_handle || '').trim().replace(/^@/, '').slice(0, 60);
+    const city = String(body.city || '').trim();
+    const pincode = String(body.pincode || '').trim();
+    const bio = String(body.art_style_bio || '').trim();
+    const agreementInput = body.agreements && typeof body.agreements === 'object' ? body.agreements : {};
+    const agreementValues = Object.fromEntries(AGREEMENT_KEYS.map((key) => [key, agreementInput[key] === true]));
     const sentenceCount = bio.split(/[.!?]+/).map((part) => part.trim()).filter(Boolean).length;
 
     if (fullName.length < 2 || fullName.length > 100 || studioName.length < 2 || studioName.length > 100) return NextResponse.json({ error: 'Enter your full name and Artist / Studio name.' }, { status: 400 });
     if (!/^\d{10}$/.test(whatsapp)) return NextResponse.json({ error: 'Enter a valid 10-digit WhatsApp number.' }, { status: 400 });
     if (!city || !/^\d{6}$/.test(pincode)) return NextResponse.json({ error: 'Enter your city and valid 6-digit PIN code.' }, { status: 400 });
     if (sentenceCount < 1 || sentenceCount > 8 || bio.length > 1200) return NextResponse.json({ error: 'Write a short bio describing your art practice.' }, { status: 400 });
-    if (photos.length < 3 || photos.length > 5) return NextResponse.json({ error: 'Upload 3–5 clear photographs of available original artworks.' }, { status: 400 });
     if (AGREEMENT_KEYS.some((key) => !agreementValues[key])) return NextResponse.json({ error: 'All four application agreements are mandatory.' }, { status: 400 });
-    for (const photo of photos) {
-      if (!IMAGE_TYPES.has(photo.type) || photo.size > 8 * 1024 * 1024) return NextResponse.json({ error: 'Each artwork photo must be JPG, PNG, WEBP or AVIF and no larger than 8 MB.' }, { status: 400 });
+
+    const { paths: portfolioPaths, urls: artworkPhotos } = extractArtistPortfolioPaths(body.portfolio_urls, artist.id);
+    uploadedPaths.push(...portfolioPaths);
+    const folder = `applications/${artist.id}`;
+    const { data: storedFiles, error: listError } = await supabase.storage.from(PORTFOLIO_BUCKET).list(folder, { limit: 1000 });
+    if (listError) throw listError;
+    const storedByName = new Map((storedFiles || []).map((item) => [item.name, item]));
+    const selectedObjects = portfolioPaths.map((path) => storedByName.get(path.split('/').pop()));
+    if (selectedObjects.some((item) => !item)) {
+      return NextResponse.json({ error: 'One or more portfolio photos have not finished uploading. Please retry the upload.' }, { status: 400 });
+    }
+    const actualSizes = selectedObjects.map((item) => Number(item.metadata?.size ?? item.metadata?.contentLength ?? 0));
+    if (actualSizes.some((size) => Number.isFinite(size) && size > 900 * 1024) || actualSizes.reduce((sum, size) => sum + (Number.isFinite(size) ? size : 0), 0) > 4 * 1024 * 1024) {
+      throw new Error(TOO_LARGE_MESSAGE);
     }
 
-    // Acquire a unique per-artist submission lock before uploading or inserting.
-    // This closes the race where two simultaneous POST requests pass the
-    // read-before-write duplicate check at the same time.
+    // Acquire the existing per-artist submission lock only after the direct
+    // Storage uploads and lightweight metadata have been verified.
     if (previousApplications?.length && ['declined', 'rejected', 'denied', 'withdrawn'].includes(previousStatus)) {
       const { error: staleLockError } = await supabase.from('artist_application_submission_locks').delete().eq('artist_id', artist.id);
       if (staleLockError) throw staleLockError;
@@ -81,19 +122,6 @@ export async function POST(request) {
     lockAcquired = true;
     lockSupabase = supabase;
     lockArtistId = artist.id;
-
-    const artworkPhotos = [];
-    for (const photo of photos) {
-      const path = `applications/${artist.id}/${crypto.randomUUID()}.${IMAGE_EXTENSIONS[photo.type]}`;
-      const { error: uploadError } = await supabase.storage.from('paintings').upload(path, Buffer.from(await photo.arrayBuffer()), {
-        contentType: photo.type,
-        cacheControl: '31536000',
-        upsert: false,
-      });
-      if (uploadError) throw uploadError;
-      uploadedPaths.push(path);
-      artworkPhotos.push(supabase.storage.from('paintings').getPublicUrl(path).data.publicUrl);
-    }
 
     const photographer = artist.creator_role === 'Photographer';
     const agreementTexts = { ...AGREEMENT_TEXTS, ...(photographer ? {
@@ -137,11 +165,13 @@ export async function POST(request) {
     return NextResponse.json({ application: savedApplication, message: 'Your Founding Artist application has been submitted successfully.' }, { status: 201 });
   } catch (error) {
     if (uploadedPaths.length && !applicationCreated) {
-      try { await requireServiceRole().storage.from('paintings').remove(uploadedPaths); } catch {}
+      try { await requireServiceRole().storage.from(PORTFOLIO_BUCKET).remove(uploadedPaths); } catch {}
     }
     if (lockAcquired && !applicationCreated && lockSupabase && lockArtistId) {
       try { await lockSupabase.from('artist_application_submission_locks').delete().eq('artist_id', lockArtistId); } catch {}
     }
-    return NextResponse.json({ error: error.message || 'Could not submit the Artist application.' }, { status: 400 });
+    const message = String(error?.message || 'Could not submit the Artist application.');
+    const isLarge = /payload|too large|too big|file.?size|size limit|maximum.*size|413/i.test(message);
+    return NextResponse.json({ error: isLarge ? TOO_LARGE_MESSAGE : message, applicationCreated }, { status: isLarge ? 413 : 400 });
   }
 }
