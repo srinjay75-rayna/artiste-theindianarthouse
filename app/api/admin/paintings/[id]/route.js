@@ -12,7 +12,7 @@ function storagePathFromPublicUrl(url) {
 }
 
 export async function PATCH(request, { params }) {
-  if (!(await isAdminRequest())) return NextResponse.json({ error: 'Admin authentication required.' }, { status: 401 });
+  if (!(await isAdminRequest(request))) return NextResponse.json({ error: 'Admin authentication required.' }, { status: 401 });
   try {
     const { id } = await params;
     const body = await request.json();
@@ -38,8 +38,8 @@ export async function PATCH(request, { params }) {
   }
 }
 
-export async function DELETE(_request, { params }) {
-  if (!(await isAdminRequest())) return NextResponse.json({ error: 'Admin authentication required.' }, { status: 401 });
+export async function DELETE(request, { params }) {
+  if (!(await isAdminRequest(request))) return NextResponse.json({ error: 'Admin authentication required.' }, { status: 401 });
   try {
     const { id } = await params;
     const supabase = requireServiceRole();

@@ -679,66 +679,89 @@ export default function ArtistPage() {
     try {
       const image = new Image();
       image.decoding = 'async';
-      image.src = sourceUrl;
-      await new Promise((resolve, reject) => { image.onload = resolve; image.onerror = () => reject(new Error('The selected signature image could not be opened.')); });
-      const scale = Math.min(1, 2400 / Math.max(image.naturalWidth, image.naturalHeight));
+      await new Promise((resolve, reject) => {
+        image.onload = resolve;
+        image.onerror = () => reject(new Error('The selected signature image could not be opened.'));
+        image.src = sourceUrl;
+      });
       const canvas = document.createElement('canvas');
-      canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
-      canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+      canvas.width = 1200;
+      canvas.height = 420;
       const context = canvas.getContext('2d', { willReadFrequently: true });
       if (!context) throw new Error('Your browser could not prepare the transparent signature image.');
-      context.drawImage(image, 0, 0, canvas.width, canvas.height);
+      const scale = Math.min(canvas.width / image.naturalWidth, canvas.height / image.naturalHeight);
+      const drawWidth = Math.max(1, Math.round(image.naturalWidth * scale));
+      const drawHeight = Math.max(1, Math.round(image.naturalHeight * scale));
+      const drawX = Math.floor((canvas.width - drawWidth) / 2);
+      const drawY = Math.floor((canvas.height - drawHeight) / 2);
+      context.clearRect(0, 0, canvas.width, canvas.height);
+      context.drawImage(image, drawX, drawY, drawWidth, drawHeight);
+
       const pixels = context.getImageData(0, 0, canvas.width, canvas.height);
       const data = pixels.data;
-      // Estimate paper tone from a 3% outer border. This adapts to warm/off-white
-      // paper and indoor shadows instead of treating the whole background as ink.
       const borderSamples = [];
-      const edgeX = Math.max(1, Math.floor(canvas.width * 0.03));
-      const edgeY = Math.max(1, Math.floor(canvas.height * 0.03));
-      const sampleStep = Math.max(1, Math.floor(Math.min(canvas.width, canvas.height) / 220));
-      for (let y = 0; y < canvas.height; y += sampleStep) {
-        for (let x = 0; x < canvas.width; x += sampleStep) {
-          if (x < edgeX || x >= canvas.width - edgeX || y < edgeY || y >= canvas.height - edgeY) {
-            const index = (y * canvas.width + x) * 4;
-            borderSamples.push(0.2126 * data[index] + 0.7152 * data[index + 1] + 0.0722 * data[index + 2]);
-          }
+      const edgeX = Math.max(2, Math.floor(drawWidth * 0.035));
+      const edgeY = Math.max(2, Math.floor(drawHeight * 0.06));
+      const sampleStep = 2;
+      for (let y = drawY; y < drawY + drawHeight; y += sampleStep) {
+        for (let x = drawX; x < drawX + drawWidth; x += sampleStep) {
+          const inOuterBorder = x < drawX + edgeX || x >= drawX + drawWidth - edgeX || y < drawY + edgeY || y >= drawY + drawHeight - edgeY;
+          if (!inOuterBorder) continue;
+          const index = (y * canvas.width + x) * 4;
+          if (data[index + 3] < 24) continue;
+          const luminance = 0.2126 * data[index] + 0.7152 * data[index + 1] + 0.0722 * data[index + 2];
+          borderSamples.push(luminance);
         }
       }
       borderSamples.sort((a, b) => a - b);
-      const paperLuminance = borderSamples.length ? borderSamples[Math.floor(borderSamples.length * 0.75)] : 225;
-      const transparentCutoff = Math.max(78, Math.min(205, paperLuminance - 92));
+      const paperLuminance = borderSamples.length ? borderSamples[Math.floor((borderSamples.length - 1) * 0.72)] : 235;
+      const inkThreshold = Math.max(40, Math.min(245, paperLuminance - 24));
       let minX = canvas.width, minY = canvas.height, maxX = -1, maxY = -1;
+
       for (let y = 0; y < canvas.height; y += 1) {
         for (let x = 0; x < canvas.width; x += 1) {
           const index = (y * canvas.width + x) * 4;
-          const r = data[index], g = data[index + 1], b = data[index + 2];
-          const luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-          if (luminance >= transparentCutoff) {
+          const insideImage = x >= drawX && x < drawX + drawWidth && y >= drawY && y < drawY + drawHeight;
+          if (!insideImage || data[index + 3] < 8) {
             data[index + 3] = 0;
             continue;
           }
-          // Keep a narrow antialiased transition, while removing all paper pixels.
-          const inkStrength = Math.max(0, Math.min(1, (transparentCutoff - luminance) / 34));
-          const alpha = Math.round(data[index + 3] * inkStrength);
-          if (alpha <= 8) { data[index + 3] = 0; continue; }
-          data[index] = 35; data[index + 1] = 31; data[index + 2] = 30;
+          const luminance = 0.2126 * data[index] + 0.7152 * data[index + 1] + 0.0722 * data[index + 2];
+          if (luminance > inkThreshold) {
+            data[index + 3] = 0;
+            continue;
+          }
+          // Crisp charcoal cores with a narrow anti-aliased edge band.
+          const edgeAlpha = Math.max(0, Math.min(1, (inkThreshold - luminance) / 12));
+          const alpha = Math.round(255 * edgeAlpha);
+          if (alpha <= 6) {
+            data[index + 3] = 0;
+            continue;
+          }
+          data[index] = 24;
+          data[index + 1] = 21;
+          data[index + 2] = 18;
           data[index + 3] = alpha;
-          minX = Math.min(minX, x); minY = Math.min(minY, y); maxX = Math.max(maxX, x); maxY = Math.max(maxY, y);
+          minX = Math.min(minX, x);
+          minY = Math.min(minY, y);
+          maxX = Math.max(maxX, x);
+          maxY = Math.max(maxY, y);
         }
       }
-      if (maxX < minX || maxY < minY) throw new Error('No dark signature strokes were found. Use a clear dark-ink signature on light paper.');
+      if (maxX < minX || maxY < minY) throw new Error('No signature ink was detected. Use a clear dark-ink signature on light paper.');
       context.putImageData(pixels, 0, 0);
-      // Strict ink bounding box: do not leave a safety margin around the
-      // opaque strokes. The resulting PNG has zero transparent edge padding.
       const trimCanvas = document.createElement('canvas');
-      trimCanvas.width = maxX - minX + 1; trimCanvas.height = maxY - minY + 1;
+      trimCanvas.width = maxX - minX + 1;
+      trimCanvas.height = maxY - minY + 1;
       const trimContext = trimCanvas.getContext('2d');
       if (!trimContext) throw new Error('Your browser could not trim the transparent signature.');
       trimContext.putImageData(context.getImageData(minX, minY, trimCanvas.width, trimCanvas.height), 0, 0);
       const blob = await new Promise((resolve) => trimCanvas.toBlob(resolve, 'image/png'));
       if (!blob) throw new Error('The browser could not export the transparent PNG.');
       return new File([blob], `artist-${artist?.id || 'signature'}-sign.png`, { type: 'image/png' });
-    } finally { URL.revokeObjectURL(sourceUrl); }
+    } finally {
+      URL.revokeObjectURL(sourceUrl);
+    }
   }
 
   async function uploadArtistSignature() {
@@ -781,8 +804,8 @@ export default function ArtistPage() {
   async function uploadArtwork(event) {
     event.preventDefault();
     const photographerStudio = artist?.creator_role === 'Photographer';
-    const photoLimit = photographerStudio ? 4 : 4;
-    const minimumPhotos = photographerStudio ? 3 : 1;
+    const photoLimit = photographerStudio ? 1 : 4;
+    const minimumPhotos = 1;
     if (photographerStudio) {
       const gradeOneFee = Number(form.artist_fee_grade_1);
       const maximumFee = artist?.experience_years_15_plus ? 2000 : 1500;
@@ -792,7 +815,7 @@ export default function ArtistPage() {
       }
     }
     if (photos.length < minimumPhotos || photos.length > photoLimit) {
-      setError(`Choose between ${minimumPhotos} and ${photoLimit} photos for this ${photographerStudio ? 'Fine-Art Photography' : 'Original Painting'}.`);
+      setError(photographerStudio ? 'Choose exactly 1 master photograph for Fine-Art Photography.' : 'Choose between 1 and 4 master images for Original Painting.');
       return;
     }
     if (photos.some((file) => file.size > 1024 * 1024 * 1024)) {
@@ -1257,14 +1280,14 @@ export default function ArtistPage() {
                           <textarea className="field mt-1 min-h-28" maxLength={3000} required value={form.description} onChange={(e) => setForm((current) => ({ ...current, description: e.target.value }))} placeholder="Share the story, intention and creative process behind this photograph." />
                         </label>
                         <label className="label">High-Resolution / Preview Photos
-                          <input id="artist-painting-photo" type="file" accept="image/jpeg,image/png,image/webp,image/avif,image/tiff" multiple required onChange={(e) => setPhotos(Array.from(e.target.files || []).slice(0, 4))} className="mt-2 block w-full text-xs" />
-                          <small className="mt-1 block text-muted">Upload 3–4 JPG, PNG, WEBP, AVIF or TIFF master images · up to 1 GB each. Full-resolution masters upload directly with resumable progress; compressed previews are created automatically. {photos.length} selected.</small>
+                          <input id="artist-painting-photo" type="file" accept="image/jpeg,image/png,image/webp,image/avif,image/tiff" required onChange={(e) => setPhotos(Array.from(e.target.files || []).slice(0, 1))} className="mt-2 block w-full text-xs" />
+                          <small className="mt-1 block text-muted">Upload exactly 1 JPG, PNG, WEBP, AVIF or TIFF master photograph · up to 1 GB. Full-resolution master uploads directly with resumable progress; a compressed preview is created automatically. {photos.length} selected.</small>
                         </label>
                         <label className="label">Your Desired Artist Fee for Grade I (12 × 18 in · Edition of 30) in ₹
                           <input className="field mt-1" type="number" min="1000" max={artist?.experience_years_15_plus ? 2000 : 1500} step="1" required value={form.artist_fee_grade_1} onChange={(e) => setForm((current) => ({ ...current, artist_fee_grade_1: e.target.value }))} placeholder="₹1,000 minimum" />
                           <small className="mt-1 block text-muted">Minimum ₹1,000 · Maximum ₹{(artist?.experience_years_15_plus ? 2000 : 1500).toLocaleString('en-IN')}</small>
                         </label>
-                        {photographyPayouts.length > 0 && <div className="rounded-2xl border border-[#D9C6A6] bg-[#FAF6F0] p-4"><p className="eyebrow">Your guaranteed artist payout</p><div className="mt-3 grid gap-2">{photographyPayouts.map((grade) => <div key={grade.grade} className="flex flex-wrap items-center justify-between gap-2 border-b border-[#e9dfd2] pb-2 text-xs"><span><b>Grade {['I','II','III','IV','V'][grade.grade - 1]}</b> · {['The Cotton Sheet','The Etching Frame','The Baryta Salon','The Daguerre Atelier','The Sovereign Single Edition'][grade.grade - 1]}<small className="block text-muted">{['12 × 18 in · Edition of 30','16 × 24 in · Edition of 20','20 × 30 in · Edition of 10','24 × 36 in · Edition of 5','36 × 48 in · Single Edition 1 of 1'][grade.grade - 1]}</small></span><b className="text-base text-clay">{money(grade.artist_payout)}</b></div>)}</div></div>}
+                        {photographyPayouts.length > 0 && <div className="rounded-2xl border border-[#D9C6A6] bg-[#FAF6F0] p-4"><p className="eyebrow">Your guaranteed artist payout</p><div className="mt-3 grid gap-2">{photographyPayouts.map((grade) => <div key={grade.grade} className="flex flex-wrap items-center justify-between gap-2 border-b border-[#e9dfd2] pb-2 text-xs"><span><b>Grade {['I','II','III','IV','V'][grade.grade - 1]}</b> · {['The Cotton Sheet','The Etching Frame','The Baryta Salon','The Daguerre Atelier','The Sovereign Baryta (Single Edition 1 of 1)'][grade.grade - 1]}<small className="block text-muted">{['12 × 18 in · Edition of 30','16 × 24 in · Edition of 20','20 × 30 in · Edition of 10','24 × 36 in · Edition of 5','36 × 48 in · Single Edition 1 of 1'][grade.grade - 1]}</small></span><b className="text-base text-clay">{money(grade.artist_payout)}</b></div>)}</div></div>}
                         {uploadProgress && <div className="rounded-xl border border-[#D9C6A6] bg-white p-3" role="status" aria-live="polite"><div className="flex items-center justify-between gap-3 text-xs"><span>{uploadProgress.label}</span><b className="tabular-nums">{uploadProgress.percent}%</b></div><div className="mt-2 h-2 overflow-hidden rounded-full bg-[#eee5d9]"><div className="h-full rounded-full bg-[#B88746] transition-[width] duration-200" style={{ width: `${uploadProgress.percent}%` }}/></div></div>}
                         <button disabled={busy || isSuspended} aria-busy={busy} className="btn-primary inline-flex items-center justify-center gap-2">{busy ? <><span className="inline-spinner"/> Publishing…</> : isSuspended ? 'Studio suspended' : <>Publish Photography <ArrowUpRight size={15}/></>}</button>
                       </form>
@@ -1858,28 +1881,26 @@ export default function ArtistPage() {
                                   </div>
 
                                   <label className="label">
-                                    Add photos (up to 4 total)
+                                    {artist?.creator_role === 'Photographer' ? 'Add one replacement master photograph' : 'Add photos (up to 4 total)'}
 
                                     <input
                                       className="mt-1 block w-full text-xs"
                                       type="file"
-                                      multiple
+                                      multiple={artist?.creator_role !== 'Photographer'}
                                       accept="image/jpeg,image/png,image/webp,image/avif,image/tiff"
                                       onChange={(e) => setPaintingEditPhotos(
                                         Array.from(e.target.files || []).slice(
                                           0,
-                                          Math.max(
-                                            0,
-                                            4 -
-                                            paintingEditGalleryImages.length
-                                          )
+                                          artist?.creator_role === 'Photographer'
+                                            ? Math.max(0, 1 - paintingEditGalleryImages.length)
+                                            : Math.max(0, 4 - paintingEditGalleryImages.length)
                                         )
                                       )}
                                     />
                                   </label>
 
                                   <p className="text-[10px] text-muted">
-                                    {paintingEditGalleryImages.length + paintingEditPhotos.length} photo(s) total after save. Photographers should keep 3–4 photos; Painters should keep at least one photo.
+                                    {paintingEditGalleryImages.length + paintingEditPhotos.length} photo(s) total after save. Fine-Art Photography requires exactly one master photograph; remove the current image before adding its replacement. Original Paintings may retain 1–4 photos.
                                   </p>
 
                                   <button
@@ -2014,6 +2035,7 @@ export default function ArtistPage() {
                         <ArtistPrivateEarnings
                           ledger={ledger}
                           creatorRole={artist?.creator_role || 'Painter'}
+                          photographyPayouts={photographyPayouts}
                           isFoundingArtist={Boolean(artist?.is_founding_artist)}
                           showLedger
                         />

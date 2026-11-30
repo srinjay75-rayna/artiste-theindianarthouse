@@ -35,8 +35,11 @@ export async function GET(request) {
     let payoutAccount = null;
     let application = null;
     if (artist) {
+      const payoutColumns = creatorRole === 'Photographer'
+        ? 'id,order_id,order_ref,artist_name,creator_role,gross_amount,artist_payout,payout_status,payout_paid_amount,payout_utr,payout_proof_url,paid_at,payout_paid_at,delivered_at,payout_available_at,created_at'
+        : 'id,order_id,order_ref,artist_name,creator_role,commission_rate,gross_amount,platform_fee,artist_payout,payout_status,payout_paid_amount,payout_utr,payout_proof_url,paid_at,payout_paid_at,delivered_at,payout_available_at,created_at';
       const [{ data: payouts, error: payoutError }, { data: payout, error: payoutAccountError }] = await Promise.all([
-        supabase.from('artist_payouts').select('id,order_id,order_ref,artist_name,creator_role,commission_rate,gross_amount,platform_fee,artist_payout,payout_status,payout_paid_amount,payout_utr,payout_proof_url,paid_at,payout_paid_at,delivered_at,payout_available_at,created_at').eq('artist_id', artist.id).order('created_at', { ascending: false }),
+        supabase.from('artist_payouts').select(payoutColumns).eq('artist_id', artist.id).order('created_at', { ascending: false }),
         supabase.from('artist_payout_accounts').select('artist_id,account_holder_name,bank_account_number_masked,ifsc_code,bank_name,branch_name,upi_id,verified_at,updated_at').eq('artist_id', artist.id).maybeSingle(),
       ]);
       if (payoutError) throw payoutError;
@@ -50,6 +53,12 @@ export async function GET(request) {
       }
       payoutAccount = payout || null;
       application = await getLatestArtistApplication(supabase, artist.id);
+      if (creatorRole === 'Photographer') {
+        if (application && typeof application === 'object') {
+          const { commission_rate: _applicationCommissionRate, approval_tier: _applicationApprovalTier, artist_share: _applicationArtistShare, platform_share: _applicationPlatformShare, ...photographerApplication } = application;
+          application = photographerApplication;
+        }
+      }
 
       const profileComplete = Boolean(artist.artist_name && artist.bio && artist.whatsapp_number && artist.email && artist.city && artist.state && (creatorRole === 'Photographer' || (artist.pickup_address && artist.pickup_phone && artist.pickup_locality && /^\d{6}$/.test(String(artist.pickup_pincode || '')))));
       // Automatically activate complete, IFSC-verified studios. The explicit
@@ -63,6 +72,10 @@ export async function GET(request) {
       }
     }
     if (artist) {
+      if (creatorRole === 'Photographer') {
+        const { commission_rate: _commissionRate, approval_tier: _approvalTier, artist_share: _artistShare, platform_share: _platformShare, ...photographerArtist } = artist;
+        artist = photographerArtist;
+      }
       artist = { ...artist, avatar_url: artist.avatar_url || artist.profile_photo_url || '' };
       if (artist.signature_storage_path) {
         const { data: signedSignature } = await supabase.storage.from('coa-assets').createSignedUrl(artist.signature_storage_path, 60 * 60);

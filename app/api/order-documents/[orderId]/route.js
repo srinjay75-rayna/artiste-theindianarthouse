@@ -14,7 +14,7 @@ export async function GET(request, { params }) {
     }
 
     const documentMode = new URL(request.url).searchParams.get('mode') || 'invoice';
-    const owner = await isAdminRequest();
+    const owner = await isAdminRequest(request);
     let user = null;
     if (!owner) user = await getUserFromRequest(request);
     if (!owner && !user) return NextResponse.json({ error: 'Sign in to view this order document.' }, { status: 401 });

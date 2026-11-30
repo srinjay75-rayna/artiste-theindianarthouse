@@ -17,8 +17,8 @@ async function fetchAll(makeQuery) {
   return rows;
 }
 
-export async function GET() {
-  if (!(await isAdminRequest())) return NextResponse.json({ error: 'Admin authentication required.' }, { status: 401 });
+export async function GET(request) {
+  if (!(await isAdminRequest(request))) return NextResponse.json({ error: 'Admin authentication required.' }, { status: 401 });
   try {
     const supabase = requireServiceRole();
     const [artists, orders, payouts, shipments, payoutAccounts, certificates] = await Promise.all([

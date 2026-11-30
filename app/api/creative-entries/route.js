@@ -17,7 +17,7 @@ function transport() {
 }
 
 export async function GET(request) {
-  if (!(await isAdminRequest())) return NextResponse.json({ error: 'Admin authentication required.' }, { status: 401 });
+  if (!(await isAdminRequest(request))) return NextResponse.json({ error: 'Admin authentication required.' }, { status: 401 });
   try {
     const status = String(new URL(request.url).searchParams.get('status') || '').trim();
     const supabase = requireServiceRole();
@@ -89,7 +89,7 @@ export async function POST(request) {
 }
 
 export async function PATCH(request) {
-  if (!(await isAdminRequest())) return NextResponse.json({ error: 'Admin authentication required.' }, { status: 401 });
+  if (!(await isAdminRequest(request))) return NextResponse.json({ error: 'Admin authentication required.' }, { status: 401 });
   try {
     const body = await request.json();
     const id = String(body.id || ''), status = String(body.status || '');

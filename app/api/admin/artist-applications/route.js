@@ -41,31 +41,37 @@ function artistPortalUrl() {
   return 'https://my-art-gallery-theta.vercel.app/artist';
 }
 
-async function sendFoundingArtistWelcomeEmail({ email, fullName, studioName, approvalTier }) {
+async function sendFoundingArtistWelcomeEmail({ email, fullName, studioName, approvalTier, creatorRole }) {
   const transport = createEmailTransport();
   const recipientName = String(fullName || studioName || 'Artist').trim();
   const portalUrl = artistPortalUrl();
-  const from = process.env.SMTP_FROM || `Artiste <${process.env.SMTP_USER}>`;
+  const isPhotographer = creatorRole === 'Photographer';
   const artistShare = approvalTier === '80/20' ? 80 : 75;
   const platformShare = 100 - artistShare;
-  const tierName = approvalTier === '80/20' ? 'Founding Artist' : 'Artiste Artist';
-  const subject = `Welcome to Artiste · ${artistShare}% Artist share`;
+  const tierName = isPhotographer ? 'Founding Photographer' : (approvalTier === '80/20' ? 'Founding Artist' : 'Artiste Artist');
+  const subject = isPhotographer ? 'Welcome to Artiste · Photographer Studio' : `Welcome to Artiste · ${artistShare}% Artist share`;
+  const payoutText = isPhotographer
+    ? 'Your guaranteed Grade I–V photography payouts are shown in your Photographer Studio and are based on your approved Grade I Artist Fee.'
+    : `Your assigned tier is ${approvalTier}: ${artistShare}% Artist share and ${platformShare}% Platform commission.`;
+  const payoutHtml = isPhotographer
+    ? '<p>Your guaranteed <strong>Grade I–V photography payouts</strong> are shown in your Photographer Studio and are based on your approved Grade I Artist Fee.</p>'
+    : `<p>Your assigned tier is <strong>${approvalTier}</strong>: you receive <strong>${artistShare}% Artist share</strong>, with ${platformShare}% Platform commission.</p>`;
   const text = `Dear ${recipientName},
 
 Your Artist application has been approved. Welcome to the Artiste journey.
 
-Your assigned tier is ${approvalTier}: ${artistShare}% Artist share and ${platformShare}% Platform commission. Payout is released 72 hours after courier delivery is marked Delivered, subject to verified payout details.
+${payoutText} Payout is released 72 hours after courier delivery is marked Delivered, subject to verified payout details.
 
 Please log in to your Artist Portal at ${portalUrl} to complete your Name, Studio Pickup Address and Bank / UPI details. Pack each confirmed sale and have it ready for collection within 72 hours of order confirmation.
 
 Warm regards,
 Team Artiste`;
-  const html = `<!doctype html><html><body style="margin:0;padding:32px;background:#f6f0e7;font-family:Arial,sans-serif;color:#263832"><div style="max-width:600px;margin:0 auto;background:#fffaf3;border:1px solid #e1d0b8;border-radius:18px;padding:32px"><p style="margin:0 0 16px;color:#9b644b;font-size:11px;letter-spacing:3px;text-transform:uppercase">Artiste · ${escapeHtml(tierName)}</p><h1 style="margin:0 0 20px;font-family:Georgia,serif;font-size:30px;font-weight:500">Welcome to the Artiste journey.</h1><p>Dear ${escapeHtml(recipientName)},</p><p>Your Artist application has been <strong>approved</strong>. Welcome to the Artiste family.</p><p>Your assigned commission tier is <strong>${approvalTier}</strong>: you receive <strong>${artistShare}% Artist share</strong>, with ${platformShare}% Platform commission.</p><p>Payout is released 72 hours after courier delivery is marked Delivered, subject to verified payout details.</p><p>Please log in to your Artist Portal to complete your <strong>Name</strong>, <strong>Studio Pickup Address</strong> and <strong>Bank / UPI details</strong>. Please have each confirmed sale ready for collection within <strong>72 hours of order confirmation</strong>.</p><p style="margin:28px 0"><a href="${escapeHtml(portalUrl)}" style="display:inline-block;padding:14px 22px;border-radius:999px;background:#173d31;color:#fffaf3;text-decoration:none;font-weight:bold">Open Artist Portal</a></p><p style="margin-bottom:0">Warm regards,<br/><strong>Team Artiste</strong></p></div></body></html>`;
-  await transport.sendMail({ from, to: email, subject, text, html });
+  const html = `<!doctype html><html><body style="margin:0;padding:32px;background:#f6f0e7;font-family:Arial,sans-serif;color:#263832"><div style="max-width:600px;margin:0 auto;background:#fffaf3;border:1px solid #e1d0b8;border-radius:18px;padding:32px"><p style="margin:0 0 16px;color:#9b644b;font-size:11px;letter-spacing:3px;text-transform:uppercase">Artiste · ${escapeHtml(tierName)}</p><h1 style="margin:0 0 20px;font-family:Georgia,serif;font-size:30px;font-weight:500">Welcome to the Artiste journey.</h1><p>Dear ${escapeHtml(recipientName)},</p><p>Your Artist application has been <strong>approved</strong>. Welcome to the Artiste family.</p>${payoutHtml}<p>Payout is released 72 hours after courier delivery is marked Delivered, subject to verified payout details.</p><p>Please log in to your Artist Portal to complete your <strong>Name</strong>, <strong>Studio Pickup Address</strong> and <strong>Bank / UPI details</strong>. Please have each confirmed sale ready for collection within <strong>72 hours of order confirmation</strong>.</p><p style="margin:28px 0"><a href="${escapeHtml(portalUrl)}" style="display:inline-block;padding:14px 22px;border-radius:999px;background:#173d31;color:#fffaf3;text-decoration:none;font-weight:bold">Open Artist Portal</a></p><p style="margin-bottom:0">Warm regards,<br/><strong>Team Artiste</strong></p></div></body></html>`;
+  await transport.sendMail({ from: process.env.SMTP_FROM || `Artiste <${process.env.SMTP_USER}>`, to: email, subject, text, html });
 }
 
-export async function GET() {
-  if (!(await isAdminRequest())) return NextResponse.json({ error: 'Admin authentication required.' }, { status: 401 });
+export async function GET(request) {
+  if (!(await isAdminRequest(request))) return NextResponse.json({ error: 'Admin authentication required.' }, { status: 401 });
   try {
     const supabase = requireServiceRole();
     const data = [];
@@ -79,8 +85,20 @@ export async function GET() {
       data.push(...(page || []));
       if (!page || page.length < 1000) break;
     }
+    const artistIds = [...new Set(data.map((application) => application.artist_id).filter(Boolean))];
+    let creatorRoles = new Map();
+    if (artistIds.length) {
+      try {
+        const { data: linkedArtists, error: linkedArtistError } = await supabase.from('artists').select('id,creator_role').in('id', artistIds);
+        if (linkedArtistError) throw linkedArtistError;
+        creatorRoles = new Map((linkedArtists || []).map((artist) => [artist.id, artist.creator_role || 'Painter']));
+      } catch (roleError) {
+        console.error('Could not resolve application creator roles:', roleError?.message || roleError);
+      }
+    }
     const applications = data.map((application) => ({
       ...application,
+      creator_role: creatorRoles.get(application.artist_id) || application.creator_role || 'Painter',
       status: String(application.application_status || '').toLowerCase(),
     }));
     return NextResponse.json({
@@ -93,7 +111,7 @@ export async function GET() {
 }
 
 export async function PATCH(request) {
-  if (!(await isAdminRequest())) return NextResponse.json({ error: 'Admin authentication required.' }, { status: 401 });
+  if (!(await isAdminRequest(request))) return NextResponse.json({ error: 'Admin authentication required.' }, { status: 401 });
   try {
     const { id, decision } = await request.json();
     if (!id || !['approve', 'decline'].includes(decision)) {
@@ -129,7 +147,7 @@ export async function PATCH(request) {
 
     const { data: updatedArtist, error: artistError } = await supabase
       .from('artists')
-      .select('id,email')
+      .select('id,email,creator_role')
       .eq('id', application.artist_id)
       .single();
     if (artistError) throw artistError;
@@ -143,6 +161,7 @@ export async function PATCH(request) {
     }
 
     const approvalTier = approvalResult?.approval_tier === '80/20' ? '80/20' : '75/25';
+    const isPhotographer = updatedArtist.creator_role === 'Photographer';
     const artistShare = approvalTier === '80/20' ? 80 : 75;
     let emailSent = false;
     let emailWarning = '';
@@ -153,6 +172,7 @@ export async function PATCH(request) {
           fullName: application.full_name,
           studioName: application.studio_name,
           approvalTier,
+          creatorRole: updatedArtist.creator_role || 'Painter',
         });
         emailSent = true;
       } catch (emailError) {
@@ -166,11 +186,13 @@ export async function PATCH(request) {
     return NextResponse.json({
       success: true,
       status: 'approved',
-      approvalTier,
+      ...(isPhotographer ? {} : { approvalTier }),
       emailSent,
-      message: emailSent
-        ? `Approved with ${approvalTier} tier (${artistShare}% Artist share). A welcome email has been sent.`
-        : `Approved with ${approvalTier} tier (${artistShare}% Artist share). ${emailWarning}`,
+      message: isPhotographer
+        ? (emailSent ? 'Approved as a Fine-Art Photographer. The Grade I–V fixed payout schedule is active, and a welcome email has been sent.' : `Approved as a Fine-Art Photographer. The Grade I–V fixed payout schedule is active. ${emailWarning}`)
+        : (emailSent
+          ? `Approved with ${approvalTier} tier (${artistShare}% Artist share). A welcome email has been sent.`
+          : `Approved with ${approvalTier} tier (${artistShare}% Artist share). ${emailWarning}`),
       ...(emailWarning ? { emailWarning } : {}),
     });
   } catch (error) {

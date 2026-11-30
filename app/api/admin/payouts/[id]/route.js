@@ -5,7 +5,7 @@ import { requireServiceRole } from '@/lib/supabase';
 export const runtime = 'nodejs';
 
 export async function PATCH(request, { params }) {
-  if (!(await isAdminRequest())) return NextResponse.json({ error: 'Admin authentication required.' }, { status: 401 });
+  if (!(await isAdminRequest(request))) return NextResponse.json({ error: 'Admin authentication required.' }, { status: 401 });
   try {
     const { id } = await params;
     const body = await request.json();

@@ -1,0 +1,79 @@
+"use client";
+
+import { useCallback, useEffect, useState } from 'react';
+import { hostFetch } from '@/lib/host-fetch';
+
+const blank = { phone: '', whatsapp: '', email: '' };
+
+export default function GaneshPartnerSettings() {
+  const [values, setValues] = useState(blank);
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState('');
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError('');
+    try {
+      const response = await hostFetch('/api/owner/packer-dispatch', { cache: 'no-store' });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || 'Could not load the existing Ganesh partner record.');
+      setValues({ ...blank, ...(data.partner || {}) });
+    } catch (loadError) { setError(loadError.message || 'Could not load partner details.'); }
+    finally { setLoading(false); }
+  }, []);
+
+  useEffect(() => { load(); }, [load]);
+
+  async function save() {
+    if (busy) return;
+    setBusy('save'); setError(''); setNotice('');
+    try {
+      const response = await hostFetch('/api/owner/packer-dispatch', {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(values),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || 'Could not save partner contact details.');
+      setValues({ ...blank, ...(data.partner || {}) });
+      setNotice(data.message || 'Ganesh partner details saved.');
+    } catch (saveError) { setError(saveError.message || 'Could not save partner details.'); }
+    finally { setBusy(''); }
+  }
+
+  async function sendTest() {
+    if (busy) return;
+    setBusy('test'); setError(''); setNotice('');
+    try {
+      const response = await hostFetch('/api/owner/packer-dispatch', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'test' }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.message || data.error || 'The test dispatch could not be sent.');
+      setNotice(data.message || 'Test dispatch sent.');
+    } catch (testError) { setError(testError.message || 'Could not send test dispatch.'); }
+    finally { setBusy(''); }
+  }
+
+  return (
+    <section className="mb-5 rounded-2xl border border-[#D9C6A6] bg-[#FAF7F0] p-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div><p className="eyebrow">Existing partner · ledger code 2020</p><h3 className="mt-1 font-display text-2xl">Ganesh Packers and Movers</h3><p className="mt-1 text-xs text-muted">Contact details are saved directly on the existing partner ledger entry. No partner record is created or duplicated.</p></div>
+        {loading && <span className="text-xs text-muted">Loading saved details…</span>}
+      </div>
+      <div className="mt-4 grid gap-3 md:grid-cols-3">
+        <label className="label">Phone Number<input className="field mt-1" type="tel" maxLength={32} value={values.phone} onChange={(event) => setValues((current) => ({ ...current, phone: event.target.value }))} placeholder="Partner phone" disabled={loading || Boolean(busy)} /></label>
+        <label className="label">WhatsApp Number<input className="field mt-1" type="tel" maxLength={32} value={values.whatsapp} onChange={(event) => setValues((current) => ({ ...current, whatsapp: event.target.value }))} placeholder="Include country code" disabled={loading || Boolean(busy)} /></label>
+        <label className="label">Email ID<input className="field mt-1" type="email" maxLength={254} value={values.email} onChange={(event) => setValues((current) => ({ ...current, email: event.target.value }))} placeholder="Partner email" disabled={loading || Boolean(busy)} /></label>
+      </div>
+      {error && <p className="mt-3 rounded-xl bg-red-50 p-3 text-xs text-red-800" role="alert">{error}</p>}
+      {notice && <p className="mt-3 rounded-xl bg-green-50 p-3 text-xs text-green-800" role="status">{notice}</p>}
+      <div className="mt-4 flex flex-wrap justify-end gap-2">
+        <button type="button" className="btn-secondary" disabled={loading || Boolean(busy)} onClick={sendTest} aria-busy={busy === 'test'}>{busy === 'test' ? <><span className="inline-spinner"/> Sending test…</> : 'Send Test Dispatch'}</button>
+        <button type="button" className="btn-primary" disabled={loading || Boolean(busy)} onClick={save} aria-busy={busy === 'save'}>{busy === 'save' ? <><span className="inline-spinner"/> Saving…</> : 'Save Ganesh Details'}</button>
+      </div>
+    </section>
+  );
+}

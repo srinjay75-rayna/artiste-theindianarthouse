@@ -1,8 +1,9 @@
 "use client";
+import { hostFetch } from '@/lib/host-fetch';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { BadgePercent, Crown, LockKeyhole, Save, ShieldCheck, Sparkles } from 'lucide-react';
 
-const grades = ['Grade I', 'Grade II', 'Grade III', 'Grade IV', 'Grade V'];
+const grades = ['Grade I · The Cotton Sheet', 'Grade II · The Etching Frame', 'Grade III · The Baryta Salon', 'Grade IV · The Daguerre Atelier', 'Grade V · The Sovereign Baryta (Single Edition 1 of 1)'];
 const money = (value) => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }).format(Number(value || 0));
 const dateInput = (value) => {
   if (!value) return '';
@@ -28,7 +29,7 @@ export default function OwnerCommerceSettings({ paintings = [] }) {
   const [notice, setNotice] = useState('');
 
   const load = useCallback(async () => {
-    const response = await fetch('/api/owner/commerce-settings', { credentials: 'same-origin', cache: 'no-store' });
+    const response = await hostFetch('/api/owner/commerce-settings', { credentials: 'same-origin', cache: 'no-store' });
     const data = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(data.error || 'Could not load private pricing settings.');
     setSnapshot({ global: data.global || {}, global_grades: data.global_grades || [], artworks: data.artworks || [] });
@@ -81,7 +82,7 @@ export default function OwnerCommerceSettings({ paintings = [] }) {
     if (busy) return;
     setBusy(key); setError(''); setNotice('');
     try {
-      const response = await fetch('/api/owner/commerce-settings', {
+      const response = await hostFetch('/api/owner/commerce-settings', {
         method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       });
@@ -125,7 +126,7 @@ export default function OwnerCommerceSettings({ paintings = [] }) {
     if (busy) return;
     setBusy('test-email'); setError(''); setNotice('');
     try {
-      const response = await fetch('/api/owner/honeycomb-dispatch-test', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({}) });
+      const response = await hostFetch('/api/owner/honeycomb-dispatch-test', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({}) });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error || 'Could not send the Honeycomb test email.');
       setNotice(data.message || 'Test Honeycomb dispatch email sent.');
@@ -168,7 +169,7 @@ export default function OwnerCommerceSettings({ paintings = [] }) {
 
     <section className="rounded-3xl border border-[#D9C6A6] bg-[#F3ECE1] p-5 md:p-6">
       <div className="flex items-center gap-3"><span className="rounded-full bg-[#FAF7F0] p-2 text-[#B88746]"><Crown size={18}/></span><div><p className="eyebrow">Curatorial access</p><h3 className="font-display text-2xl">Edition Grade Release Lock</h3></div></div>
-      {selectedArtwork ? <><label className="label mt-4">Public release selector<select className="field mt-1" value={release.mode} onChange={(event) => setRelease((current) => ({ ...current, mode: event.target.value }))}><option value="all">Full Collector Ladder (Grades I–V: 30 / 20 / 10 / 5 / Single Edition 1 of 1)</option><option value="grade_3_only">Limited Series Only — Edition of 10 (Grade III 20×30” Baryta Salon Only)</option><option value="collector_sovereign">Collector &amp; Sovereign Editions Only (Grade IV Ed. of 5 &amp; Grade V Single Edition 1 of 1)</option><option value="sovereign_single">Single Edition Exclusive — 1 of 1 Only (Grade V 36×48” Sovereign Edition Only)</option></select></label>{release.mode !== 'all' && <label className="label mt-3">Curatorial Release Note / Reason<textarea className="field mt-1 min-h-24" maxLength={500} value={release.note} onChange={(event) => setRelease((current) => ({ ...current, note: event.target.value }))} placeholder="Limited Collector Edition — Released exclusively in Grade IV & Grade V museum formats"/></label>}<div className="mt-4 flex justify-end"><button type="button" className="btn-primary" disabled={Boolean(busy)} onClick={saveRelease} aria-busy={busy === 'release'}>{spin('release')} {busy === 'release' ? 'Saving…' : 'Save Release Lock'}</button></div></> : <p className="mt-3 text-xs text-muted">Choose a photography artwork above to manage its public edition grades.</p>}
+      {selectedArtwork ? <><label className="label mt-4">Public release selector<select className="field mt-1" value={release.mode} onChange={(event) => setRelease((current) => ({ ...current, mode: event.target.value }))}><option value="all">Full Collector Ladder (Grades I–V: 30 / 20 / 10 / 5 / Single Edition 1 of 1)</option><option value="grade_3_only">Limited Series Only — Edition of 10 (Grade III 20×30” Baryta Salon Only)</option><option value="collector_sovereign">Collector &amp; Sovereign Editions Only (Grade IV Ed. of 5 &amp; Grade V · The Sovereign Baryta (Single Edition 1 of 1))</option><option value="sovereign_single">Single Edition Exclusive — 1 of 1 Only (Grade V · The Sovereign Baryta 36×48” Single Edition Only)</option></select></label>{release.mode !== 'all' && <label className="label mt-3">Curatorial Release Note / Reason<textarea className="field mt-1 min-h-24" maxLength={500} value={release.note} onChange={(event) => setRelease((current) => ({ ...current, note: event.target.value }))} placeholder="Limited Collector Edition — Released exclusively in Grade IV & Grade V museum formats"/></label>}<div className="mt-4 flex justify-end"><button type="button" className="btn-primary" disabled={Boolean(busy)} onClick={saveRelease} aria-busy={busy === 'release'}>{spin('release')} {busy === 'release' ? 'Saving…' : 'Save Release Lock'}</button></div></> : <p className="mt-3 text-xs text-muted">Choose a photography artwork above to manage its public edition grades.</p>}
     </section>
 
     <section className="rounded-3xl border border-[#D9C6A6] bg-[#F3ECE1] p-5 md:p-6">

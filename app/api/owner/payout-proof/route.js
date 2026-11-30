@@ -16,7 +16,7 @@ const extensions = {
 };
 
 export async function POST(request) {
-  if (!(await isAdminRequest())) return NextResponse.json({ error: 'Admin authentication required.' }, { status: 401 });
+  if (!(await isAdminRequest(request))) return NextResponse.json({ error: 'Admin authentication required.' }, { status: 401 });
   let uploadedPath = '';
   let paymentRecorded = false;
   const supabase = requireServiceRole();

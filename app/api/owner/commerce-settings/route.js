@@ -47,8 +47,8 @@ function addCommonCommerceFields(patch, body, prefix = '') {
   }
 }
 
-export async function GET() {
-  if (!(await isAdminRequest())) return NextResponse.json({ error: 'Admin authentication required.' }, { status: 401 });
+export async function GET(request) {
+  if (!(await isAdminRequest(request))) return NextResponse.json({ error: 'Admin authentication required.' }, { status: 401 });
   try {
     const supabase = requireServiceRole();
     const [globalResult, paintingsResult, artistsResult, settingsResult] = await Promise.all([
@@ -122,7 +122,7 @@ export async function GET() {
 }
 
 export async function POST(request) {
-  if (!(await isAdminRequest())) return NextResponse.json({ error: 'Admin authentication required.' }, { status: 401 });
+  if (!(await isAdminRequest(request))) return NextResponse.json({ error: 'Admin authentication required.' }, { status: 401 });
   try {
     const body = await request.json();
     const supabase = requireServiceRole();

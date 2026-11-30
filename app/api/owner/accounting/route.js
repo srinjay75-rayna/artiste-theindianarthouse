@@ -17,8 +17,8 @@ async function fetchAll(makeQuery) {
   return rows;
 }
 
-export async function GET() {
-  if (!(await isAdminRequest())) return NextResponse.json({ error: 'Admin authentication required.' }, { status: 401 });
+export async function GET(request) {
+  if (!(await isAdminRequest(request))) return NextResponse.json({ error: 'Admin authentication required.' }, { status: 401 });
   try {
     const supabase = requireServiceRole();
     // Repair an earlier transient posting failure when the Host opens Accounts & Ledger.
@@ -60,7 +60,7 @@ export async function GET() {
 }
 
 export async function POST(request) {
-  if (!(await isAdminRequest())) return NextResponse.json({ error: 'Admin authentication required.' }, { status: 401 });
+  if (!(await isAdminRequest(request))) return NextResponse.json({ error: 'Admin authentication required.' }, { status: 401 });
   try {
     const body = await request.json();
     const supabase = requireServiceRole();

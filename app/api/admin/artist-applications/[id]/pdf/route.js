@@ -81,8 +81,8 @@ function buildPdf(lines) {
   return Buffer.from(pdf, 'ascii');
 }
 
-export async function GET(_request, { params }) {
-  if (!(await isAdminRequest())) return NextResponse.json({ error: 'Admin authentication required.' }, { status: 401 });
+export async function GET(request, { params }) {
+  if (!(await isAdminRequest(request))) return NextResponse.json({ error: 'Admin authentication required.' }, { status: 401 });
   try {
     const { id } = await params;
     const supabase = requireServiceRole();
@@ -94,6 +94,14 @@ export async function GET(_request, { params }) {
     const agreements = application.agreement_texts && Object.keys(application.agreement_texts).length
       ? application.agreement_texts
       : application.agreements || {};
+    let creatorRole = 'Painter';
+    if (application.artist_id) {
+      try {
+        const { data: linkedArtist } = await supabase.from('artists').select('creator_role').eq('id', application.artist_id).maybeSingle();
+        creatorRole = linkedArtist?.creator_role || application.creator_role || 'Painter';
+      } catch {}
+    }
+    const isPhotographer = creatorRole === 'Photographer';
     const lines = [
       'ARTISTE — APPROVED ARTIST APPLICATION DOSSIER',
       `Prepared ${new Date().toLocaleString('en-IN')}`,
@@ -104,8 +112,13 @@ export async function GET(_request, { params }) {
       `WhatsApp: ${application.whatsapp_number}`,
       `Instagram: ${application.instagram_handle ? `@${application.instagram_handle}` : 'Not supplied'}`,
       `City / PIN: ${application.city} / ${application.pincode}`,
-      `Approval tier: ${application.approval_tier || (Number(application.commission_rate) === 0.20 ? '80/20' : '75/25')}`,
-      `Artist share: ${Math.round((1 - Number(application.commission_rate ?? 0.25)) * 100)}%`,
+      `Creator discipline: ${isPhotographer ? 'Fine-Art Photographer' : 'Painter'}`,
+      ...(isPhotographer
+        ? ['Payout schedule: Guaranteed fixed Grade I–V photography artist payouts, based on the approved Grade I Artist Fee.']
+        : [
+            `Approval tier: ${application.approval_tier || (Number(application.commission_rate) === 0.20 ? '80/20' : '75/25')}`,
+            `Artist share: ${Math.round((1 - Number(application.commission_rate ?? 0.25)) * 100)}%`,
+          ]),
       `Approved at: ${application.approved_at || application.updated_at || '—'}`,
       `Application submitted: ${application.created_at || '—'}`,
       '',
@@ -117,11 +130,13 @@ export async function GET(_request, { params }) {
       '',
       'ACCEPTED CONSENT AGREEMENTS',
       ...['original_work', 'commission_and_payout', 'secure_packing', 'promotion_permission'].flatMap((key, index) => {
-        const consent = typeof agreements[key] === 'string' && agreements[key]
-          ? agreements[key]
-          : agreements[key] === true
-            ? LEGACY_AGREEMENT_TEXTS[key]
-            : 'Not recorded';
+        const consent = key === 'commission_and_payout' && isPhotographer
+          ? 'I understand that my Fine-Art Photography earnings are paid according to the guaranteed Grade I–V fixed artist payout schedule shown in my Photographer Studio.'
+          : (typeof agreements[key] === 'string' && agreements[key]
+            ? agreements[key]
+            : agreements[key] === true
+              ? LEGACY_AGREEMENT_TEXTS[key]
+              : 'Not recorded');
         return [`${index + 1}. ${key.replaceAll('_', ' ').toUpperCase()}`, ...wrapLine(consent)];
       }),
       '',

@@ -42,7 +42,7 @@ export default function AccountPage() {
   const [session, setSession] = useState(null);
   const [authLoading, setAuthLoading] = useState(true);
   const [profileLoading, setProfileLoading] = useState(false);
-  const [tab, setTab] = useState('My Details');
+  const [tab, setTab] = useState('Profile & Shipping Address');
   const [profile, setProfile] = useState(blank);
   const [savedProfile, setSavedProfile] = useState(blank);
   const [orders, setOrders] = useState([]);
@@ -54,10 +54,11 @@ export default function AccountPage() {
   const pendingScrollTargetRef = useRef('');
 
   const normaliseAccountTab = (value) => {
-    const requested = String(value || '').toLowerCase();
-    if (requested === 'orders' || requested === 'my orders') return 'My Orders';
-    if (requested === 'details' || requested === 'my details' || requested === 'profile') return 'My Details';
-    if (requested === 'settings') return 'Settings';
+    const requested = String(value || '').toLowerCase().replaceAll('_', ' ').trim();
+    if (['orders', 'my orders', 'existing orders', 'existing orders & tracking', 'tracking'].includes(requested)) return 'Existing Orders & Tracking';
+    if (['details', 'my details', 'profile', 'profile & shipping address', 'shipping address'].includes(requested)) return 'Profile & Shipping Address';
+    if (['certificates', 'certificate', 'coa', 'coas', 'certificates of authenticity'].includes(requested)) return 'Certificates of Authenticity';
+    if (['settings', 'account settings'].includes(requested)) return 'Account Settings';
     return '';
   };
 
@@ -65,7 +66,7 @@ export default function AccountPage() {
     const nextTab = normaliseAccountTab(value);
     if (!nextTab) return;
     if (shouldScroll) {
-      pendingScrollTargetRef.current = nextTab === 'My Orders' ? 'orders' : nextTab === 'Settings' ? 'settings' : 'details';
+      pendingScrollTargetRef.current = nextTab === 'Existing Orders & Tracking' ? 'orders' : nextTab === 'Certificates of Authenticity' ? 'certificates' : nextTab === 'Account Settings' ? 'settings' : 'details';
       setScrollRequest((current) => current + 1);
     }
     setTab(nextTab);
@@ -339,10 +340,10 @@ export default function AccountPage() {
             )}
 
             <div className="mt-6 flex flex-wrap gap-2">
-              {['My Orders', 'My Details', 'Settings'].map((name) => (
+              {['Profile & Shipping Address', 'Existing Orders & Tracking', 'Certificates of Authenticity', 'Account Settings'].map((name) => (
                 <button
                   key={name}
-                  onClick={() => { setTab(name); if (name === 'Settings') document.getElementById('settings')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }}
+                  onClick={() => applyAccountTab(name, true)}
                   className={`rounded-full px-5 py-2 text-xs font-bold uppercase tracking-wider ${
                     tab === name
                       ? 'bg-ink text-white'
@@ -354,7 +355,7 @@ export default function AccountPage() {
               ))}
             </div>
 
-            {tab === 'My Orders' ? (
+            {tab === 'Existing Orders & Tracking' ? (
               <section id="orders" className="mt-5 grid scroll-mt-28 gap-4">
                 {orders.map((order) => (
                   <article
@@ -530,6 +531,22 @@ export default function AccountPage() {
                   </div>
                 )}
               </section>
+            ) : tab === 'Certificates of Authenticity' ? (
+              <section id="certificates" className="mt-5 max-w-3xl scroll-mt-28 rounded-3xl border border-[#D9C6A6] bg-[#F3ECE1] p-6 shadow-soft">
+                <h2 className="font-display text-3xl">Certificates of Authenticity</h2>
+                <p className="mt-2 text-xs leading-5 text-muted">Download the certificate archive associated with your confirmed photography editions.</p>
+                <div className="mt-5 grid gap-3">
+                  {orders.filter((order) => String(order.status || '').toLowerCase() === 'paid' && (Array.isArray(order.items) ? order.items : []).some((item) => item.print_lab_managed || item.creator_role === 'Photographer' || item.category === 'Photography')).map((order) => (
+                    <article key={order.id} className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#D9C6A6] bg-white/70 p-4">
+                      <div><p className="eyebrow">{order.merchant_order_ref || order.id}</p><p className="mt-1 font-semibold">{order.painting_title || 'Fine-Art Photography edition'}</p><p className="mt-1 text-xs text-muted">{new Date(order.created_at).toLocaleDateString('en-IN')}</p></div>
+                      <a href={`/certificate/${order.id}`} target="_blank" rel="noreferrer" className="btn-primary inline-flex items-center gap-2"><FileText size={14}/> View / Download COA</a>
+                    </article>
+                  ))}
+                  {!orders.some((order) => String(order.status || '').toLowerCase() === 'paid' && (Array.isArray(order.items) ? order.items : []).some((item) => item.print_lab_managed || item.creator_role === 'Photographer' || item.category === 'Photography')) && <p className="rounded-xl border border-dashed border-[#D9C6A6] p-6 text-center text-sm text-muted">Your Certificate of Authenticity PDFs will appear here after a photography edition is confirmed.</p>}
+                </div>
+              </section>
+            ) : tab === 'Account Settings' ? (
+              <section id="settings" className="mt-5 scroll-mt-28"><AccountSettings accountType="customer" /></section>
             ) : (
               <section
                 id="details"
@@ -621,7 +638,6 @@ export default function AccountPage() {
                 )}
               </section>
             )}
-            <div className="mt-8"><AccountSettings accountType="customer" /></div>
           </>
         )}
 

@@ -6,8 +6,8 @@ import { sendHoneycombTestDispatchEmail } from '@/lib/print-lab-dispatch';
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-export async function POST() {
-  if (!(await isAdminRequest())) return NextResponse.json({ error: 'Admin authentication required.' }, { status: 401 });
+export async function POST(request) {
+  if (!(await isAdminRequest(request))) return NextResponse.json({ error: 'Admin authentication required.' }, { status: 401 });
   try {
     const supabase = requireServiceRole();
     const { data: settings, error } = await supabase.from('photography_global_settings')

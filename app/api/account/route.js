@@ -65,6 +65,9 @@ export async function GET(request) {
       items: Array.isArray(order.items) ? order.items.map((item) => ({
         id: item.id, title: item.title, medium: item.medium, dimensions: item.dimensions,
         price: item.price, image_url: item.image_url, artist_name: item.artist_name,
+        category: item.category, creator_role: item.creator_role, print_lab_managed: Boolean(item.print_lab_managed),
+        edition_grade: item.edition_grade, edition_number: item.edition_number, edition_total: item.edition_total,
+        coa_serial: item.coa_serial || item.certificate_id || '',
         archival_print_requested: Boolean(item.archival_print_requested), framed_status: item.framed_status || 'Unframed',
       })) : [],
     }));

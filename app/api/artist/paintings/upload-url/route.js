@@ -34,8 +34,8 @@ export async function POST(request) {
     const body = await request.json();
     const files = Array.isArray(body.files) ? body.files : [];
     const photographer = artist.creator_role === 'Photographer';
-    if ((photographer && (files.length < 3 || files.length > 4)) || (!photographer && (files.length < 1 || files.length > 4))) {
-      return NextResponse.json({ error: photographer ? 'Upload 3–4 high-resolution artwork images.' : 'Upload 1–4 artwork images.' }, { status: 400 });
+    if ((photographer && files.length !== 1) || (!photographer && (files.length < 1 || files.length > 4))) {
+      return NextResponse.json({ error: photographer ? 'Upload exactly 1 high-resolution Fine-Art Photography master image.' : 'Upload 1–4 artwork images.' }, { status: 400 });
     }
     const storage = supabase.storage;
     const masterBucket = await storage.getBucket('painting-masters');

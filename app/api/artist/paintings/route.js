@@ -21,7 +21,7 @@ async function getArtistForPortal(supabase, user) {
   return data;
 }
 
-function imageLimit(category) { return category === 'Photography' ? 2 : 4; }
+function imageLimit(category) { return category === 'Photography' ? 1 : 4; }
 
 export async function GET(request) {
   try {
@@ -63,8 +63,8 @@ export async function POST(request) {
     const category = photographerStudio ? 'Photography' : 'Painting';
     const files = Array.isArray(body.files) ? body.files : [];
     const limit = 4;
-    if ((photographerStudio && (files.length < 3 || files.length > 4)) || (!photographerStudio && (files.length < 1 || files.length > limit))) {
-      return NextResponse.json({ error: photographerStudio ? 'Upload 3–4 high-resolution Fine-Art Photography images.' : 'Upload 1–4 original artwork images.' }, { status: 400 });
+    if ((photographerStudio && files.length !== 1) || (!photographerStudio && (files.length < 1 || files.length > limit))) {
+      return NextResponse.json({ error: photographerStudio ? 'Upload exactly 1 high-resolution Fine-Art Photography master image.' : 'Upload 1–4 original artwork images.' }, { status: 400 });
     }
     const galleryImages = [];
     const masterPaths = [];
