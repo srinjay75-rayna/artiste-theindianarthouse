@@ -100,13 +100,13 @@ export async function PATCH(request, { params }) {
       for (const file of uploads) {
         const masterPath = String(file?.master_path || '');
         const previewPath = String(file?.preview_path || '');
-        const masterOk = new RegExp(`^${artist.id}/[a-f0-9-]{36}/master\\.(jpg|png|webp|avif|tif)$`, 'i').test(masterPath);
+        const masterOk = new RegExp(`^artist-masters/${artist.id}/[a-f0-9-]{36}/master\\.(jpg|png|webp|avif|tif)$`, 'i').test(masterPath);
         const previewOk = new RegExp(`^${artist.id}/[a-f0-9-]{36}/preview\\.jpg$`, 'i').test(previewPath);
         if (!masterOk || !previewOk) return NextResponse.json({ error: 'An artwork upload path is invalid. Please upload your images again.' }, { status: 400 });
         const masterFolder = masterPath.slice(0, masterPath.lastIndexOf('/'));
         const previewFolder = previewPath.slice(0, previewPath.lastIndexOf('/'));
         const [masterList, previewList] = await Promise.all([
-          supabase.storage.from('painting-masters').list(masterFolder, { limit: 20 }),
+          supabase.storage.from('paintings').list(masterFolder, { limit: 20 }),
           supabase.storage.from('paintings').list(previewFolder, { limit: 20 }),
         ]);
         if (masterList.error) throw masterList.error;
@@ -136,7 +136,7 @@ export async function PATCH(request, { params }) {
     return NextResponse.json({ painting: data });
   } catch (error) {
     const supabase = requireServiceRole();
-    if (uploadedMasterPaths.length) { try { await supabase.storage.from('painting-masters').remove(uploadedMasterPaths); } catch {} }
+    if (uploadedMasterPaths.length) { try { await supabase.storage.from('paintings').remove(uploadedMasterPaths); } catch {} }
     if (uploadedPreviewPaths.length) { try { await supabase.storage.from('paintings').remove(uploadedPreviewPaths); } catch {} }
     return NextResponse.json({ error: error.message || 'Could not update artwork.' }, { status: 400 });
   }
@@ -161,7 +161,10 @@ export async function DELETE(request, { params }) {
     const paths = urls.map(storagePathFromUrl).filter(Boolean);
     if (paths.length) await supabase.storage.from('paintings').remove(paths);
     const masterPaths = [...new Set([...(Array.isArray(painting.master_storage_paths) ? painting.master_storage_paths : []), painting.high_res_storage_path].filter(Boolean))];
-    if (masterPaths.length) await supabase.storage.from('painting-masters').remove(masterPaths);
+    const newMasterPaths = masterPaths.filter((path) => path.startsWith('artist-masters/'));
+    const legacyMasterPaths = masterPaths.filter((path) => !path.startsWith('artist-masters/'));
+    if (newMasterPaths.length) await supabase.storage.from('paintings').remove(newMasterPaths);
+    if (legacyMasterPaths.length) await supabase.storage.from('painting-masters').remove(legacyMasterPaths);
     return NextResponse.json({ ok: true });
   } catch (error) {
     return NextResponse.json({ error: error.message || 'Could not delete artwork.' }, { status: 400 });

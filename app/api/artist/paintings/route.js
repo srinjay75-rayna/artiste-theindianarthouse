@@ -71,19 +71,15 @@ export async function POST(request) {
     for (const file of files) {
       const masterPath = String(file?.master_path || '');
       const previewPath = String(file?.preview_path || '');
-      const expectedPrefix = `${artist.id}/`;
-      if (!masterPath.startsWith(expectedPrefix) || !previewPath.startsWith(expectedPrefix) || !/^\d{8}-[\da-f-]{20,40}\/master\.(?:jpg|png|webp|avif|tif)$/i.test(masterPath.slice(expectedPrefix.length)) || !/^\d{8}-[\da-f-]{20,40}\/preview\.jpg$/i.test(previewPath.slice(expectedPrefix.length))) {
-        // UUIDs are not date-prefixed; validate the exact generated folder shape below.
-        const masterOk = new RegExp(`^${artist.id}/[a-f0-9-]{36}/master\\.(jpg|png|webp|avif|tif)$`, 'i').test(masterPath);
-        const previewOk = new RegExp(`^${artist.id}/[a-f0-9-]{36}/preview\\.jpg$`, 'i').test(previewPath);
-        if (!masterOk || !previewOk) return NextResponse.json({ error: 'An artwork upload path is invalid. Please upload your images again.' }, { status: 400 });
-      }
+      const masterOk = new RegExp(`^artist-masters/${artist.id}/[a-f0-9-]{36}/master\\.(jpg|png|webp|avif|tif)$`, 'i').test(masterPath);
+      const previewOk = new RegExp(`^${artist.id}/[a-f0-9-]{36}/preview\\.jpg$`, 'i').test(previewPath);
+      if (!masterOk || !previewOk) return NextResponse.json({ error: 'An artwork upload path is invalid. Please upload your images again.' }, { status: 400 });
       uploadedMasterPaths.push(masterPath);
       uploadedPreviewPaths.push(previewPath);
       const masterFolder = masterPath.slice(0, masterPath.lastIndexOf('/'));
       const previewFolder = previewPath.slice(0, previewPath.lastIndexOf('/'));
       const [masterList, previewList] = await Promise.all([
-        supabase.storage.from('painting-masters').list(masterFolder, { limit: 20 }),
+        supabase.storage.from('paintings').list(masterFolder, { limit: 20 }),
         supabase.storage.from('paintings').list(previewFolder, { limit: 20 }),
       ]);
       if (masterList.error) throw masterList.error;
@@ -95,7 +91,7 @@ export async function POST(request) {
       }
       const originalBytes = Number(file.size_bytes || 0);
       const previewBytes = Number(file.preview_size_bytes || 0);
-      if (!Number.isSafeInteger(originalBytes) || originalBytes < 1 || originalBytes > 1024 * 1024 * 1024 || !Number.isFinite(previewBytes) || previewBytes < 1 || previewBytes > 2 * 1024 * 1024) {
+      if (!Number.isSafeInteger(originalBytes) || originalBytes < 1 || originalBytes > 1024 * 1024 * 1024 || !Number.isFinite(previewBytes) || previewBytes < 1 || previewBytes > 1024 * 1024 * 1024) {
         return NextResponse.json({ error: 'An artwork file exceeds the permitted upload size.' }, { status: 400 });
       }
       galleryImages.push(supabase.storage.from('paintings').getPublicUrl(previewPath).data.publicUrl);
@@ -171,7 +167,7 @@ export async function POST(request) {
     return NextResponse.json({ painting: data, message: `Your ${category === 'Photography' ? 'fine-art photograph' : 'original painting'} is now published in the Artiste gallery.` }, { status: 201 });
   } catch (error) {
     const supabase = requireServiceRole();
-    if (uploadedMasterPaths.length) { try { await supabase.storage.from('painting-masters').remove(uploadedMasterPaths); } catch {} }
+    if (uploadedMasterPaths.length) { try { await supabase.storage.from('paintings').remove(uploadedMasterPaths); } catch {} }
     if (uploadedPreviewPaths.length) { try { await supabase.storage.from('paintings').remove(uploadedPreviewPaths); } catch {} }
     return NextResponse.json({ error: error.message || 'Artwork upload failed.' }, { status: 400 });
   }
