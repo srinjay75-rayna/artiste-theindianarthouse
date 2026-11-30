@@ -8,14 +8,14 @@ import { compressImageForUpload, isPayloadTooLarge, PORTFOLIO_TOO_LARGE_MESSAGE 
 
 const painterAgreementItems = [
   ['original_work', 'I confirm that every submitted artwork is 100% original work created by me and that I hold the rights to sell it.'],
-  ['commission_and_payout', 'I agree to the applicable commission tier and understand payout is released 48 hours after courier delivery is marked Delivered.'],
+  ['commission_and_payout', 'I agree to the applicable commission tier and understand payout is released 72 hours after courier delivery is marked Delivered.'],
   ['secure_packing', 'I agree to securely pack each sold artwork and make it ready for courier pickup within 72 hours of order confirmation.'],
   ['promotion_permission', 'I permit Artiste to use approved artwork photos and promotional / behind-the-scenes clips to market my work.'],
 ];
 const photographerAgreementItems = [
   ['original_work', 'I confirm that every submitted photograph is my original work and that I hold the rights to sell it.'],
-  ['commission_and_payout', 'I agree to Artiste’s published grade-based artist fee, fulfilment and payout terms.'],
-  ['secure_packing', 'I agree that Artiste’s print-lab team will coordinate archival production, bespoke framing and insured dispatch for collector editions.'],
+  ['commission_and_payout', 'I agree to Artiste’s published grade-based artist fee and understand payout is released 72 hours after courier delivery is marked Delivered.'],
+  ['secure_packing', 'I agree that Artiste’s print-lab team will coordinate archival production, bespoke framing and insured dispatch, with Shiprocket pickup scheduled within 72 hours of order finalisation.'],
   ['promotion_permission', 'I permit Artiste to use approved photograph previews and promotional material to market my editions.'],
 ];
 
@@ -58,6 +58,9 @@ export default function FoundingArtistApplication({ application = null, discipli
     let finalApplicationRequestStarted = false;
     try {
       if (photos.length < 3 || photos.length > 5) throw new Error('Please choose 3–5 clear portfolio photographs.');
+      if (photos.some((photo) => photo.size > 10 * 1024 * 1024) || photos.reduce((sum, photo) => sum + photo.size, 0) > 50 * 1024 * 1024) {
+        throw new Error('Choose photos up to 10 MB each and 50 MB total. They will be compressed before direct upload.');
+      }
       if (agreementItems.some(([key]) => !agreements[key])) throw new Error('Please accept all four mandatory agreements.');
 
       const compressedPhotos = [];
@@ -66,7 +69,7 @@ export default function FoundingArtistApplication({ application = null, discipli
         compressedPhotos.push(await compressImageForUpload(photos[index]));
       }
       const totalBytes = compressedPhotos.reduce((sum, photo) => sum + photo.size, 0);
-      if (totalBytes > 4 * 1024 * 1024) throw new Error(PORTFOLIO_TOO_LARGE_MESSAGE);
+      if (totalBytes > 50 * 1024 * 1024) throw new Error(PORTFOLIO_TOO_LARGE_MESSAGE);
 
       setUploadStage('Securing direct portfolio uploads…');
       const prepareResponse = await portalFetch('/api/artist/applications/upload-url', {

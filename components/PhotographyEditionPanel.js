@@ -117,11 +117,14 @@ export default function PhotographyEditionPanel({ painting, onAdd, onBuy }) {
           const price = prices[grade.grade];
           const left = remaining(grade);
           const sold = left === 0;
+          const stockLabel = grade.grade === 5
+            ? (sold ? 'SOLD OUT — SINGLE EDITION (1 OF 1) ACQUIRED' : 'SINGLE EDITION · 1 OF 1 (ONLY 1 PIECE WORLDWIDE)')
+            : (sold ? 'Sold Out — Edition Complete' : `${left} left out of ${grade.edition}`);
           return <button key={grade.grade} type="button" aria-pressed={selectedGrade === grade.grade} onClick={() => setSelectedGrade(grade.grade)} className={`rounded-xl border p-3 text-left transition-colors duration-200 ${selectedGrade === grade.grade ? 'border-[#B88746] bg-[#F0E6D8] shadow-sm' : 'border-[#E2D6C5] bg-white/70 hover:border-[#B88746]'}`}>
-            <div className="flex flex-wrap items-start justify-between gap-2"><span className="text-[9px] font-bold uppercase tracking-[.16em] text-[#8B6847]">{grade.label}</span><span className={`text-xs font-bold ${sold ? 'text-[#8A4D3D]' : 'text-[#231F1E]'}`}>{sold ? 'Sold Out — Edition Complete' : `${left} left out of ${grade.edition}`}</span></div>
+            <div className="flex flex-wrap items-start justify-between gap-2"><span className="text-[9px] font-bold uppercase tracking-[.16em] text-[#8B6847]">{grade.label}</span><span className={`text-xs font-bold ${sold ? 'text-[#8A4D3D]' : 'text-[#231F1E]'}`}>{stockLabel}</span></div>
             <div className="mt-1 flex flex-wrap items-center justify-between gap-2"><span className="font-display text-xl">{grade.name}</span><span className="text-right"><small className="block text-[8px] font-bold uppercase tracking-wider text-muted">Edition Price</small><span className="flex flex-wrap items-baseline justify-end gap-2">{price?.discount_active && <del className="text-xs text-muted">{money(price.original_price)}</del>}<b className="text-lg text-[#8B6847]">{price ? money(price.collector_price) : 'Price unavailable'}</b></span></span></div>
             {price?.discount_active && <span className="discount-pill mt-2">{Math.round(price.discount_percent)}% Collector Privilege</span>}
-            <p className="mt-1 text-[10px] font-semibold tracking-wide text-muted">{grade.size} · EDITION OF {grade.edition}</p>
+            <p className="mt-1 text-[10px] font-semibold tracking-wide text-muted">{grade.size} · {grade.grade === 5 ? 'SINGLE EDITION · 1 OF 1' : `EDITION OF ${grade.edition}`}</p>
             <p className="mt-2 text-[11px] leading-5 text-muted">{grade.substrate}</p>
             <p className="mt-2 text-xs leading-5 text-[#65584B]">{grade.framing}</p>
             <p className="mt-2 text-xs leading-5 text-[#65584B]">{grade.permanence}</p>

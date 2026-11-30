@@ -21,13 +21,14 @@ export async function GET() {
   if (!(await isAdminRequest())) return NextResponse.json({ error: 'Admin authentication required.' }, { status: 401 });
   try {
     const supabase = requireServiceRole();
-    const [artists, orders, payouts, shipments, payoutAccounts] = await Promise.all([
+    const [artists, orders, payouts, shipments, payoutAccounts, certificates] = await Promise.all([
       fetchAll(() => supabase.from('artists').select('*').order('created_at', { ascending: false })),
       fetchAll(() => supabase.from('orders').select('*').order('created_at', { ascending: false })),
       fetchAll(() => supabase.from('artist_payouts').select('*').order('created_at', { ascending: false })),
       fetchAll(() => supabase.from('order_shipments').select('*').order('group_index', { ascending: true })),
       // Only the owner-authenticated dashboard receives a decrypted account number; ciphertext never leaves the server.
       fetchAll(() => supabase.from('artist_payout_accounts').select('artist_id,account_holder_name,bank_account_number_encrypted,bank_account_number_masked,ifsc_code,bank_name,branch_name,bank_address,bank_city,bank_state,upi_id,verified_at,updated_at')),
+      fetchAll(() => supabase.from('certificates').select('order_id,order_item_id,serial_no,storage_path')),
     ]);
     const revealPayoutAccount = (account) => {
       if (!account) return null;
@@ -65,10 +66,27 @@ export async function GET() {
       });
       shipmentsByOrder.set(shipment.order_id, group);
     }
-    const enrichedOrders = orders.map((order) => ({
-      ...order,
-      shipments: shipmentsByOrder.get(order.id) || [],
+    const certificateByItem = new Map();
+    await Promise.all(certificates.filter((certificate) => certificate.storage_path).map(async (certificate) => {
+      const { data: signed } = await supabase.storage.from('coa-assets').createSignedUrl(certificate.storage_path, 60 * 60);
+      certificateByItem.set(`${certificate.order_id}:${certificate.order_item_id}`, {
+        coa_pdf_url: certificate.storage_path,
+        coa_pdf_signed_url: signed?.signedUrl || '',
+        coa_serial: certificate.serial_no || '',
+      });
     }));
+    const enrichedOrders = orders.map((order) => {
+      const items = (Array.isArray(order.items) ? order.items : []).map((item) => ({
+        ...item,
+        ...(certificateByItem.get(`${order.id}:${item.id}`) || {}),
+      }));
+      return {
+        ...order,
+        items,
+        coa_pdf_url: order.coa_pdf_url || items.find((item) => item.coa_pdf_url)?.coa_pdf_url || '',
+        shipments: shipmentsByOrder.get(order.id) || [],
+      };
+    });
     const enrichedArtists = artists.map((artist) => ({
       ...artist,
       payout_account: accountByArtist.get(artist.id) || null,

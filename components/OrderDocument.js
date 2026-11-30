@@ -141,7 +141,7 @@ export default function OrderDocument({ mode = 'invoice' }) {
                       {item.medium ? ` · ${item.medium}` : ''}
                       {item.dimensions ? ` · ${item.dimensions}` : ''}
                       {item.framed_status ? ` · ${item.framed_status}` : ''}
-                      {item.archival_print_requested ? ' · Made-to-Order Archival Print requested' : ''}
+                      
                       {item.edition_details ? ` · ${item.edition_details}` : ''}
                       {item.print_details ? ` · ${item.print_details}` : ''}
                     </p>

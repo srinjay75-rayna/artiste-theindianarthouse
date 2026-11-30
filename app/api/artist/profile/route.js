@@ -77,7 +77,14 @@ export async function POST(request) {
   let uploaded = null;
   try {
     const user = await getUserFromRequest(request, { accountType: 'artist' });
-    const form = await request.formData();
+    let photoPath = '';
+    let form;
+    if ((request.headers.get('content-type') || '').includes('application/json')) {
+      const payload = await request.json();
+      photoPath = String(payload.photo_path || '');
+      form = new FormData();
+      for (const [key, value] of Object.entries(payload || {})) { if (key !== 'photo_path' && value !== null && value !== undefined) form.set(key, String(value)); }
+    } else { form = await request.formData(); }
     const artistName = String(form.get('artist_name') || '').trim();
     const creatorRole = user.user_metadata?.creator_role === 'Photographer' ? 'Photographer' : 'Painter';
     const bio = String(form.get('bio') || '').trim();
@@ -113,8 +120,17 @@ export async function POST(request) {
       return NextResponse.json({ error: 'Locked — This section will only open once Artiste approves your Founding Artist application.' }, { status: 403 });
     }
     let profilePhotoUrl = existing.avatar_url || existing.profile_photo_url || '';
-    if (photo && typeof photo.arrayBuffer === 'function' && photo.size > 0) {
-      if (!types.has(photo.type) || photo.size > 6 * 1024 * 1024) return NextResponse.json({ error: 'Use a JPG, PNG, WEBP, or AVIF profile photo up to 6 MB.' }, { status: 400 });
+    if (photoPath) {
+      if (!new RegExp(`^${user.id}/[a-f0-9-]{36}\\.(jpg|png|webp|avif)$`, 'i').test(photoPath)) return NextResponse.json({ error: 'The profile photo upload path is invalid.' }, { status: 400 });
+      const folder = photoPath.slice(0, photoPath.lastIndexOf('/'));
+      const name = photoPath.split('/').pop();
+      const { data: stored, error: listError } = await supabase.storage.from('artist-profiles').list(folder, { limit: 50 });
+      if (listError) throw listError;
+      if (!(stored || []).some((file) => file.name === name)) return NextResponse.json({ error: 'The profile photo has not finished uploading.' }, { status: 400 });
+      uploaded = photoPath;
+      profilePhotoUrl = supabase.storage.from('artist-profiles').getPublicUrl(photoPath).data.publicUrl;
+    } else if (photo && typeof photo.arrayBuffer === 'function' && photo.size > 0) {
+      if (!types.has(photo.type) || photo.size > 10 * 1024 * 1024) return NextResponse.json({ error: 'Use a JPG, PNG, WEBP, or AVIF profile photo up to 10 MB.' }, { status: 400 });
       uploaded = `${user.id}/${crypto.randomUUID()}.${ext[photo.type]}`;
       const { error: uploadError } = await supabase.storage.from('artist-profiles').upload(uploaded, Buffer.from(await photo.arrayBuffer()), { contentType: photo.type, cacheControl: '31536000', upsert: false });
       if (uploadError) throw uploadError;

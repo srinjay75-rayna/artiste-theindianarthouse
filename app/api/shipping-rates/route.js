@@ -70,12 +70,12 @@ export async function POST(request) {
         const isPhotographerPrint = artist.creator_role === 'Photographer' && painting.category === 'Photography';
         if (isPhotographerPrint) {
           const grade = photographyGrade(gradeById.get(String(painting.id)));
-          const printPin = String(process.env.PRINT_LAB_PICKUP_PIN || '').trim();
+          const printPin = String(globalCommerce?.honeycomb_hub_pincode || process.env.PRINT_LAB_PICKUP_PIN || '').trim();
           if (!/^\d{6}$/.test(printPin)) throw new Error('PRINT_LAB_PICKUP_PIN must be configured as a valid 6-digit PIN code before photography checkout can continue.');
           const gradeOneFee = validateGradeOneArtistFee(artist.grade_1_artist_fee ?? painting.grade_1_artist_fee ?? painting.artist_fee_grade_1 ?? 1000, Boolean(artist.experience_years_15_plus));
           const artworkSettings = artworkCommerceMap.get(String(painting.id)) || {};
-          if (!isPhotographyGradeReleased(artworkSettings.edition_release_mode, grade.grade)) {
-            throw new Error(`This artwork is currently released only in ${artworkSettings.edition_release_mode === 'grade_5' ? 'Grade V' : 'Grade IV and Grade V'} formats.`);
+          if (!isPhotographyGradeReleased((artworkSettings.edition_release_mode_v23 ?? artworkSettings.edition_release_mode), grade.grade)) {
+            throw new Error(`This artwork is currently released only in ${(artworkSettings.edition_release_mode_v23 ?? artworkSettings.edition_release_mode) === 'sovereign_single' ? 'Grade V' : 'Grade IV and Grade V'} formats.`);
           }
           const commerceSettings = { global: globalCommerce || {}, artwork: artworkSettings };
           const discount = effectiveDiscountSettings(commerceSettings);

@@ -27,6 +27,9 @@ import FoundingArtistApplication from '@/components/FoundingArtistApplication';
 import ImageCropperModal from '@/components/ImageCropperModal';
 import AccountSettings from '@/components/AccountSettings';
 import PasswordInput from '@/components/PasswordInput';
+import { uploadArtworkFiles } from '@/lib/artwork-direct-upload';
+import { getBrowserSupabase } from '@/lib/supabase-browser';
+import { compressImageForUpload } from '@/lib/browser-image-compression';
 
 const ArtistPrivateEarnings = dynamic(
   () => import('@/components/ArtistPrivateEarnings'),
@@ -142,6 +145,7 @@ export default function ArtistPage() {
   const [selectedStudioImages, setSelectedStudioImages] = useState({});
 
   const [busy, setBusy] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState(null);
   const [ifscBusy, setIfscBusy] = useState(false);
 
   const [editingDetails, setEditingDetails] = useState(false);
@@ -518,53 +522,36 @@ export default function ArtistPage() {
 
   async function saveProfile(event) {
     event.preventDefault();
-
-    setBusy(true);
-    setError('');
-    setNotice('');
-
+    setBusy(true); setError(''); setNotice('');
     try {
-      const data = new FormData();
-
-      Object.entries(profile).forEach(([key, value]) => {
-        data.append(key, value);
-      });
-
-      data.append('pickup_address', pickup.address);
-      data.append('pickup_contact_name', pickup.full_name);
-      data.append('pickup_phone', pickup.phone);
-      data.append('pickup_landmark', pickup.landmark);
-      data.append('pickup_locality', pickup.locality);
-      data.append('pickup_pincode', pickup.pincode);
-
+      let photoPath = '';
       if (profilePhoto) {
-        data.append('photo', profilePhoto);
+        if (profilePhoto.size > 10 * 1024 * 1024) throw new Error('Profile photos must be 10 MB or smaller.');
+        const compressed = await compressImageForUpload(profilePhoto);
+        const prepared = await api('/api/artist/media-upload-url', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ kind: 'profile', files: [{ name: compressed.name, type: compressed.type, size: compressed.size }] }) });
+        const upload = prepared.uploads?.[0];
+        if (!upload) throw new Error('Could not prepare the profile photo upload.');
+        const { error: uploadError } = await getBrowserSupabase().storage.from('artist-profiles').uploadToSignedUrl(upload.path, upload.token, compressed, { contentType: compressed.type, cacheControl: '31536000' });
+        if (uploadError) throw new Error(uploadError.message || 'Could not upload the profile photo.');
+        photoPath = upload.path;
       }
-
-      const result = await api('/api/artist/profile', {
-        method: 'POST',
-        body: data,
-      });
-
+      const payload = {
+        ...profile,
+        pickup_address: pickup.address,
+        pickup_contact_name: pickup.full_name,
+        pickup_phone: pickup.phone,
+        pickup_landmark: pickup.landmark,
+        pickup_locality: pickup.locality,
+        pickup_pincode: pickup.pincode,
+        ...(photoPath ? { photo_path: photoPath } : {}),
+      };
+      const result = await api('/api/artist/profile', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
       setArtist(result.artist);
-
-      setForm((current) => ({
-        ...current,
-        category:
-          result.artist?.creator_role === 'Photographer'
-            ? 'Photography'
-            : 'Painting',
-      }));
-
-      setProfilePhoto(null);
-      setNotice(result.message);
-
+      setForm((current) => ({ ...current, category: result.artist?.creator_role === 'Photographer' ? 'Photography' : 'Painting' }));
+      setProfilePhoto(null); setNotice(result.message);
       await loadArtistStudio(false);
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setBusy(false);
-    }
+    } catch (err) { setError(err.message || 'Could not save Artist profile.'); }
+    finally { setBusy(false); }
   }
 
   /* ==========================================
@@ -650,24 +637,29 @@ export default function ArtistPage() {
 
   async function addAchievement(event) {
     event.preventDefault();
-    if (achievementPhotos.length < 1 || achievementPhotos.length > 3) {
-      setError('Upload 1–3 award or exhibition photos.');
-      return;
-    }
+    if (achievementPhotos.length < 1 || achievementPhotos.length > 3) { setError('Upload 1–3 award or exhibition photos.'); return; }
+    if (achievementPhotos.some((file) => file.size > 10 * 1024 * 1024)) { setError('Each achievement photo must be 10 MB or smaller.'); return; }
     setAchievementBusy(true); setError(''); setNotice('');
+    const uploadedPaths = [];
     try {
-      const body = new FormData();
-      body.append('title', achievementForm.title);
-      body.append('year', achievementForm.year);
-      body.append('description', achievementForm.description);
-      achievementPhotos.forEach((file) => body.append('photos', file));
-      const result = await api('/api/artist/achievements', { method: 'POST', body });
+      const preparedFiles = await Promise.all(achievementPhotos.map((file) => compressImageForUpload(file)));
+      const prepared = await api('/api/artist/media-upload-url', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ kind: 'achievement', files: preparedFiles.map((file) => ({ name: file.name, type: file.type, size: file.size })) }) });
+      const uploads = prepared.uploads || [];
+      if (uploads.length !== preparedFiles.length) throw new Error('Could not prepare every achievement photo.');
+      const storage = getBrowserSupabase().storage.from('artist-achievements');
+      for (let index = 0; index < preparedFiles.length; index += 1) {
+        const upload = uploads[index]; uploadedPaths.push(upload.path);
+        const { error: uploadError } = await storage.uploadToSignedUrl(upload.path, upload.token, preparedFiles[index], { contentType: preparedFiles[index].type, cacheControl: '31536000' });
+        if (uploadError) throw new Error(uploadError.message || 'Could not upload an achievement photo.');
+      }
+      const result = await api('/api/artist/achievements', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title: achievementForm.title, year: achievementForm.year, description: achievementForm.description, photo_paths: uploadedPaths }) });
       setAchievements((current) => [result.achievement, ...current]);
       setAchievementForm({ title: '', year: String(new Date().getFullYear()), description: '' });
-      setAchievementPhotos([]);
-      setNotice(result.message || 'Achievement added.');
-    } catch (err) { setError(err.message || 'Could not save this achievement.'); }
-    finally { setAchievementBusy(false); }
+      setAchievementPhotos([]); setNotice(result.message || 'Achievement added.');
+    } catch (err) {
+      if (uploadedPaths.length) { try { await api('/api/artist/media-upload-url', { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ kind: 'achievement', paths: uploadedPaths }) }); } catch {} }
+      setError(err.message || 'Could not save this achievement.');
+    } finally { setAchievementBusy(false); }
   }
 
   async function removeAchievement(id) {
@@ -682,7 +674,7 @@ export default function ArtistPage() {
 
   async function makeTransparentSignature(sourceFile) {
     if (!sourceFile || !String(sourceFile.type || '').startsWith('image/')) throw new Error('Choose a JPG, PNG or WEBP signature image.');
-    if (sourceFile.size > 8 * 1024 * 1024) throw new Error('The source signature image must be 8 MB or smaller.');
+    if (sourceFile.size > 10 * 1024 * 1024) throw new Error('The source signature image must be 10 MB or smaller.');
     const sourceUrl = URL.createObjectURL(sourceFile);
     try {
       const image = new Image();
@@ -698,18 +690,40 @@ export default function ArtistPage() {
       context.drawImage(image, 0, 0, canvas.width, canvas.height);
       const pixels = context.getImageData(0, 0, canvas.width, canvas.height);
       const data = pixels.data;
+      // Estimate paper tone from a 3% outer border. This adapts to warm/off-white
+      // paper and indoor shadows instead of treating the whole background as ink.
+      const borderSamples = [];
+      const edgeX = Math.max(1, Math.floor(canvas.width * 0.03));
+      const edgeY = Math.max(1, Math.floor(canvas.height * 0.03));
+      const sampleStep = Math.max(1, Math.floor(Math.min(canvas.width, canvas.height) / 220));
+      for (let y = 0; y < canvas.height; y += sampleStep) {
+        for (let x = 0; x < canvas.width; x += sampleStep) {
+          if (x < edgeX || x >= canvas.width - edgeX || y < edgeY || y >= canvas.height - edgeY) {
+            const index = (y * canvas.width + x) * 4;
+            borderSamples.push(0.2126 * data[index] + 0.7152 * data[index + 1] + 0.0722 * data[index + 2]);
+          }
+        }
+      }
+      borderSamples.sort((a, b) => a - b);
+      const paperLuminance = borderSamples.length ? borderSamples[Math.floor(borderSamples.length * 0.75)] : 225;
+      const transparentCutoff = Math.max(78, Math.min(205, paperLuminance - 92));
       let minX = canvas.width, minY = canvas.height, maxX = -1, maxY = -1;
       for (let y = 0; y < canvas.height; y += 1) {
         for (let x = 0; x < canvas.width; x += 1) {
           const index = (y * canvas.width + x) * 4;
           const r = data[index], g = data[index + 1], b = data[index + 2];
           const luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-          if (luminance > 205) {
+          if (luminance >= transparentCutoff) {
             data[index + 3] = 0;
-          } else if (data[index + 3] > 0) {
-            data[index] = 35; data[index + 1] = 31; data[index + 2] = 30;
-            minX = Math.min(minX, x); minY = Math.min(minY, y); maxX = Math.max(maxX, x); maxY = Math.max(maxY, y);
+            continue;
           }
+          // Keep a narrow antialiased transition, while removing all paper pixels.
+          const inkStrength = Math.max(0, Math.min(1, (transparentCutoff - luminance) / 34));
+          const alpha = Math.round(data[index + 3] * inkStrength);
+          if (alpha <= 8) { data[index + 3] = 0; continue; }
+          data[index] = 35; data[index + 1] = 31; data[index + 2] = 30;
+          data[index + 3] = alpha;
+          minX = Math.min(minX, x); minY = Math.min(minY, y); maxX = Math.max(maxX, x); maxY = Math.max(maxY, y);
         }
       }
       if (maxX < minX || maxY < minY) throw new Error('No dark signature strokes were found. Use a clear dark-ink signature on light paper.');
@@ -766,11 +780,9 @@ export default function ArtistPage() {
 
   async function uploadArtwork(event) {
     event.preventDefault();
-
     const photographerStudio = artist?.creator_role === 'Photographer';
-    const photoLimit = photographerStudio ? 4 : (form.category === 'Photography' ? 2 : 4);
+    const photoLimit = photographerStudio ? 4 : 4;
     const minimumPhotos = photographerStudio ? 3 : 1;
-
     if (photographerStudio) {
       const gradeOneFee = Number(form.artist_fee_grade_1);
       const maximumFee = artist?.experience_years_15_plus ? 2000 : 1500;
@@ -779,73 +791,50 @@ export default function ArtistPage() {
         return;
       }
     }
-
     if (photos.length < minimumPhotos || photos.length > photoLimit) {
-      setError(
-        `Choose between ${minimumPhotos} and ${photoLimit} photos for this ${form.category === 'Photography' ? 'Fine-Art Photography' : 'Original Painting'}.`
-      );
+      setError(`Choose between ${minimumPhotos} and ${photoLimit} photos for this ${photographerStudio ? 'Fine-Art Photography' : 'Original Painting'}.`);
       return;
     }
-
+    if (photos.some((file) => file.size > 1024 * 1024 * 1024)) {
+      setError('Each original artwork image must be no larger than 1 GB.');
+      return;
+    }
     if (artist?.is_suspended) {
-      setError(
-        'Your Artist account is suspended. Please contact Artiste support.'
-      );
+      setError('Your Artist account is suspended. Please contact Artiste support.');
       return;
     }
-
     setBusy(true);
     setError('');
     setNotice('');
-
+    setUploadProgress({ percent: 0, label: 'Preparing artwork uploads…' });
     try {
-      const artistProfile = artist;
-
-      if (!artistProfile?.id) {
-        throw new Error(
-          'Your Artist profile could not be verified. Refresh the portal and try again.'
-        );
-      }
-
-      const data = new FormData();
-
-      Object.entries(form).forEach(([key, value]) => {
-        data.append(key, value);
+      if (!artist?.id) throw new Error('Your Artist profile could not be verified. Refresh the portal and try again.');
+      const uploads = await uploadArtworkFiles(photos, (progress) => {
+        setUploadProgress({ percent: Math.max(0, Math.min(100, Number(progress.percent || 0))), label: progress.label || 'Uploading artwork…' });
       });
-
-      data.append('artist_id', artistProfile.id);
-
-      photos.forEach((file) => {
-        data.append('photos', file);
-      });
-
+      const payload = {
+        ...form,
+        artist_id: artist.id,
+        category: photographerStudio ? 'Photography' : 'Painting',
+        files: uploads,
+      };
+      delete payload.dimensions;
       const result = await api('/api/artist/paintings', {
         method: 'POST',
-        body: data,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
       });
-
       setNotice(result.message);
-
-      setForm({
-        ...artworkBlank,
-        category: artist?.creator_role === 'Photographer' ? 'Photography' : 'Painting',
-      });
-
+      setForm({ ...artworkBlank, category: photographerStudio ? 'Photography' : 'Painting' });
       setPhotos([]);
-
-      const photoInput = document.getElementById(
-        'artist-painting-photo'
-      );
-
-      if (photoInput) {
-        photoInput.value = '';
-      }
-
+      const photoInput = document.getElementById('artist-painting-photo');
+      if (photoInput) photoInput.value = '';
       await loadArtistStudio(false);
     } catch (err) {
-      setError(err.message);
+      setError(err.message || 'Artwork upload failed.');
     } finally {
       setBusy(false);
+      setUploadProgress(null);
     }
   }
 
@@ -948,62 +937,40 @@ export default function ArtistPage() {
 
   async function savePaintingDetails(event, painting) {
     event.preventDefault();
-
     const before = painting;
     const draft = paintingEditForm;
     const optimistic = { ...painting, ...draft };
-
-    setArtworks((current) =>
-      current.map((item) =>
-        item.id === painting.id ? optimistic : item
-      )
-    );
-
+    setArtworks((current) => current.map((item) => item.id === painting.id ? optimistic : item));
     setError('');
     setNotice('');
-
-    const data = new FormData();
-
-    Object.entries(draft).forEach(([key, value]) => {
-      if (artist?.creator_role === 'Photographer' && key === 'price') return;
-      data.set(key, String(value ?? ''));
-    });
-
-    data.set(
-      'gallery_images',
-      JSON.stringify(paintingEditGalleryImages)
-    );
-
-    paintingEditPhotos.forEach((file) => {
-      data.append('photos', file);
-    });
-
     try {
-      const result = await api(
-        `/api/artist/paintings/${painting.id}`,
-        {
-          method: 'PATCH',
-          body: data,
-        }
-      );
-
-      setArtworks((current) =>
-        current.map((item) =>
-          item.id === painting.id ? result.painting : item
-        )
-      );
-
+      let uploads = [];
+      if (paintingEditPhotos.length) {
+        setUploadProgress({ percent: 0, label: 'Preparing updated artwork files…' });
+        uploads = await uploadArtworkFiles(paintingEditPhotos, (progress) => {
+          setUploadProgress({ percent: Math.max(0, Math.min(100, Number(progress.percent || 0))), label: progress.label || 'Uploading artwork…' });
+        });
+      }
+      const payload = {
+        ...draft,
+        gallery_images: paintingEditGalleryImages,
+        uploads,
+      };
+      if (artist?.creator_role === 'Photographer') delete payload.price;
+      const result = await api(`/api/artist/paintings/${painting.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      setArtworks((current) => current.map((item) => item.id === painting.id ? result.painting : item));
       setPaintingEditPhotos([]);
       setEditingPaintingId(null);
       setNotice('Artwork details saved.');
     } catch (err) {
-      setArtworks((current) =>
-        current.map((item) =>
-          item.id === painting.id ? before : item
-        )
-      );
-
+      setArtworks((current) => current.map((item) => item.id === painting.id ? before : item));
       setError(err.message);
+    } finally {
+      setUploadProgress(null);
     }
   }
 
@@ -1290,14 +1257,15 @@ export default function ArtistPage() {
                           <textarea className="field mt-1 min-h-28" maxLength={3000} required value={form.description} onChange={(e) => setForm((current) => ({ ...current, description: e.target.value }))} placeholder="Share the story, intention and creative process behind this photograph." />
                         </label>
                         <label className="label">High-Resolution / Preview Photos
-                          <input id="artist-painting-photo" type="file" accept="image/jpeg,image/png,image/webp,image/avif" multiple required onChange={(e) => setPhotos(Array.from(e.target.files || []).slice(0, 4))} className="mt-2 block w-full text-xs" />
-                          <small className="mt-1 block text-muted">Upload 3–4 JPG, PNG, WEBP or AVIF images · maximum 8 MB each. {photos.length} selected.</small>
+                          <input id="artist-painting-photo" type="file" accept="image/jpeg,image/png,image/webp,image/avif,image/tiff" multiple required onChange={(e) => setPhotos(Array.from(e.target.files || []).slice(0, 4))} className="mt-2 block w-full text-xs" />
+                          <small className="mt-1 block text-muted">Upload 3–4 JPG, PNG, WEBP, AVIF or TIFF master images · up to 1 GB each. Full-resolution masters upload directly with resumable progress; compressed previews are created automatically. {photos.length} selected.</small>
                         </label>
                         <label className="label">Your Desired Artist Fee for Grade I (12 × 18 in · Edition of 30) in ₹
                           <input className="field mt-1" type="number" min="1000" max={artist?.experience_years_15_plus ? 2000 : 1500} step="1" required value={form.artist_fee_grade_1} onChange={(e) => setForm((current) => ({ ...current, artist_fee_grade_1: e.target.value }))} placeholder="₹1,000 minimum" />
                           <small className="mt-1 block text-muted">Minimum ₹1,000 · Maximum ₹{(artist?.experience_years_15_plus ? 2000 : 1500).toLocaleString('en-IN')}</small>
                         </label>
-                        {photographyPayouts.length > 0 && <div className="rounded-2xl border border-[#D9C6A6] bg-[#FAF6F0] p-4"><p className="eyebrow">Your guaranteed artist payout</p><div className="mt-3 grid gap-2">{photographyPayouts.map((grade) => <div key={grade.grade} className="flex flex-wrap items-center justify-between gap-2 border-b border-[#e9dfd2] pb-2 text-xs"><span><b>Grade {['I','II','III','IV','V'][grade.grade - 1]}</b> · {['The Collector’s Sheet','The Gallery Frame','The Atelier Canvas','The Museum Shadow Box','The Sovereign Edition'][grade.grade - 1]}<small className="block text-muted">{['12 × 18 in · Edition of 30','16 × 24 in · Edition of 20','24 × 36 in · Edition of 10','30 × 45 in · Edition of 5','36 × 54 in · Edition of 3'][grade.grade - 1]}</small></span><b className="text-base text-clay">{money(grade.artist_payout)}</b></div>)}</div></div>}
+                        {photographyPayouts.length > 0 && <div className="rounded-2xl border border-[#D9C6A6] bg-[#FAF6F0] p-4"><p className="eyebrow">Your guaranteed artist payout</p><div className="mt-3 grid gap-2">{photographyPayouts.map((grade) => <div key={grade.grade} className="flex flex-wrap items-center justify-between gap-2 border-b border-[#e9dfd2] pb-2 text-xs"><span><b>Grade {['I','II','III','IV','V'][grade.grade - 1]}</b> · {['The Cotton Sheet','The Etching Frame','The Baryta Salon','The Daguerre Atelier','The Sovereign Single Edition'][grade.grade - 1]}<small className="block text-muted">{['12 × 18 in · Edition of 30','16 × 24 in · Edition of 20','20 × 30 in · Edition of 10','24 × 36 in · Edition of 5','36 × 48 in · Single Edition 1 of 1'][grade.grade - 1]}</small></span><b className="text-base text-clay">{money(grade.artist_payout)}</b></div>)}</div></div>}
+                        {uploadProgress && <div className="rounded-xl border border-[#D9C6A6] bg-white p-3" role="status" aria-live="polite"><div className="flex items-center justify-between gap-3 text-xs"><span>{uploadProgress.label}</span><b className="tabular-nums">{uploadProgress.percent}%</b></div><div className="mt-2 h-2 overflow-hidden rounded-full bg-[#eee5d9]"><div className="h-full rounded-full bg-[#B88746] transition-[width] duration-200" style={{ width: `${uploadProgress.percent}%` }}/></div></div>}
                         <button disabled={busy || isSuspended} aria-busy={busy} className="btn-primary inline-flex items-center justify-center gap-2">{busy ? <><span className="inline-spinner"/> Publishing…</> : isSuspended ? 'Studio suspended' : <>Publish Photography <ArrowUpRight size={15}/></>}</button>
                       </form>
                     ) : (
@@ -1307,51 +1275,21 @@ export default function ArtistPage() {
                     >
 
                       <label className="label">
-                        Art Form / Discipline
-
-                        <select
-                          className="field mt-1"
-                          value={form.category}
-                          onChange={(e) => setForm({
-                            ...form,
-                            category: e.target.value,
-                          })}
-                        >
-                          <option value="Painting">
-                            Original Painting
-                          </option>
-
-                          <option value="Photography">
-                            Fine-Art Photography
-                          </option>
-                        </select>
-                      </label>
-
-                      <label className="label">
-                        {form.category === 'Photography'
-                          ? 'Photograph file'
-                          : 'Artwork photo'}
+                        Artwork master files
 
                         <input
                           id="artist-painting-photo"
                           type="file"
-                          accept="image/jpeg,image/png,image/webp,image/avif"
+                          accept="image/jpeg,image/png,image/webp,image/avif,image/tiff"
                           multiple
                           required
-                          onChange={(e) => setPhotos(
-                            Array.from(e.target.files || []).slice(
-                              0,
-                              form.category === 'Photography' ? 2 : 4
-                            )
-                          )}
+                          onChange={(e) => setPhotos(Array.from(e.target.files || []).slice(0, 4))}
                           className="mt-2 block w-full text-xs"
                         />
 
                         <small className="mt-1 block text-muted">
                           {photos.length} selected ·{' '}
-                          {form.category === 'Photography'
-                            ? 'maximum 2 photos'
-                            : 'maximum 4 photos'}
+                          1–4 original master images · up to 1 GB each. A lightweight gallery preview is generated automatically.
                         </small>
                       </label>
 
@@ -1363,7 +1301,6 @@ export default function ArtistPage() {
                             ? 'Photographic process / medium'
                             : 'Medium',
                         ],
-                        ['dimensions', 'Artwork dimensions'],
                       ].map(([name, label]) => (
                         <label className="label" key={name}>
                           {label}
@@ -1605,6 +1542,8 @@ export default function ArtistPage() {
                         ))}
                       </div>
 
+                      {uploadProgress && <div className="rounded-xl border border-[#D9C6A6] bg-white p-3" role="status" aria-live="polite"><div className="flex items-center justify-between gap-3 text-xs"><span>{uploadProgress.label}</span><b className="tabular-nums">{uploadProgress.percent}%</b></div><div className="mt-2 h-2 overflow-hidden rounded-full bg-[#eee5d9]"><div className="h-full rounded-full bg-[#B88746] transition-[width] duration-200" style={{ width: `${uploadProgress.percent}%` }}/></div></div>}
+
                       <button
                         disabled={busy || isSuspended}
                         className="btn-primary inline-flex items-center justify-center gap-2"
@@ -1639,7 +1578,7 @@ export default function ArtistPage() {
                           <p className="mt-2 text-xs leading-5 text-muted">Show collectors the recognition, prizes and exhibitions behind your creative practice. Available to both Painters and Photographers.</p>
                           <form onSubmit={addAchievement} className="mt-4 grid gap-3">
                             <label className="label">Award / Exhibition Title<input className="field mt-1" required maxLength={180} value={achievementForm.title} onChange={(e) => setAchievementForm((current) => ({ ...current, title: e.target.value }))} placeholder="e.g. State Akademi Award 2025" /></label>
-                            <div className="grid gap-3 sm:grid-cols-2"><label className="label">Year<input className="field mt-1" type="number" min="1900" max={new Date().getFullYear() + 1} required value={achievementForm.year} onChange={(e) => setAchievementForm((current) => ({ ...current, year: e.target.value }))} /></label><label className="label">Award / Exhibition Photos (1–3)<input className="mt-2 block w-full text-xs" type="file" accept="image/jpeg,image/png,image/webp,image/avif" multiple required onChange={(e) => setAchievementPhotos(Array.from(e.target.files || []).slice(0, 3))} /><small className="text-muted">{achievementPhotos.length} selected · JPG, PNG, WEBP or AVIF · 8 MB max each</small></label></div>
+                            <div className="grid gap-3 sm:grid-cols-2"><label className="label">Year<input className="field mt-1" type="number" min="1900" max={new Date().getFullYear() + 1} required value={achievementForm.year} onChange={(e) => setAchievementForm((current) => ({ ...current, year: e.target.value }))} /></label><label className="label">Award / Exhibition Photos (1–3)<input className="mt-2 block w-full text-xs" type="file" accept="image/jpeg,image/png,image/webp,image/avif,image/tiff" multiple required onChange={(e) => setAchievementPhotos(Array.from(e.target.files || []).slice(0, 3))} /><small className="text-muted">{achievementPhotos.length} selected · JPG, PNG, WEBP or AVIF · 10 MB max each</small></label></div>
                             <label className="label">Short Description<textarea className="field mt-1 min-h-20" maxLength={1600} value={achievementForm.description} onChange={(e) => setAchievementForm((current) => ({ ...current, description: e.target.value }))} placeholder="A few lines about the award, recognition or exhibition." /></label>
                             <button disabled={achievementBusy || isSuspended} aria-busy={achievementBusy} className="btn-primary">{achievementBusy ? <><span className="inline-spinner"/> Saving…</> : 'Add Achievement'}</button>
                           </form>
@@ -1821,20 +1760,7 @@ export default function ArtistPage() {
                                       />
                                     </label>
 
-                                    <label className="label">
-                                      Dimensions (inches)
 
-                                      <input
-                                        className="field mt-1"
-                                        required
-                                        maxLength={100}
-                                        value={paintingEditForm.dimensions || ''}
-                                        onChange={(e) => setPaintingEditForm((current) => ({
-                                          ...current,
-                                          dimensions: e.target.value,
-                                        }))}
-                                      />
-                                    </label>
 
                                     <label className="label">
                                       Framed / Unframed
@@ -1938,7 +1864,7 @@ export default function ArtistPage() {
                                       className="mt-1 block w-full text-xs"
                                       type="file"
                                       multiple
-                                      accept="image/jpeg,image/png,image/webp,image/avif"
+                                      accept="image/jpeg,image/png,image/webp,image/avif,image/tiff"
                                       onChange={(e) => setPaintingEditPhotos(
                                         Array.from(e.target.files || []).slice(
                                           0,
@@ -2158,7 +2084,7 @@ export default function ArtistPage() {
                     </div>
                     {artist.signature_storage_path && <div className="mt-4 flex items-center gap-4 rounded-xl border border-[#D9C6A6] bg-white/70 p-3"><div className="flex h-16 w-44 items-center justify-center rounded-lg bg-[#f7f2ea] p-2">{artist.signature_preview_url ? <img src={artist.signature_preview_url} alt="Saved artist signature" className="max-h-full max-w-full object-contain" /> : <span className="text-[10px] text-muted">Preview unavailable</span>}</div><div className="min-w-0"><p className="text-xs font-semibold">Saved COA signature</p><p className="mt-1 text-[10px] leading-5 text-muted">Transparent ink artwork · 34 × 12 mm COA signature plaque</p><button type="button" disabled={signatureBusy || isSuspended} aria-busy={signatureBusy} onClick={deleteArtistSignature} className="mt-2 inline-flex items-center gap-2 text-[10px] font-bold uppercase tracking-wider text-[#965341] underline">{signatureBusy && <span className="inline-spinner" aria-hidden="true"/>}{signatureBusy ? 'Deleting…' : 'Delete Signature'}</button></div></div>}
                     <div className="mt-3 flex flex-wrap items-center gap-3">
-                      <label className="inline-flex cursor-pointer items-center justify-center rounded-full border border-[#B88746] px-4 py-2.5 text-xs font-semibold text-[#795b37] hover:bg-[#f6eee4]">{artist.signature_storage_path ? 'Change Signature' : 'Choose Signature'}<input type="file" accept="image/png,image/jpeg,image/webp" className="sr-only" onChange={(event) => { const file = event.target.files?.[0] || null; if (file) { setSignatureCropSource(file); setSignatureFile(null); setSignatureStatus(''); } event.target.value = ''; }} /></label><small className="block w-full text-muted">JPG, PNG or WEBP · up to 8 MB · opens a square cutout editor with zoom and drag positioning.</small>
+                      <label className="inline-flex cursor-pointer items-center justify-center rounded-full border border-[#B88746] px-4 py-2.5 text-xs font-semibold text-[#795b37] hover:bg-[#f6eee4]">{artist.signature_storage_path ? 'Change Signature' : 'Choose Signature'}<input type="file" accept="image/png,image/jpeg,image/webp" className="sr-only" onChange={(event) => { const file = event.target.files?.[0] || null; if (file) { setSignatureCropSource(file); setSignatureFile(null); setSignatureStatus(''); } event.target.value = ''; }} /></label><small className="block w-full text-muted">JPG, PNG or WEBP · up to 10 MB · opens a square cutout editor with zoom and drag positioning.</small>
                       <button type="button" disabled={!signatureFile || signatureBusy || isSuspended} aria-busy={signatureBusy} onClick={uploadArtistSignature} className="btn-primary inline-flex items-center gap-2">{signatureBusy ? <span className="inline-spinner" aria-hidden="true"/> : <PenLine size={14} />}{signatureBusy ? 'Preparing & saving…' : artist.signature_storage_path ? 'Save Changed Signature' : 'Save Signature'}</button>
                     </div>
                     {signatureFile && <p className="mt-2 text-xs font-semibold text-[#796044]">Cutout ready: {signatureFile.name}</p>}
@@ -2261,7 +2187,7 @@ export default function ArtistPage() {
 
                             <input
                               type="file"
-                              accept="image/jpeg,image/png,image/webp,image/avif"
+                              accept="image/jpeg,image/png,image/webp,image/avif,image/tiff"
                               onChange={(e) => { setProfilePhotoCropSource(e.target.files?.[0] || null); e.target.value = ''; }}
                               className="sr-only"
                             />
@@ -2275,7 +2201,7 @@ export default function ArtistPage() {
 
                             <p className="mt-1 max-w-sm text-xs leading-5 text-muted">
                               Upload a JPG, PNG, WEBP or AVIF image up to
-                              6 MB. It appears beside your Artist name
+                              10 MB. It appears beside your Artist name
                               in the public gallery.
                             </p>
 

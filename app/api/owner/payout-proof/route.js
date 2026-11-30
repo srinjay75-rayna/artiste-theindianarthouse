@@ -37,11 +37,16 @@ export async function POST(request) {
     }
     const { data: existing, error: lookupError } = await supabase
       .from('artist_payouts')
-      .select('id,artist_name,artist_payout,payout_paid_amount,payout_status')
+      .select('id,artist_name,artist_payout,payout_paid_amount,payout_status,delivered_at,payout_available_at')
       .eq('id', payoutId)
       .maybeSingle();
     if (lookupError) throw lookupError;
     if (!existing) return NextResponse.json({ error: 'Artist payout ledger entry not found.' }, { status: 404 });
+    const deliveredAt = existing.delivered_at ? new Date(existing.delivered_at).getTime() : NaN;
+    const availableAt = Math.max(Number.isFinite(deliveredAt) ? deliveredAt + 72 * 60 * 60 * 1000 : Infinity, existing.payout_available_at ? new Date(existing.payout_available_at).getTime() : 0);
+    if (!Number.isFinite(deliveredAt) || !Number.isFinite(availableAt) || Date.now() < availableAt) {
+      return NextResponse.json({ error: 'Artist payout can be recorded only after 72 hours have elapsed from courier delivery marked Delivered.' }, { status: 409 });
+    }
     const alreadyPaid = Number(existing.payout_paid_amount || 0) || (['paid', 'Paid'].includes(existing.payout_status) ? Number(existing.artist_payout || 0) : 0);
     const remaining = Math.max(0, Number(existing.artist_payout || 0) - alreadyPaid);
     if (amount - remaining > 0.005) {

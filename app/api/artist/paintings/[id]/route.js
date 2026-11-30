@@ -27,7 +27,8 @@ function storagePathFromUrl(url) {
 }
 
 export async function PATCH(request, { params }) {
-  const uploadedPaths = [];
+  const uploadedMasterPaths = [];
+  const uploadedPreviewPaths = [];
   try {
     const user = await getUserFromRequest(request, { accountType: 'artist' });
     const { id } = await params;
@@ -43,22 +44,11 @@ export async function PATCH(request, { params }) {
     if (!existing) return NextResponse.json({ error: 'Artwork not found.' }, { status: 404 });
 
     const contentType = request.headers.get('content-type') || '';
-    let body = {};
-    let newPhotos = [];
-    let requestedGalleryImages = null;
-    if (contentType.includes('multipart/form-data')) {
-      const form = await request.formData();
-      for (const [key, value] of form.entries()) {
-        if (key !== 'photos' && key !== 'photo' && typeof value === 'string') body[key] = value;
-      }
-      if (body.gallery_images !== undefined) {
-        try { requestedGalleryImages = JSON.parse(body.gallery_images); } catch { return NextResponse.json({ error: 'The photo gallery selection is invalid.' }, { status: 400 }); }
-      }
-      newPhotos = [...form.getAll('photos'), form.get('photo')].filter((file) => file && typeof file.arrayBuffer === 'function' && file.size > 0);
-    } else {
-      body = await request.json();
-      if (body.gallery_images !== undefined) requestedGalleryImages = body.gallery_images;
-    }
+    if (!contentType.includes('application/json')) return NextResponse.json({ error: 'Artwork files must be uploaded directly to Storage before saving listing details.' }, { status: 415 });
+    const body = await request.json();
+    let uploads = Array.isArray(body.uploads) ? body.uploads : [];
+    let requestedGalleryImages = body.gallery_images ?? null;
+    if (requestedGalleryImages !== null && !Array.isArray(requestedGalleryImages)) return NextResponse.json({ error: 'The photo gallery selection is invalid.' }, { status: 400 });
 
     if (artist.creator_role === 'Photographer' && body.price !== undefined) {
       return NextResponse.json({ error: 'Photography edition retail prices are calculated from your Grade I Artist Fee and cannot be edited directly.' }, { status: 400 });
@@ -91,7 +81,7 @@ export async function PATCH(request, { params }) {
     if (update.category !== undefined && !['Painting', 'Photography'].includes(update.category)) return NextResponse.json({ error: 'Choose Painting or Photography as the art form.' }, { status: 400 });
     if (['title', 'medium', 'dimensions'].some((key) => update[key] !== undefined && !String(update[key]).trim())) return NextResponse.json({ error: 'Title, medium and dimensions cannot be blank.' }, { status: 400 });
 
-    const limit = artist.creator_role === 'Photographer' ? 4 : 4;
+    const limit = 4;
     const previous = Array.isArray(existing.gallery_images) && existing.gallery_images.length ? existing.gallery_images : [existing.image_url].filter(Boolean);
     let retained = previous;
     if (requestedGalleryImages !== null) {
@@ -99,22 +89,37 @@ export async function PATCH(request, { params }) {
         return NextResponse.json({ error: 'Only photos already attached to this artwork can be retained.' }, { status: 400 });
       }
       retained = [...new Set(requestedGalleryImages)];
-      if (!retained.length && !newPhotos.length) return NextResponse.json({ error: 'Keep at least one artwork photo.' }, { status: 400 });
+      if (!retained.length && !uploads.length) return NextResponse.json({ error: 'Keep at least one artwork photo.' }, { status: 400 });
       update.gallery_images = retained;
     }
 
-    if (newPhotos.length) {
-      if (retained.length + newPhotos.length > limit) return NextResponse.json({ error: `This ${artist.creator_role === 'Photographer' ? 'Photographer' : 'Painter'} studio may store up to ${limit} photos per artwork.` }, { status: 400 });
+    if (uploads.length) {
+      if (retained.length + uploads.length > limit) return NextResponse.json({ error: `This studio may store up to ${limit} photos per artwork.` }, { status: 400 });
       const appended = [];
-      for (const photo of newPhotos) {
-        if (!IMAGE_TYPES.has(photo.type) || photo.size > 8 * 1024 * 1024) return NextResponse.json({ error: 'Each artwork photo must be JPG, PNG, WEBP or AVIF and no larger than 8 MB.' }, { status: 400 });
-        const path = `${artist.id}/${crypto.randomUUID()}.${IMAGE_EXTENSIONS[photo.type]}`;
-        const { error: uploadError } = await supabase.storage.from('paintings').upload(path, Buffer.from(await photo.arrayBuffer()), { contentType: photo.type, cacheControl: '31536000', upsert: false });
-        if (uploadError) throw uploadError;
-        uploadedPaths.push(path);
-        appended.push(supabase.storage.from('paintings').getPublicUrl(path).data.publicUrl);
+      const appendedMasters = [];
+      for (const file of uploads) {
+        const masterPath = String(file?.master_path || '');
+        const previewPath = String(file?.preview_path || '');
+        const masterOk = new RegExp(`^${artist.id}/[a-f0-9-]{36}/master\\.(jpg|png|webp|avif|tif)$`, 'i').test(masterPath);
+        const previewOk = new RegExp(`^${artist.id}/[a-f0-9-]{36}/preview\\.jpg$`, 'i').test(previewPath);
+        if (!masterOk || !previewOk) return NextResponse.json({ error: 'An artwork upload path is invalid. Please upload your images again.' }, { status: 400 });
+        const masterFolder = masterPath.slice(0, masterPath.lastIndexOf('/'));
+        const previewFolder = previewPath.slice(0, previewPath.lastIndexOf('/'));
+        const [masterList, previewList] = await Promise.all([
+          supabase.storage.from('painting-masters').list(masterFolder, { limit: 20 }),
+          supabase.storage.from('paintings').list(previewFolder, { limit: 20 }),
+        ]);
+        if (masterList.error) throw masterList.error;
+        if (previewList.error) throw previewList.error;
+        if (!(masterList.data || []).some((row) => row.name === masterPath.split('/').pop()) || !(previewList.data || []).some((row) => row.name === previewPath.split('/').pop())) return NextResponse.json({ error: 'One or more artwork files have not finished uploading. Please retry.' }, { status: 400 });
+        uploadedMasterPaths.push(masterPath);
+        uploadedPreviewPaths.push(previewPath);
+        appendedMasters.push(masterPath);
+        appended.push(supabase.storage.from('paintings').getPublicUrl(previewPath).data.publicUrl);
       }
       update.gallery_images = [...retained, ...appended];
+      update.master_storage_paths = [...(Array.isArray(existing.master_storage_paths) ? existing.master_storage_paths : []), ...appendedMasters];
+      update.high_res_storage_path = existing.high_res_storage_path || appendedMasters[0] || null;
     }
 
     if (update.gallery_images !== undefined) {
@@ -130,7 +135,9 @@ export async function PATCH(request, { params }) {
     if (removedPaths.length) { try { await supabase.storage.from('paintings').remove(removedPaths); } catch {} }
     return NextResponse.json({ painting: data });
   } catch (error) {
-    if (uploadedPaths.length) { try { await requireServiceRole().storage.from('paintings').remove(uploadedPaths); } catch {} }
+    const supabase = requireServiceRole();
+    if (uploadedMasterPaths.length) { try { await supabase.storage.from('painting-masters').remove(uploadedMasterPaths); } catch {} }
+    if (uploadedPreviewPaths.length) { try { await supabase.storage.from('paintings').remove(uploadedPreviewPaths); } catch {} }
     return NextResponse.json({ error: error.message || 'Could not update artwork.' }, { status: 400 });
   }
 }
@@ -146,13 +153,15 @@ export async function DELETE(request, { params }) {
       return NextResponse.json({ error: 'Locked — This section will only open once Artiste approves your Founding Artist application.' }, { status: 403 });
     }
     if (artist.is_suspended) return NextResponse.json({ error: 'Your Artist account is suspended by the Artiste owner.' }, { status: 403 });
-    const { data: painting, error: readError } = await supabase.from('paintings').select('id,image_url,gallery_images').eq('id', id).eq('artist_id', artist.id).single();
+    const { data: painting, error: readError } = await supabase.from('paintings').select('id,image_url,gallery_images,master_storage_paths,high_res_storage_path').eq('id', id).eq('artist_id', artist.id).single();
     if (readError) throw readError;
     const { error } = await supabase.from('paintings').delete().eq('id', id).eq('artist_id', artist.id);
     if (error) throw error;
     const urls = [...new Set([painting.image_url, ...(Array.isArray(painting.gallery_images) ? painting.gallery_images.map((image) => typeof image === 'string' ? image : image?.url) : [])].filter(Boolean))];
     const paths = urls.map(storagePathFromUrl).filter(Boolean);
     if (paths.length) await supabase.storage.from('paintings').remove(paths);
+    const masterPaths = [...new Set([...(Array.isArray(painting.master_storage_paths) ? painting.master_storage_paths : []), painting.high_res_storage_path].filter(Boolean))];
+    if (masterPaths.length) await supabase.storage.from('painting-masters').remove(masterPaths);
     return NextResponse.json({ ok: true });
   } catch (error) {
     return NextResponse.json({ error: error.message || 'Could not delete artwork.' }, { status: 400 });

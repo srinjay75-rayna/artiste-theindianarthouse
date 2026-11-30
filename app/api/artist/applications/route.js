@@ -8,12 +8,12 @@ export const dynamic = 'force-dynamic';
 const PORTFOLIO_BUCKET = 'artist-portfolios';
 const AGREEMENT_TEXTS = {
   original_work: 'I confirm that every submitted artwork is 100% original work created by me and that I hold the rights to sell it.',
-  commission_and_payout: 'I agree to the applicable commission tier: 80% Artist / 20% Platform for the first 10 approved Founding Artists, and 75% Artist / 25% Platform for every subsequent approved artist. I understand payout is released 48 hours after courier delivery is marked Delivered.',
+  commission_and_payout: 'I agree to the applicable commission tier: 80% Artist / 20% Platform for the first 10 approved Founding Artists, and 75% Artist / 25% Platform for every subsequent approved artist. I understand payout is released 72 hours after courier delivery is marked Delivered.',
   secure_packing: 'I agree to securely pack each sold artwork and make it ready for courier pickup within 72 hours of order confirmation.',
   promotion_permission: 'I permit Artiste to use approved artwork photos and promotional / behind-the-scenes clips to market my work.',
 };
 const AGREEMENT_KEYS = Object.keys(AGREEMENT_TEXTS);
-const TOO_LARGE_MESSAGE = 'Your selected photos are too large—please upload slightly smaller images (under 4 MB total)';
+const TOO_LARGE_MESSAGE = 'Your selected photos are too large—please upload slightly smaller images (under 10 MB per photo and 50 MB total)';
 
 async function getArtist(supabase, user) {
   const role = user.user_metadata?.creator_role === 'Photographer' ? 'Photographer' : 'Painter';
@@ -104,7 +104,7 @@ export async function POST(request) {
       return NextResponse.json({ error: 'One or more portfolio photos have not finished uploading. Please retry the upload.' }, { status: 400 });
     }
     const actualSizes = selectedObjects.map((item) => Number(item.metadata?.size ?? item.metadata?.contentLength ?? 0));
-    if (actualSizes.some((size) => Number.isFinite(size) && size > 900 * 1024) || actualSizes.reduce((sum, size) => sum + (Number.isFinite(size) ? size : 0), 0) > 4 * 1024 * 1024) {
+    if (actualSizes.some((size) => Number.isFinite(size) && size > 10 * 1024 * 1024) || actualSizes.reduce((sum, size) => sum + (Number.isFinite(size) ? size : 0), 0) > 50 * 1024 * 1024) {
       throw new Error(TOO_LARGE_MESSAGE);
     }
 

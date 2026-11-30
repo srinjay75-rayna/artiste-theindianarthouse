@@ -56,7 +56,7 @@ export async function POST(request) {
     const [{ data: profile, error: profileError }, { data: paintings, error: paintingError }] = await Promise.all([
       supabase.from('profiles').select('*').eq('id', user.id).maybeSingle(),
       supabase.from('paintings')
-        .select('id,title,medium,dimensions,price,weight_kg,length_cm,breadth_cm,height_cm,image_url,is_sold,is_approved,stock_quantity,artist_id,artist_name,category,edition_details,print_details,description,framed_status,certificate_id,gallery_images,delivery_format,delivery_format_other,packing_mode,artist_fee_grade_1,grade_1_artist_fee,print_lab_managed')
+        .select('id,title,medium,dimensions,price,weight_kg,length_cm,breadth_cm,height_cm,image_url,is_sold,is_approved,stock_quantity,artist_id,artist_name,category,edition_details,print_details,description,framed_status,certificate_id,gallery_images,high_res_storage_path,master_storage_paths,delivery_format,delivery_format_other,packing_mode,artist_fee_grade_1,grade_1_artist_fee,print_lab_managed')
         .in('id', ids).eq('is_sold', false).gt('stock_quantity', 0).eq('is_approved', true),
     ]);
     if (profileError) throw profileError;
@@ -111,8 +111,8 @@ export async function POST(request) {
           const gradeOneFee = validateGradeOneArtistFee(artist.grade_1_artist_fee ?? painting.grade_1_artist_fee ?? painting.artist_fee_grade_1 ?? 1000, Boolean(artist.experience_years_15_plus));
           const artworkSettings = artworkCommerceMap.get(String(painting.id)) || {};
           const commerceSettings = { global: globalCommerce || {}, artwork: artworkSettings };
-          if (!isPhotographyGradeReleased(artworkSettings.edition_release_mode, grade.grade)) {
-            throw new Error(`This artwork is currently released only in ${artworkSettings.edition_release_mode === 'grade_5' ? 'Grade V' : 'Grade IV and Grade V'} formats.`);
+          if (!isPhotographyGradeReleased((artworkSettings.edition_release_mode_v23 ?? artworkSettings.edition_release_mode), grade.grade)) {
+            throw new Error(`This artwork is currently released only in ${(artworkSettings.edition_release_mode_v23 ?? artworkSettings.edition_release_mode) === 'sovereign_single' ? 'Grade V' : 'Grade IV and Grade V'} formats.`);
           }
           const discountSettings = effectiveDiscountSettings(commerceSettings);
           const discountActive = isDiscountCurrentlyActive(discountSettings);
@@ -121,7 +121,7 @@ export async function POST(request) {
             discountPercent: discountActive ? discountSettings.percent : 0,
           });
           if (!pricing) throw new Error(`The Photographer “${artist.artist_name}” has not set a valid Grade I artist fee for “${painting.title}”.`);
-          const printPin = String(process.env.PRINT_LAB_PICKUP_PIN || '').trim();
+          const printPin = String(globalCommerce?.honeycomb_hub_pincode || process.env.PRINT_LAB_PICKUP_PIN || '').trim();
           if (!/^\d{6}$/.test(printPin)) throw new Error('PRINT_LAB_PICKUP_PIN must be configured as a valid 6-digit PIN code before photography checkout can continue.');
           return {
             ...painting, price: pricing.collector_price, weight_kg: grade.package.weight,
@@ -133,7 +133,7 @@ export async function POST(request) {
             dispatchSnapshot: {
               dispatch_type: 'print_lab', artist_id: null, artist_name: 'Artiste Print Lab', creator_role: 'Photographer',
               pickup_contact_name: process.env.PRINT_LAB_PICKUP_CONTACT || 'Artiste Print Lab',
-              pickup_phone: process.env.PRINT_LAB_PICKUP_PHONE || '', pickup_address: process.env.PRINT_LAB_PICKUP_ADDRESS || '',
+              pickup_phone: process.env.PRINT_LAB_PICKUP_PHONE || '', pickup_address: globalCommerce?.honeycomb_hub_warehouse_address || process.env.PRINT_LAB_PICKUP_ADDRESS || '',
               pickup_landmark: process.env.PRINT_LAB_PICKUP_LANDMARK || '', pickup_locality: process.env.PRINT_LAB_PICKUP_LOCALITY || '',
               pickup_city: process.env.PRINT_LAB_PICKUP_CITY || '', pickup_state: process.env.PRINT_LAB_PICKUP_STATE || '',
               pickup_pincode: printPin, pickup_location: process.env.PRINT_LAB_PICKUP_LOCATION || 'Primary', payout_info: {},
@@ -282,6 +282,7 @@ export async function POST(request) {
         print_lab_managed: Boolean(isPhotographerPrint),
         image_url: painting.image_url,
         high_res_image_url: (Array.isArray(painting.gallery_images) && painting.gallery_images[0]) || painting.image_url || '',
+        high_res_storage_path: painting.high_res_storage_path || (Array.isArray(painting.master_storage_paths) ? painting.master_storage_paths[0] : '') || '',
         photography_grade_one_artist_fee: isPhotographerPrint ? money(painting.artist_fee_grade_1) : null,
         print_lab_pickup_pincode: isPhotographerPrint ? String(process.env.PRINT_LAB_PICKUP_PIN || '') : '',
         artist_id: painting.artist_id,

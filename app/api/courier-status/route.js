@@ -80,7 +80,7 @@ export async function POST(request) {
     });
     if (rpcError) throw rpcError;
     if (result !== true) return NextResponse.json({ error: 'The shipment could not be marked as delivered.' }, { status: 409 });
-    return NextResponse.json({ ok: true, shipment_id: matched.id, delivered_at: deliveredAt, payout_available_at: new Date(new Date(deliveredAt).getTime() + 48 * 60 * 60 * 1000).toISOString() });
+    return NextResponse.json({ ok: true, shipment_id: matched.id, delivered_at: deliveredAt, payout_available_at: new Date(new Date(deliveredAt).getTime() + 72 * 60 * 60 * 1000).toISOString() });
   } catch (error) {
     console.error('Shiprocket Delivered webhook failed:', error?.message || error);
     return NextResponse.json({ error: error.message || 'Could not process courier delivery event.' }, { status: 500 });

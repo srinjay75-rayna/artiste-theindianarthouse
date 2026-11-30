@@ -25,7 +25,7 @@ function addCommonCommerceFields(patch, body, prefix = '') {
   const endsKey = `${prefix}discount_ends_at`;
   if (body.discount_percent !== undefined) {
     const percent = Number(body.discount_percent);
-    if (!Number.isFinite(percent) || percent < 0 || percent > 90) throw new Error('Discount percentage must be between 0 and 90.');
+    if (!Number.isFinite(percent) || percent < 0 || percent > 100) throw new Error('Discount percentage must be between 0 and 100.');
     patch[percentKey] = percent;
   }
   if (body.discount_enabled !== undefined) {
@@ -65,6 +65,22 @@ export async function GET() {
     const artistMap = new Map((artistsResult.data || []).map((artist) => [String(artist.id), artist]));
     const settingsMap = new Map((settingsResult.data || []).map((row) => [String(row.painting_id), row]));
     const global = globalResult.data || {};
+    const toHostRows = (pricing) => pricing.map((row) => ({
+      grade: row.grade,
+      fixed_lab_cost: money(row.lab_cost),
+      artist_payout_locked: money(row.artist_payout),
+      host_profit: money(row.host_profit_before_discount),
+      host_profit_after_discount: money(row.host_profit),
+      retail_price: money(row.collector_price),
+      original_retail_price: money(row.original_collector_price),
+      discount_amount: money(row.discount_amount),
+      lab_cost_is_estimate: false,
+    }));
+    const globalDiscount = effectiveDiscountSettings({ global, artwork: {} });
+    const globalGrades = toHostRows(calculatePhotographyPricing(1000, {
+      hostProfitOverrides: effectiveHostProfitOverrides({ global, artwork: {} }),
+      discountPercent: isDiscountCurrentlyActive(globalDiscount) ? globalDiscount.percent : 0,
+    }));
     const artworks = (paintingsResult.data || []).map((painting) => {
       const artist = artistMap.get(String(painting.artist_id));
       const artworkSettings = settingsMap.get(String(painting.id)) || {};
@@ -75,20 +91,8 @@ export async function GET() {
           artist.grade_1_artist_fee ?? 1000,
           Boolean(artist.experience_years_15_plus),
         );
-        const toHostRows = (pricing) => pricing.map((row) => ({
-          grade: row.grade,
-          fixed_lab_cost: money(row.lab_cost),
-          artist_payout_locked: money(row.artist_payout),
-          host_profit: money(row.host_profit_before_discount),
-          host_profit_after_discount: money(row.host_profit),
-          retail_price: money(row.collector_price),
-          original_retail_price: money(row.original_collector_price),
-          discount_amount: money(row.discount_amount),
-          lab_cost_is_estimate: Boolean(row.lab_cost_is_estimate),
-        }));
         const artworkSettingsBundle = { global, artwork: artworkSettings };
         const artworkDiscount = effectiveDiscountSettings(artworkSettingsBundle);
-        const globalDiscount = effectiveDiscountSettings({ global, artwork: {} });
         const pricing = calculatePhotographyPricing(fee, {
           hostProfitOverrides: effectiveHostProfitOverrides(artworkSettingsBundle),
           discountPercent: isDiscountCurrentlyActive(artworkDiscount) ? artworkDiscount.percent : 0,
@@ -107,10 +111,10 @@ export async function GET() {
         is_approved: Boolean(painting.is_approved),
         settings: artworkSettings,
         grades,
-        global_grades: globalGrades || grades,
+        global_grades: globalGrades,
       };
     });
-    return NextResponse.json({ global, artworks }, { headers: { 'Cache-Control': 'no-store, max-age=0' } });
+    return NextResponse.json({ global, global_grades: globalGrades, artworks }, { headers: { 'Cache-Control': 'no-store, max-age=0' } });
   } catch (error) {
     console.error('Owner commerce settings load failed:', error.message);
     return NextResponse.json({ error: error.message || 'Could not load private commerce settings.' }, { status: 500 });
@@ -128,6 +132,14 @@ export async function POST(request) {
 
     if (scope === 'global') {
       patch.id = 1;
+      for (const [key, max] of [['honeycomb_partner_email', 254], ['honeycomb_hub_warehouse_address', 1000], ['honeycomb_hub_pincode', 6]]) {
+        if (body[key] === undefined) continue;
+        const value = String(body[key] || '').trim();
+        if (value.length > max) throw new Error(`${key.replaceAll('_', ' ')} is too long.`);
+        if (key === 'honeycomb_partner_email' && value && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) throw new Error('Enter a valid Honeycomb Partner Email.');
+        if (key === 'honeycomb_hub_pincode' && value && !/^\d{6}$/.test(value)) throw new Error('Honeycomb Hub Pincode must contain six digits.');
+        patch[key] = value;
+      }
       if (body.occasion_banner_message !== undefined) {
         const message = String(body.occasion_banner_message || '').trim();
         if (message.length > 220) throw new Error('Occasion banner message must be 220 characters or fewer.');
@@ -147,11 +159,11 @@ export async function POST(request) {
     const paintingId = String(body.painting_id || '').trim();
     if (!/^[0-9a-f-]{20,40}$/i.test(paintingId)) return NextResponse.json({ error: 'Choose a valid photography artwork.' }, { status: 400 });
     patch.painting_id = paintingId;
-    if (body.edition_release_mode !== undefined) {
-      if (!['all', 'grade_4_5', 'grade_5'].includes(body.edition_release_mode)) throw new Error('Choose a valid edition release mode.');
-      patch.edition_release_mode = body.edition_release_mode;
+    if (body.edition_release_mode_v23 !== undefined) {
+      if (!['all', 'grade_3_only', 'collector_sovereign', 'sovereign_single'].includes(body.edition_release_mode_v23)) throw new Error('Choose a valid Version 23 edition release mode.');
+      patch.edition_release_mode_v23 = body.edition_release_mode_v23;
     }
-    if (body.edition_release_note !== undefined) patch.edition_release_note = String(body.edition_release_note || '').trim().slice(0, 500);
+    if (body.edition_release_note_v23 !== undefined) patch.edition_release_note_v23 = String(body.edition_release_note_v23 || '').trim().slice(0, 500);
     const { error } = await supabase.from('photography_artwork_settings').upsert(patch, { onConflict: 'painting_id' });
     if (error) throw error;
     return NextResponse.json({ ok: true, message: 'Artwork collector settings saved.' });

@@ -9,12 +9,12 @@ export async function GET(request) {
     const supabase = requireServiceRole();
     const [{ data, error }, { data: sovereign, error: sovereignError }] = await Promise.all([
       supabase.from('photography_editions').select('grade,edition_limit,sold_count').eq('painting_id', paintingId).order('grade'),
-      supabase.from('photography_grade5_editions').select('edition_limit,sold_count').eq('painting_id', paintingId).maybeSingle(),
+      supabase.from('photography_grade5_v23_editions').select('edition_limit,sold_count').eq('painting_id', paintingId).maybeSingle(),
     ]);
     if (error) throw error;
     if (sovereignError) throw sovereignError;
     const editions = [...(data || [])];
-    if (sovereign) editions.push({ grade: 5, edition_limit: sovereign.edition_limit, sold_count: sovereign.sold_count });
+    if (sovereign) editions.push({ grade: 5, edition_limit: 1, sold_count: Math.min(1, Number(sovereign.sold_count || 0)) });
     return NextResponse.json({ editions }, { headers: { 'Cache-Control': 'no-store, max-age=0' } });
   } catch (error) {
     return NextResponse.json({ error: error.message || 'Could not load edition availability.' }, { status: 500 });

@@ -36,6 +36,11 @@ export async function POST() {
       order: { paid_at: now.toISOString(), created_at: now.toISOString() },
     };
     const pdf = await buildCoaPdf(supabase, sample);
+    const previewPath = `issued-coas/mock-preview-${Date.now()}.pdf`;
+    const { error: storageError } = await supabase.storage.from('coa-assets').upload(previewPath, pdf, {
+      contentType: 'application/pdf', cacheControl: '31536000', upsert: true,
+    });
+    if (storageError) throw storageError;
     return new Response(pdf, {
       status: 200,
       headers: {

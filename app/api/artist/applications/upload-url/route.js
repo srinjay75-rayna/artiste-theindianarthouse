@@ -8,8 +8,8 @@ export const dynamic = 'force-dynamic';
 
 const BUCKET = 'artist-portfolios';
 const MAX_FILES = 5;
-const MAX_TOTAL_BYTES = 4 * 1024 * 1024;
-const MAX_FILE_BYTES = 900 * 1024;
+const MAX_TOTAL_BYTES = 50 * 1024 * 1024;
+const MAX_FILE_BYTES = 10 * 1024 * 1024;
 const PORTFOLIO_BUCKET_OPTIONS = { public: true, fileSizeLimit: '1MB', allowedMimeTypes: ['image/jpeg'] };
 
 async function getArtist(supabase, user) {
@@ -83,7 +83,7 @@ export async function POST(request) {
     }));
     const totalBytes = normalizedFiles.reduce((sum, file) => sum + file.size, 0);
     if (normalizedFiles.some((file) => file.type !== 'image/jpeg' || !Number.isFinite(file.size) || file.size <= 0 || file.size > MAX_FILE_BYTES) || totalBytes > MAX_TOTAL_BYTES) {
-      return NextResponse.json({ error: 'Your selected photos are too large—please upload slightly smaller images (under 4 MB total)' }, { status: 413 });
+      return NextResponse.json({ error: 'Your selected photos are too large—please upload slightly smaller images (under 10 MB per photo and 50 MB total)' }, { status: 413 });
     }
 
     await ensurePublicBucket(supabase);
@@ -104,7 +104,7 @@ export async function POST(request) {
     const message = String(error?.message || 'Could not prepare portfolio uploads.');
     const isLarge = /payload|too large|too big|file.?size|size limit|maximum.*size|413/i.test(message);
     return NextResponse.json({
-      error: isLarge ? 'Your selected photos are too large—please upload slightly smaller images (under 4 MB total)' : message,
+      error: isLarge ? 'Your selected photos are too large—please upload slightly smaller images (under 10 MB per photo and 50 MB total)' : message,
     }, { status: isLarge ? 413 : 400 });
   }
 }
