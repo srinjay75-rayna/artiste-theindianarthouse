@@ -818,8 +818,8 @@ export default function ArtistPage() {
       setError(photographerStudio ? 'Choose exactly 1 master photograph for Fine-Art Photography.' : 'Choose between 1 and 4 master images for Original Painting.');
       return;
     }
-    if (photos.some((file) => file.size > 1024 * 1024 * 1024)) {
-      setError('Each original artwork image must be no larger than 1 GB.');
+    if (photos.some((file) => file.size > 50 * 1024 * 1024)) {
+      setError('Each original artwork photo must be 50 MB or smaller.');
       return;
     }
     if (artist?.is_suspended) {
@@ -1281,7 +1281,7 @@ export default function ArtistPage() {
                         </label>
                         <label className="label">High-Resolution / Preview Photos
                           <input id="artist-painting-photo" type="file" accept="image/jpeg,image/png,image/webp,image/avif,image/tiff" required onChange={(e) => setPhotos(Array.from(e.target.files || []).slice(0, 1))} className="mt-2 block w-full text-xs" />
-                          <small className="mt-1 block text-muted">Upload exactly 1 JPG, PNG, WEBP, AVIF or TIFF master photograph · up to 1 GB. Full-resolution master uploads directly with resumable progress; a compressed preview is created automatically. {photos.length} selected.</small>
+                          <small className="mt-1 block text-muted">Upload exactly 1 JPG, PNG, WEBP, AVIF or TIFF master photograph · up to 50 MB. Full-resolution master uploads directly with resumable progress; a compressed preview is created automatically. {photos.length} selected.</small>
                         </label>
                         <label className="label">Your Desired Artist Fee for Grade I (12 × 18 in · Edition of 30) in ₹
                           <input className="field mt-1" type="number" min="1000" max={artist?.experience_years_15_plus ? 2000 : 1500} step="1" required value={form.artist_fee_grade_1} onChange={(e) => setForm((current) => ({ ...current, artist_fee_grade_1: e.target.value }))} placeholder="₹1,000 minimum" />
@@ -1312,7 +1312,7 @@ export default function ArtistPage() {
 
                         <small className="mt-1 block text-muted">
                           {photos.length} selected ·{' '}
-                          1–4 original master images · up to 1 GB each. A lightweight gallery preview is generated automatically.
+                          1–4 original master images · up to 50 MB each. A lightweight gallery preview is generated automatically.
                         </small>
                       </label>
 
