@@ -1,28 +1,36 @@
 "use client";
 import { useEffect, useState } from 'react';
-import { X } from 'lucide-react';
+import { usePathname } from 'next/navigation';
 
 export default function OccasionPrivilegeBanner() {
-  const [banner, setBanner] = useState(null);
-  const [dismissed, setDismissed] = useState(false);
+  const pathname = usePathname();
+  const [banner, setBanner] = useState('');
+  const [host, setHost] = useState(false);
 
   useEffect(() => {
     let active = true;
-    fetch('/api/occasion-banner', { cache: 'no-store' })
-      .then(async (response) => response.ok ? response.json() : { active: false })
-      .then((data) => { if (active && data.active && data.message) setBanner(data.message); })
-      .catch(() => { if (active) setBanner(null); });
+    fetch('/api/admin/session', { cache: 'no-store', credentials: 'include' })
+      .then((response) => response.json().catch(() => ({})))
+      .then((data) => { if (active) setHost(Boolean(data.authenticated)); })
+      .catch(() => { if (active) setHost(false); });
     return () => { active = false; };
+  }, [pathname]);
+
+  useEffect(() => {
+    let active = true;
+    const load = () => fetch('/api/occasion-banner', { cache: 'no-store' })
+      .then(async (response) => response.ok ? response.json() : { active: false })
+      .then((data) => { if (active) setBanner(data.active && data.message ? String(data.message).trim() : ''); })
+      .catch(() => { if (active) setBanner(''); });
+    load();
+    const timer = window.setInterval(load, 60000);
+    return () => { active = false; window.clearInterval(timer); };
   }, []);
 
-  if (!banner || dismissed) return null;
-  return <aside className="occasion-privilege-banner" role="status" aria-label="Occasion privilege announcement">
-    <span className="occasion-privilege-viewport">
-      <span className="occasion-privilege-track">
-        <span className="occasion-privilege-copy">{banner}</span>
-        <span className="occasion-privilege-copy" aria-hidden="true">{banner}</span>
-      </span>
-    </span>
-    <button type="button" className="occasion-privilege-dismiss" onClick={() => setDismissed(true)} aria-label="Dismiss occasion banner"><X size={13}/></button>
+  const hostRoute = pathname?.startsWith('/studio-vault-owner') || pathname?.startsWith('/admin');
+  if (!banner || host || hostRoute) return null;
+  return <aside className="occasion-privilege-banner" role="status" aria-label="Artiste announcement">
+    <span className="occasion-privilege-label">A note from the Host</span>
+    <span className="occasion-privilege-message">{banner}</span>
   </aside>;
 }

@@ -16,13 +16,13 @@ function ArtworkImage({ image, title }) {
   );
 }
 
-export default function FrameVisualizer({ image, title, grade = 2, frameFinish = null, grade5Size = 'smaller' }) {
+export default function FrameVisualizer({ image, title, grade = 2, frameFinish = null, grade5Size = 'smaller', customWidth = null, customHeight = null }) {
   const selectedGrade = Math.min(5, Math.max(1, Number(grade || 2)));
   const spec = PHOTOGRAPHY_GRADES.find((entry) => entry.grade === selectedGrade) || PHOTOGRAPHY_GRADES[1];
   const finishColor = frameFinish?.color || '#1C1C1E';
   const innerLip = frameFinish?.innerLip || 'rgba(255,255,255,.16)';
   const grade5Aspect = grade5Size === 'large' ? '2 / 3' : '2 / 3';
-  const aspectRatio = selectedGrade === 4 ? '3 / 4' : selectedGrade === 5 ? grade5Aspect : '2 / 3';
+  const aspectRatio = selectedGrade === 5 ? grade5Aspect : (selectedGrade <= 4 && Number(customWidth) > 0 && Number(customHeight) > 0 ? `${Number(customWidth)} / ${Number(customHeight)}` : (selectedGrade === 4 ? '3 / 4' : '2 / 3'));
   const width = WALL_WIDTH[selectedGrade];
   const isUnframed = selectedGrade === 1 || selectedGrade === 3;
 
@@ -31,7 +31,7 @@ export default function FrameVisualizer({ image, title, grade = 2, frameFinish =
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <div>
           <p className="text-[9px] font-bold uppercase tracking-[.18em] text-[#8b6847]">Live gallery presentation</p>
-          <p className="mt-1 text-xs text-[#6b5b4b]">{spec.label} · {spec.size}</p>
+          <p className="mt-1 text-xs text-[#6b5b4b]">{spec.label} · {selectedGrade === 5 ? spec.size : `${customWidth || spec.width_inches} × ${customHeight || spec.height_inches} Inches`}</p>
         </div>
         <span className="text-[9px] font-semibold uppercase tracking-wider text-[#7b634a]">Artwork pixels preserved</span>
       </div>
@@ -46,8 +46,8 @@ export default function FrameVisualizer({ image, title, grade = 2, frameFinish =
             </div>
           )}
           {selectedGrade === 2 && (
-            <div className="relative h-full w-full p-[3.8%] shadow-[0_20px_32px_rgba(25,20,16,.42)] ring-1 ring-black/20" style={{ background: `linear-gradient(135deg, ${finishColor}, ${finishColor} 68%, rgba(0,0,0,.42))` }}>
-              <div className="relative h-full w-full bg-[#EEE9DF] p-[9%] shadow-[inset_0_1px_8px_rgba(40,30,20,.12)]">
+            <div className="relative h-full w-full p-[3.8%] shadow-[0_22px_34px_rgba(25,20,16,.48)] ring-1 ring-black/25" style={{ background: `repeating-linear-gradient(8deg, transparent 0 7px, rgba(255,255,255,.045) 8px, rgba(0,0,0,.08) 10px), linear-gradient(135deg, ${finishColor} 0%, ${finishColor} 58%, rgba(0,0,0,.58) 100%)` }}>
+              <div className="relative h-full w-full bg-[#EEE9DF] p-[9%] shadow-[inset_0_1px_8px_rgba(40,30,20,.12),0_0_0_1px_rgba(255,255,255,.22)]">
                 <div className="h-full w-full bg-white p-[1.2%] shadow-[0_2px_7px_rgba(0,0,0,.2)]">
                   <ArtworkImage image={image} title={title} />
                 </div>
@@ -57,16 +57,19 @@ export default function FrameVisualizer({ image, title, grade = 2, frameFinish =
           )}
           {selectedGrade === 3 && (
             <div className="relative h-full w-full bg-[#B69B7B] p-[3.5%] shadow-[0_21px_34px_rgba(34,24,16,.38)] ring-1 ring-[#9C7955]">
-              <div className="h-full w-full overflow-hidden bg-[#E8DDCD] p-[1%] shadow-[inset_0_0_0_1px_rgba(255,255,255,.38)]">
+              <div className="relative h-full w-full overflow-hidden bg-[#E8DDCD] p-[1%] shadow-[inset_0_0_0_1px_rgba(255,255,255,.38)]">
                 <ArtworkImage image={image} title={title} />
               </div>
               <span className="pointer-events-none absolute inset-x-0 top-0 h-[3.5%] bg-white/12" />
-              <span className="pointer-events-none absolute inset-x-0 bottom-0 h-[3.5%] bg-black/20" />
+              <span className="pointer-events-none absolute inset-x-0 bottom-0 h-[3.5%] bg-black/25" />
+              <span className="pointer-events-none absolute inset-y-0 left-0 w-[3.5%] bg-black/18" />
+              <span className="pointer-events-none absolute inset-y-0 right-0 w-[3.5%] bg-white/10" />
+              <span className="pointer-events-none absolute inset-x-[3.5%] bottom-0 h-[1.2%] bg-black/35" />
             </div>
           )}
           {selectedGrade === 4 && (
-            <div className="relative h-full w-full bg-gradient-to-br from-[#302821] via-[#171412] to-[#070707] p-[5.5%] shadow-[0_25px_40px_rgba(30,20,12,.55)] ring-1 ring-[#b58b57]">
-              <div className="h-full w-full bg-[#EEE6D9] p-[7%] shadow-[inset_0_2px_13px_rgba(0,0,0,.25)]">
+            <div className="relative h-full w-full bg-gradient-to-br from-[#4A3425] via-[#211912] to-[#090807] p-[5.5%] shadow-[0_25px_40px_rgba(30,20,12,.55)] ring-1 ring-[#b58b57]">
+              <div className="h-full w-full bg-[#EEE6D9] p-[7%] shadow-[inset_0_2px_13px_rgba(0,0,0,.25),0_0_0_1px_rgba(255,255,255,.25)]">
                 <div className="h-full w-full bg-[#241D18] p-[1.8%] shadow-[0_9px_18px_rgba(0,0,0,.55)]">
                   <ArtworkImage image={image} title={title} />
                 </div>
@@ -89,7 +92,7 @@ export default function FrameVisualizer({ image, title, grade = 2, frameFinish =
           {isUnframed ? (selectedGrade === 1 ? 'Cotton handling sheet' : 'Stretched canvas gallery wrap') : (frameFinish?.name || (selectedGrade === 2 ? 'Museum frame finish' : selectedGrade === 4 ? 'Deep L-profile floating frame' : 'Bespoke museum shadow box'))}
         </div>
       </div>
-      <p className="mt-2 text-[10px] leading-5 text-[#766756]">The original photograph is contained proportionally in a deterministic presentation mock-up. It is not cropped, retouched or regenerated.</p>
+      <p className="mt-2 text-[10px] leading-5 text-[#766756]">A scale-aware presentation preview. The source photograph remains untouched; final physical finish and colour may vary slightly with the selected material.</p>
     </section>
   );
 }

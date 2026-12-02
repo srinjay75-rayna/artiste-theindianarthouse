@@ -10,6 +10,8 @@ const DEFAULT_GRADE_ORDER = [2, 4, 5, 1, 3];
 export default function PhotographyEditionPanel({ painting, onAdd, onBuy }) {
   const [selectedGrade, setSelectedGrade] = useState(2);
   const [grade5Size, setGrade5Size] = useState('smaller');
+  const [sizePrices, setSizePrices] = useState({});
+  const [selectedSizeKeys, setSelectedSizeKeys] = useState({ 1: '12x18', 2: '16x24', 3: '24x36', 4: '36x48' });
   const [frameFinishId, setFrameFinishId] = useState(GRADE_II_FRAME_FINISHES[0].id);
   const [hostGrade5Finishes, setHostGrade5Finishes] = useState([]);
   const [editionCounts, setEditionCounts] = useState({});
@@ -39,9 +41,11 @@ export default function PhotographyEditionPanel({ painting, onAdd, onBuy }) {
         ? priceData.allowed_grades.map(Number).filter((grade) => grade >= 1 && grade <= 5)
         : [1, 2, 3, 4, 5];
       const nextPrices = Object.fromEntries((priceData.prices || []).map((row) => [Number(row.grade), row]));
+      const nextSizePrices = Object.fromEntries((priceData.size_prices || []).map((row) => [Number(row.grade), Array.isArray(row.sizes) ? row.sizes : []]));
       if (priceData.grade5_prices) nextPrices[5] = { sizes: priceData.grade5_prices, material_note: priceData.grade5_material_note || '' };
       setEditionCounts(nextCounts);
       setPrices(nextPrices);
+      setSizePrices(nextSizePrices);
       setHostGrade5Finishes(Array.isArray(priceData.grade5_frame_finishes) ? priceData.grade5_frame_finishes : []);
       setAllowedGrades(nextAllowed);
       setReleaseNote(String(priceData.edition_release_note || ''));
@@ -73,20 +77,28 @@ export default function PhotographyEditionPanel({ painting, onAdd, onBuy }) {
   }, [refreshAvailability]);
 
   const selected = PHOTOGRAPHY_GRADES.find((grade) => grade.grade === selectedGrade) || PHOTOGRAPHY_GRADES[1];
-  const selectedPrice = selectedGrade === 5 ? (prices[5]?.sizes?.[grade5Size] || null) : (prices[selectedGrade] || null);
+  const basePrice = selectedGrade === 5 ? (prices[5]?.sizes?.[grade5Size] || null) : (prices[selectedGrade] || null);
+  const selectedSizeKey = selectedSizeKeys[selectedGrade] || ({ 1: '12x18', 2: '16x24', 3: '24x36', 4: '36x48' })[selectedGrade];
+  const selectedSize = selectedGrade <= 4 ? (sizePrices[selectedGrade] || []).find((item) => item.key === selectedSizeKey) || null : null;
+  const requestedWidth = Number(selectedSize?.width_inches || selected.width_inches);
+  const requestedHeight = Number(selectedSize?.height_inches || selected.height_inches);
+  const selectedPrice = selectedGrade === 5 ? basePrice : selectedSize;
   const remaining = (grade) => Math.max(0, Number(editionCounts[grade.grade]?.limit ?? grade.edition) - Number(editionCounts[grade.grade]?.sold || 0));
   const selectedFinish = useMemo(() => {
     if (selectedGrade === 2) return GRADE_II_FRAME_FINISHES.find((finish) => finish.id === frameFinishId) || GRADE_II_FRAME_FINISHES[0];
     if (selectedGrade === 5) return hostGrade5Finishes.find((finish) => finish.id === frameFinishId) || hostGrade5Finishes[0] || null;
     return null;
   }, [selectedGrade, frameFinishId, hostGrade5Finishes]);
-  const soldOut = remaining(selected) <= 0 || (selectedGrade === 5 && (!selectedPrice || !selectedFinish));
+  const validCustomSize = selectedGrade === 5 || Boolean(selectedSize);
+  const soldOut = remaining(selected) <= 0 || !validCustomSize || (selectedGrade === 5 && (!selectedPrice || !selectedFinish));
   const visibleFinishes = selectedGrade === 2 ? GRADE_II_FRAME_FINISHES : selectedGrade === 5 ? hostGrade5Finishes : [];
 
   const framingDossier = useMemo(() => {
     if (selected.grade === 1) return `${selected.framing} The sheet is supplied unframed. No glazing or hanging hardware is included.`;
     if (selected.grade === 3) return `${selected.framing} The wrapped canvas is presented without an external frame.`;
-    return `${selected.framing} The original photograph is rendered proportionally within a deterministic CSS presentation preview.`;
+    if (selected.grade === 2) return `${selected.framing} A deep, woodgrain-finished gallery moulding with a stepped bevel, conservation mount and subtle glazing reflection.`;
+    if (selected.grade === 4) return `${selected.framing} A deep floating profile with a visible shadow gap separating the print from the frame.`;
+    return selected.framing;
   }, [selected]);
 
   async function submitConcierge(event) {
@@ -109,8 +121,10 @@ export default function PhotographyEditionPanel({ painting, onAdd, onBuy }) {
     category: 'Photography',
     edition_grade: selected.grade,
     edition_grade_name: selected.name,
-    edition_size: selectedGrade === 5 ? selected.sizes.find((item) => item.key === grade5Size)?.size : selected.size,
-    edition_size_option: selectedGrade === 5 ? grade5Size : null,
+    edition_size: selectedGrade === 5 ? selected.sizes.find((item) => item.key === grade5Size)?.size : `${requestedWidth} × ${requestedHeight} Inches`,
+    edition_size_option: selectedGrade === 5 ? grade5Size : selectedSizeKey,
+    edition_width_inches: selectedGrade === 5 ? undefined : requestedWidth,
+    edition_height_inches: selectedGrade === 5 ? undefined : requestedHeight,
     edition_limit: selected.edition,
     substrate_specs: selectedGrade === 5 && prices[5]?.material_note ? prices[5].material_note : selected.substrate,
     framing_specs: selected.framing,
@@ -129,7 +143,7 @@ export default function PhotographyEditionPanel({ painting, onAdd, onBuy }) {
         <div><p className="text-[9px] font-bold uppercase tracking-[.2em] text-[#8B6847]">The Artiste Collector Editions</p><h3 className="mt-1 font-display text-2xl">Choose Your Edition</h3></div>
         <span className="rounded-full border border-[#D8C29D] px-3 py-1 text-[9px] font-semibold uppercase tracking-wider text-[#72583D]">{allowedGrades.length === 5 ? '5 museum grades' : `${allowedGrades.length} curated grades released`}</span>
       </div>
-      {releaseLoaded ? <FrameVisualizer image={painting.image_url} title={painting.title} grade={selectedGrade} frameFinish={selectedFinish} grade5Size={grade5Size} /> : <div className="mt-5 flex min-h-[310px] items-center justify-center rounded-xl border border-[#D9C6A6] bg-[#EEE5D9] text-xs text-muted">Preparing the gallery presentation…</div>}
+      {releaseLoaded ? <FrameVisualizer image={painting.image_url} title={painting.title} grade={selectedGrade} frameFinish={selectedFinish} grade5Size={grade5Size} customWidth={requestedWidth} customHeight={requestedHeight} /> : <div className="mt-5 flex min-h-[310px] items-center justify-center rounded-xl border border-[#D9C6A6] bg-[#EEE5D9] text-xs text-muted">Preparing the gallery presentation…</div>}
 
       {visibleFinishes.length > 0 && (
         <div className="mt-3 rounded-xl border border-[#E0D2BD] bg-white/80 p-3">
@@ -142,6 +156,15 @@ export default function PhotographyEditionPanel({ painting, onAdd, onBuy }) {
               </button>
             ))}
           </div>
+        </div>
+      )}
+
+      {selectedGrade >= 1 && selectedGrade <= 4 && (
+        <div className="mt-3 rounded-xl border border-[#D9C6A6] bg-white/80 p-3">
+          <p className="text-[9px] font-bold uppercase tracking-[.16em] text-[#8B6847]">Choose your print size · Grades I–IV</p>
+          <p className="mt-1 text-[10px] leading-5 text-muted">Your selected size does not change the edition count. Every available copy may be produced in the same size or in different sizes.</p>
+          <label className="label mt-2 block">Available print sizes<select className="field mt-1" value={selectedSizeKey} onChange={(event) => setSelectedSizeKeys((current) => ({ ...current, [selectedGrade]: event.target.value }))}>{(sizePrices[selectedGrade] || []).map((size) => <option key={size.key} value={size.key}>{size.size} · {money(size.collector_price)}</option>)}</select></label>
+          <p className="mt-2 text-[10px] text-[#72583D]">Your edition price: <strong>{money(selectedPrice?.collector_price)}</strong> <span className="text-muted">· one unit deducted from this grade's shared edition stock</span></p>
         </div>
       )}
 
@@ -169,7 +192,7 @@ export default function PhotographyEditionPanel({ painting, onAdd, onBuy }) {
         {releaseLoaded ? PHOTOGRAPHY_GRADES.filter((grade) => allowedGrades.includes(grade.grade)).map((grade) => {
           const rowPrice = grade.grade === 5 ? prices[5]?.sizes?.smaller : prices[grade.grade];
           const isSold = remaining(grade) === 0;
-          return <button key={grade.grade} type="button" aria-pressed={selectedGrade === grade.grade} onClick={() => setSelectedGrade(grade.grade)} className={`rounded-xl border p-3 text-left transition-colors duration-200 ${selectedGrade === grade.grade ? 'border-[#B88746] bg-[#F0E6D8] shadow-sm' : 'border-[#E2D6C5] bg-white/70 hover:border-[#B88746]'}`}>
+          return <button key={grade.grade} type="button" aria-pressed={selectedGrade === grade.grade} onClick={() => { setSelectedGrade(grade.grade); if (grade.grade <= 4) setSelectedSizeKeys((current) => ({ ...current, [grade.grade]: ({ 1: '12x18', 2: '16x24', 3: '24x36', 4: '36x48' })[grade.grade] })); }} className={`rounded-xl border p-3 text-left transition-colors duration-200 ${selectedGrade === grade.grade ? 'border-[#B88746] bg-[#F0E6D8] shadow-sm' : 'border-[#E2D6C5] bg-white/70 hover:border-[#B88746]'}`}>
             <div className="flex flex-wrap items-start justify-between gap-2"><span className="text-[9px] font-bold uppercase tracking-[.16em] text-[#8B6847]">{grade.label}</span><span className={`text-xs font-bold ${isSold ? 'text-[#8A4D3D]' : 'text-[#231F1E]'}`}>{stockLabel(grade, isSold)}</span></div>
             <div className="mt-1 flex flex-wrap items-center justify-between gap-2"><span className="font-display text-xl">{grade.name}</span><span className="text-right"><small className="block text-[8px] font-bold uppercase tracking-wider text-muted">Edition Price</small><span className="flex flex-wrap items-baseline justify-end gap-2">{rowPrice?.discount_active && <del className="text-xs text-muted">{money(rowPrice.original_price)}</del>}<b className="text-lg text-[#8B6847]">{rowPrice ? money(rowPrice.collector_price) : grade.grade === 5 ? 'Host quote pending' : 'Price unavailable'}</b></span></span></div>
             {rowPrice?.discount_active && <span className="discount-pill mt-2">{Math.round(rowPrice.discount_percent)}% Collector Privilege</span>}

@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { requireServiceRole } from '@/lib/supabase';
-import { calculatePhotographyPricing, calculateSovereignPhotographyPricing, validateGradeOneArtistFee } from '@/lib/pricingEngine';
+import { calculatePhotographyPricing, calculatePhotographySizePricing, calculateSovereignPhotographyPricing, validateGradeOneArtistFee } from '@/lib/pricingEngine';
+import { PHOTOGRAPHY_SIZE_OPTIONS } from '@/lib/photography-pricing';
 import { GRADE_II_FRAME_FINISHES } from '@/lib/photography-pricing';
 import {
   effectiveDiscountSettings,
@@ -51,6 +52,10 @@ export async function GET(request) {
       discountPercent: discountActive ? discount.percent : 0,
     });
     const release = publicReleaseSettings(commerce);
+    const sizePrices = [1, 2, 3, 4].map((grade) => ({ grade, sizes: PHOTOGRAPHY_SIZE_OPTIONS.map((size) => {
+      const row = calculatePhotographySizePricing(grade, size.key, fee, { hostProfitOverrides: effectiveHostProfitOverrides(commerce), discountPercent: discountActive ? discount.percent : 0 });
+      return { key: size.key, size: size.size, width_inches: size.width_inches, height_inches: size.height_inches, collector_price: row.collector_price, original_price: row.original_collector_price, discount_percent: row.discount_percent, discount_active: row.discount_amount > 0 };
+    }) }));
     const prices = pricing.map((row) => ({
       grade: row.grade,
       collector_price: row.collector_price,
@@ -72,6 +77,8 @@ export async function GET(request) {
       : [];
     return NextResponse.json({
       prices,
+      size_prices: sizePrices,
+      size_options: PHOTOGRAPHY_SIZE_OPTIONS,
       grade5_prices: { smaller: sovereignPrice('smaller'), large: sovereignPrice('large') },
       grade5_frame_finishes: grade5Finishes,
       grade5_material_note: String(commerce.global?.grade_5_material_note || '').slice(0, 1200),

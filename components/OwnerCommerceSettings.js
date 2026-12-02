@@ -17,6 +17,7 @@ const dateIso = (value) => value ? new Date(value).toISOString() : null;
 export default function OwnerCommerceSettings({ paintings = [] }) {
   const [snapshot, setSnapshot] = useState({ global: {}, global_grades: [], artworks: [] });
   const [selectedId, setSelectedId] = useState('');
+  const [releaseArtworkId, setReleaseArtworkId] = useState('');
   const [targetScope, setTargetScope] = useState('global');
   const [discountScope, setDiscountScope] = useState('global');
   const [discountCategory, setDiscountCategory] = useState('photography');
@@ -39,6 +40,7 @@ export default function OwnerCommerceSettings({ paintings = [] }) {
     if (!response.ok) throw new Error(data.error || 'Could not load private pricing settings.');
     setSnapshot({ global: data.global || {}, global_grades: data.global_grades || [], artworks: data.artworks || [] });
     setSelectedId((current) => current || data.artworks?.find((item) => item.category === 'Photography')?.id || '');
+    setReleaseArtworkId((current) => current || data.artworks?.find((item) => item.category === 'Photography')?.id || '');
     setDiscountArtworkId((current) => current || data.artworks?.find((item) => item.category === 'Photography')?.id || '');
     setGrade5({ small: String(data.global?.grade_5_small_retail_price ?? ''), large: String(data.global?.grade_5_large_retail_price ?? ''), cost: String(data.global?.grade_5_vendor_cost ?? ''), note: data.global?.grade_5_material_note || '', finishesText: JSON.stringify(data.global?.grade_5_frame_finishes || [], null, 2) });
     setHoneycomb({
@@ -76,6 +78,7 @@ export default function OwnerCommerceSettings({ paintings = [] }) {
   }
 
   const selectedArtwork = useMemo(() => snapshot.artworks.find((item) => String(item.id) === String(selectedId)) || null, [snapshot.artworks, selectedId]);
+  const releaseArtwork = useMemo(() => snapshot.artworks.find((item) => String(item.id) === String(releaseArtworkId) && item.category === 'Photography') || null, [snapshot.artworks, releaseArtworkId]);
 
   const displayedGrades = targetScope === 'global'
     ? (snapshot.global_grades || [])
@@ -90,12 +93,12 @@ export default function OwnerCommerceSettings({ paintings = [] }) {
       const key = `host_profit_grade_${index + 1}`;
       return String(settings?.[key] ?? grade.host_profit ?? '');
     }));
-    const artSettings = selectedArtwork?.settings || {};
+    const artSettings = releaseArtwork?.settings || {};
     const legacyGrades = artSettings.edition_release_mode_v23 === 'grade_3_only' ? [3]
       : artSettings.edition_release_mode_v23 === 'collector_sovereign' ? [4, 5]
       : artSettings.edition_release_mode_v23 === 'sovereign_single' ? [5] : [1, 2, 3, 4, 5];
     setRelease({ grades: Array.isArray(artSettings.released_grade_numbers_v24) ? artSettings.released_grade_numbers_v24 : legacyGrades, note: artSettings.edition_release_note_v24 || artSettings.edition_release_note_v23 || '' });
-  }, [selectedArtwork, targetScope, snapshot.global, snapshot.global_grades]);
+  }, [selectedArtwork, releaseArtwork, targetScope, snapshot.global, snapshot.global_grades]);
 
   useEffect(() => {
     const artSettings = selectedDiscountArtwork?.settings || {};
@@ -152,8 +155,8 @@ export default function OwnerCommerceSettings({ paintings = [] }) {
   }
 
   function saveRelease() {
-    if (!selectedArtwork) return;
-    save({ scope: 'artwork', category: 'photography', painting_id: selectedArtwork.id, released_grade_numbers_v24: release.grades, edition_release_note_v24: release.note }, 'release', 'Edition release controls saved.');
+    if (!releaseArtwork) return;
+    save({ scope: 'artwork', category: 'photography', painting_id: releaseArtwork.id, released_grade_numbers_v24: release.grades, edition_release_note_v24: release.note }, 'release', 'Edition release controls saved.');
   }
 
   function saveGrade5() {
@@ -191,7 +194,7 @@ export default function OwnerCommerceSettings({ paintings = [] }) {
   const savedSummary = (key, label, value) => <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#D5BF98] bg-[#FAF7F0] p-4"><div className="min-w-0"><p className="inline-flex items-center gap-2 text-xs font-semibold text-[#8A672E]"><CheckCircle2 size={15}/> Saved Successfully</p><p className="mt-1 text-sm font-semibold text-[#231F1E]">{label}</p><p className="mt-1 truncate text-[10px] text-muted">{value}</p></div><button type="button" className="btn-secondary" onClick={() => setSectionCollapsed(key, false)}>Edit</button></div>;
 
   return <section className="grid gap-6">
-    <div className="flex flex-wrap items-end justify-between gap-3"><div><p className="eyebrow">Private host controls</p><h2 className="mt-1 font-display text-3xl">Pricing &amp; Collector Privileges</h2><p className="mt-1 max-w-3xl text-xs leading-5 text-muted">Production costs and profit controls are served only by the authenticated Host API. Artist payouts remain locked at their guaranteed amounts.</p></div><span className="pill"><LockKeyhole size={11} className="mr-1"/> Host authenticated</span></div>
+    <div className="flex flex-wrap items-end justify-between gap-3"><div><p className="eyebrow">Private host controls</p><h2 className="mt-1 font-display text-3xl">Pricing &amp; Collector Privileges</h2><p className="mt-1 max-w-3xl text-xs leading-5 text-muted">Set one default retail price structure for all photographs, or override one selected photograph. Grade I–IV customer prices scale by the chosen print area; Grade V keeps its two fixed Host-quoted sizes. Photographer payout rules remain locked. Painting prices are not managed here.</p></div><span className="pill"><LockKeyhole size={11} className="mr-1"/> Host authenticated</span></div>
     {loading && <p className="rounded-xl border border-[#D9C6A6] bg-white/70 p-4 text-xs text-muted">Loading private host settings…</p>}
     {error && <p role="alert" className="rounded-xl bg-red-50 p-3 text-sm text-red-800">{error}</p>}
     {notice && <p role="status" className="rounded-xl bg-green-50 p-3 text-sm text-green-800">{notice}</p>}
@@ -199,10 +202,10 @@ export default function OwnerCommerceSettings({ paintings = [] }) {
     <section className="rounded-3xl border border-[#D9C6A6] bg-[#F3ECE1] p-5 md:p-6">
 {collapsedSections.profit ? savedSummary('profit', 'Pricing & Host Profit Engine', `${targetScope === 'global' ? 'Global photography default' : (selectedArtwork?.title || 'Selected artwork')} · ${displayedGrades.length} grades`) : <>
       <div className="flex flex-wrap items-center justify-between gap-3"><div><p className="eyebrow">Fixed cost · locked payout · editable host profit</p><h3 className="mt-1 font-display text-2xl">Pricing &amp; Host Profit Engine</h3></div><span className="pill"><ShieldCheck size={11} className="mr-1"/> Artist share cannot be edited</span></div>
-      <div className="mt-4 grid gap-3 md:grid-cols-[1fr_220px]"><label className="label">Photography artwork<select className="field mt-1" value={selectedId} onChange={(event) => setSelectedId(event.target.value)}><option value="">All Photography Artworks (Global Default)</option>{snapshot.artworks.filter((artwork) => artwork.category === 'Photography').map((artwork) => <option key={artwork.id} value={artwork.id}>{artwork.title} · {artwork.artist_name}</option>)}</select></label><label className="label">Profit setting applies to<select className="field mt-1" value={targetScope} onChange={(event) => setTargetScope(event.target.value)}><option value="global">Global default · All photos</option><option value="artwork">Selected artwork only</option></select></label></div>
+      <div className="mt-4 grid gap-3 md:grid-cols-[1fr_220px]"><label className="label">Apply pricing to photograph<select className="field mt-1" value={selectedId} onChange={(event) => setSelectedId(event.target.value)}><option value="">All Photography Artworks (Global Default)</option>{snapshot.artworks.filter((artwork) => artwork.category === 'Photography').map((artwork) => <option key={artwork.id} value={artwork.id}>{artwork.title} · {artwork.artist_name}</option>)}</select></label><label className="label">Pricing scope<select className="field mt-1" value={targetScope} onChange={(event) => setTargetScope(event.target.value)}><option value="global">Global default · All photos</option><option value="artwork">Selected artwork only</option></select></label></div>
       {(targetScope === 'global' || selectedArtwork) && displayedGrades.length ? <>
         <div className="mt-4 overflow-x-auto rounded-xl border border-[#D9C6A6] bg-white/80"><table className="w-full min-w-[720px] text-left text-xs"><thead className="bg-[#EEE5D9] text-[9px] uppercase tracking-[.15em] text-[#72583D]"><tr><th className="p-3">Edition</th><th className="p-3">Fixed production &amp; framing cost</th><th className="p-3">Artist share · locked</th><th className="p-3">Host profit · editable</th><th className="p-3">Customer retail</th></tr></thead><tbody>{displayedGrades.map((grade, index) => <tr key={grade.grade} className="border-t border-[#EEE5D9]"><td className="p-3 font-semibold">{grades[index]}</td><td className="p-3"><span className="font-semibold">{money(grade.fixed_lab_cost)}</span>{grade.lab_cost_is_estimate && <small className="ml-1 text-[9px] text-muted">estimate</small>}</td><td className="p-3"><span className="inline-flex items-center gap-1 text-[#365B48]"><LockKeyhole size={11}/>{money(grade.artist_payout_locked)}</span></td><td className="p-3"><label className="sr-only" htmlFor={`host-profit-${grade.grade}`}>Host profit for {grades[index]}</label><input id={`host-profit-${grade.grade}`} className="field max-w-36" type="number" min="0" step="1" value={profitValues[index] ?? ''} onChange={(event) => setProfitValues((current) => current.map((value, i) => i === index ? event.target.value : value))}/></td><td className="p-3 font-semibold"><span className="flex flex-wrap items-baseline gap-2">{Number(grade.discount_amount) > 0 && <del className="text-[10px] font-normal text-muted">{money(grade.original_retail_price)}</del>}<span>{money(grade.retail_price)}</span></span></td></tr>)}</tbody></table></div>
-        <div className="mt-3 flex flex-wrap items-center justify-between gap-3"><p className="text-[10px] leading-5 text-muted">The retail total shown is calculated by the server and refreshed after saving. Shiprocket shipping remains separate at checkout.</p><button type="button" className="btn-primary" disabled={Boolean(busy)} onClick={saveProfit} aria-busy={busy === 'profit'}>{spin('profit')} {busy === 'profit' ? 'Saving…' : 'Save Host Profit'}</button></div>
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-3"><p className="text-[10px] leading-5 text-muted">This is the base-grade price at the catalogue reference size. Customer-selected Grade I–IV dimensions are priced proportionally by print area; Grade V remains fixed-size. Delivery is calculated separately at checkout.</p><button type="button" className="btn-primary" disabled={Boolean(busy)} onClick={saveProfit} aria-busy={busy === 'profit'}>{spin('profit')} {busy === 'profit' ? 'Saving…' : 'Save Host Profit'}</button></div>
       </> : <p className="mt-4 rounded-xl border border-dashed border-[#D9C6A6] p-5 text-sm text-muted">{targetScope === 'global' ? 'Global grade defaults are ready before the first photograph is published.' : 'Choose a photography artwork to edit its individual profit overrides.'}</p>}
 
       </>}
@@ -226,10 +229,11 @@ export default function OwnerCommerceSettings({ paintings = [] }) {
     </section>
 
     <section className="rounded-3xl border border-[#D9C6A6] bg-[#F3ECE1] p-5 md:p-6">
-{collapsedSections.release ? savedSummary('release', 'Edition Grade Release Lock', `${selectedArtwork?.title || 'Selected photograph'} · Released grades: ${release.grades.join(', ') || 'None'}`) : <>
+{collapsedSections.release ? savedSummary('release', 'Edition Grade Release Lock', `${releaseArtwork?.title || 'Selected photograph'} · Released grades: ${release.grades.join(', ') || 'None'}`) : <>
       <div className="flex items-center gap-3"><span className="rounded-full bg-[#FAF7F0] p-2 text-[#B88746]"><Crown size={18}/></span><div><p className="eyebrow">Curatorial access</p><h3 className="font-display text-2xl">Edition Grade Release Lock</h3></div></div>
-      {selectedArtwork ? <>
-        <p className="mt-3 text-xs text-muted">Choose exactly which photography editions this artwork may offer.</p>
+      {releaseArtwork ? <>
+        <p className="mt-3 text-xs text-muted">First choose one photograph. The switches below apply only to that photograph; they never change another photograph's release.</p>
+        <label className="label mt-3 block">Photograph to manage<select className="field mt-1" value={releaseArtworkId} onChange={(event) => setReleaseArtworkId(event.target.value)}><option value="">Choose a photograph</option>{snapshot.artworks.filter((item) => item.category === 'Photography').map((item) => <option key={item.id} value={item.id}>{item.title} · {item.artist_name}</option>)}</select></label>
         <div className="mt-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{grades.map((label, index) => { const number = index + 1; const enabled = release.grades.includes(number); return <label key={number} className="flex items-center gap-3 rounded-xl border border-[#D9C6A6] bg-white/70 p-3 text-xs font-semibold"><input type="checkbox" className="h-4 w-4 accent-[#B88746]" checked={enabled} onChange={(event) => setRelease((current) => ({ ...current, grades: event.target.checked ? [...new Set([...current.grades, number])].sort((a,b) => a-b) : current.grades.filter((grade) => grade !== number) }))}/><span>{label}</span><span className={`ml-auto text-[9px] ${enabled ? 'text-[#365B48]' : 'text-muted'}`}>{enabled ? 'ON' : 'OFF'}</span></label>; })}</div>
         <div className="mt-3 flex flex-wrap gap-2"><button type="button" className="btn-secondary" onClick={() => setRelease((current) => ({ ...current, grades: [1,2,3,4,5] }))}>Release All Grades</button><button type="button" className="btn-secondary" onClick={saveRelease}>Release Selected Grades</button><button type="button" className="btn-secondary" onClick={() => setRelease((current) => ({ ...current, grades: [] }))}>Release None</button></div>
         {release.grades.length < 5 && <label className="label mt-3">Curatorial Release Note<textarea className="field mt-1 min-h-24" maxLength={500} value={release.note} onChange={(event) => setRelease((current) => ({ ...current, note: event.target.value }))} placeholder="A short curatorial reason for this restricted release."/></label>}
