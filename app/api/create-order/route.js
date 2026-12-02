@@ -5,7 +5,7 @@ import { getCourierRatesByPickup, groupPaintingsByPickup } from '@/lib/shiprocke
 import { getUserFromRequest } from '@/lib/auth-server';
 import { normaliseIndianPhone } from '@/lib/india-address';
 import { calculatePartnerPackingCharge } from '@/lib/packing';
-import { GRADE_II_FRAME_FINISHES, PHOTOGRAPHY_SIZE_OPTIONS, photographyGrade } from '@/lib/photography-pricing';
+import { GRADE_II_FRAME_FINISHES, GRADE_IV_FRAME_FINISHES, PHOTOGRAPHY_SIZE_OPTIONS, photographyGrade } from '@/lib/photography-pricing';
 import { calculatePhotographySizePricing, calculateSovereignPhotographyPricing, validateGradeOneArtistFee } from '@/lib/pricingEngine';
 import { effectiveDiscountSettings, effectiveHostProfitOverrides, isDiscountCurrentlyActive, isPhotographyGradeReleased } from '@/lib/photography-commerce';
 import { calculatePaintingDiscountedPrice, effectivePaintingDiscountSettings } from '@/lib/painting-commerce';
@@ -136,12 +136,16 @@ export async function POST(request) {
           const requestedFrame = photographyFrameById.get(String(painting.id)) || {};
           let approvedFinishes = [];
           if (grade.grade === 2) approvedFinishes = GRADE_II_FRAME_FINISHES;
+          if (grade.grade === 4) approvedFinishes = GRADE_IV_FRAME_FINISHES;
           if (grade.grade === 5 && Array.isArray(globalCommerce?.grade_5_frame_finishes)) approvedFinishes = globalCommerce.grade_5_frame_finishes;
-          const selectedFrame = approvedFinishes.find((finish) => String(finish.name || '') === requestedFrame.name && String(finish.color || '').toLowerCase() === requestedFrame.color.toLowerCase());
-          if ([2, 5].includes(grade.grade) && approvedFinishes.length && !selectedFrame) {
+          const requestedFrameName = String(requestedFrame.name || '');
+          const requestedFrameColor = String(requestedFrame.color || '').toLowerCase();
+          const selectedFrame = approvedFinishes.find((finish) => String(finish.name || '') === requestedFrameName && String(finish.color || '').toLowerCase() === requestedFrameColor);
+          if ([2, 4, 5].includes(grade.grade) && approvedFinishes.length && !selectedFrame) {
             throw new Error('The selected frame finish is no longer available. Refresh the artwork and choose an approved finish.');
           }
           if (grade.grade === 2 && !selectedFrame) throw new Error('Choose an approved Grade II frame colour before checkout.');
+          if (grade.grade === 4 && !selectedFrame) throw new Error('Choose an approved Grade IV floating-frame finish before checkout.');
           const selectedGrade = grade.grade === 5 ? { ...grade, size: sizeOption === 'large' ? '36 × 54 Inches' : '24 × 36 Inches' } : { ...grade, size: `${selectedWidth} × ${selectedHeight} Inches` };
           const selectedPackage = grade.grade <= 4 ? { ...grade.package, weight: Math.max(1, money(grade.package.weight * Math.sqrt((selectedWidth * selectedHeight) / (({ 1: 12*18, 2: 16*24, 3: 24*36, 4: 36*48 })[grade.grade])))), length_cm: Math.ceil(Math.max(selectedWidth, selectedHeight) * 2.54 + (grade.grade === 2 || grade.grade === 4 ? 18 : 8)), breadth_cm: Math.ceil(Math.min(selectedWidth, selectedHeight) * 2.54 + (grade.grade === 2 || grade.grade === 4 ? 18 : 8)) } : grade.package;
           const printPin = String(globalCommerce?.honeycomb_hub_pincode || process.env.PRINT_LAB_PICKUP_PIN || '').trim();

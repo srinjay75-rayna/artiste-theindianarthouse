@@ -1,7 +1,7 @@
 "use client";
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ArrowUpRight, ShieldCheck, X } from 'lucide-react';
-import { GRADE_II_FRAME_FINISHES, PHOTOGRAPHY_GRADES } from '@/lib/photography-pricing';
+import { GRADE_II_FRAME_FINISHES, GRADE_IV_FRAME_FINISHES, PHOTOGRAPHY_GRADES } from '@/lib/photography-pricing';
 import FrameVisualizer from '@/components/FrameVisualizer';
 
 const money = (value) => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }).format(Number(value || 0));
@@ -12,7 +12,7 @@ export default function PhotographyEditionPanel({ painting, onAdd, onBuy }) {
   const [grade5Size, setGrade5Size] = useState('smaller');
   const [sizePrices, setSizePrices] = useState({});
   const [selectedSizeKeys, setSelectedSizeKeys] = useState({ 1: '12x18', 2: '16x24', 3: '24x36', 4: '36x48' });
-  const [frameFinishId, setFrameFinishId] = useState(GRADE_II_FRAME_FINISHES[0].id);
+  const [frameFinishIds, setFrameFinishIds] = useState({ 2: GRADE_II_FRAME_FINISHES[0].id, 4: GRADE_IV_FRAME_FINISHES[0].id });
   const [hostGrade5Finishes, setHostGrade5Finishes] = useState([]);
   const [editionCounts, setEditionCounts] = useState({});
   const [prices, setPrices] = useState({});
@@ -85,19 +85,20 @@ export default function PhotographyEditionPanel({ painting, onAdd, onBuy }) {
   const selectedPrice = selectedGrade === 5 ? basePrice : selectedSize;
   const remaining = (grade) => Math.max(0, Number(editionCounts[grade.grade]?.limit ?? grade.edition) - Number(editionCounts[grade.grade]?.sold || 0));
   const selectedFinish = useMemo(() => {
-    if (selectedGrade === 2) return GRADE_II_FRAME_FINISHES.find((finish) => finish.id === frameFinishId) || GRADE_II_FRAME_FINISHES[0];
-    if (selectedGrade === 5) return hostGrade5Finishes.find((finish) => finish.id === frameFinishId) || hostGrade5Finishes[0] || null;
+    if (selectedGrade === 2) return GRADE_II_FRAME_FINISHES.find((finish) => finish.id === frameFinishIds[2]) || GRADE_II_FRAME_FINISHES[0];
+    if (selectedGrade === 4) return GRADE_IV_FRAME_FINISHES.find((finish) => finish.id === frameFinishIds[4]) || GRADE_IV_FRAME_FINISHES[0];
+    if (selectedGrade === 5) return hostGrade5Finishes.find((finish) => finish.id === frameFinishIds[5]) || hostGrade5Finishes[0] || null;
     return null;
-  }, [selectedGrade, frameFinishId, hostGrade5Finishes]);
+  }, [selectedGrade, frameFinishIds, hostGrade5Finishes]);
   const validCustomSize = selectedGrade === 5 || Boolean(selectedSize);
-  const soldOut = remaining(selected) <= 0 || !validCustomSize || (selectedGrade === 5 && (!selectedPrice || !selectedFinish));
-  const visibleFinishes = selectedGrade === 2 ? GRADE_II_FRAME_FINISHES : selectedGrade === 5 ? hostGrade5Finishes : [];
+  const soldOut = remaining(selected) <= 0 || !validCustomSize || !selectedPrice || ([2, 4, 5].includes(selectedGrade) && !selectedFinish);
+  const visibleFinishes = selectedGrade === 2 ? GRADE_II_FRAME_FINISHES : selectedGrade === 4 ? GRADE_IV_FRAME_FINISHES : selectedGrade === 5 ? hostGrade5Finishes : [];
 
   const framingDossier = useMemo(() => {
     if (selected.grade === 1) return `${selected.framing} The sheet is supplied unframed. No glazing or hanging hardware is included.`;
     if (selected.grade === 3) return `${selected.framing} The wrapped canvas is presented without an external frame.`;
     if (selected.grade === 2) return `${selected.framing} A deep, woodgrain-finished gallery moulding with a stepped bevel, conservation mount and subtle glazing reflection.`;
-    if (selected.grade === 4) return `${selected.framing} A deep floating profile with a visible shadow gap separating the print from the frame.`;
+    if (selected.grade === 4) return `${selected.framing} A deep L-profile floating frame with a clear, even shadow gap around the print; the selected finish changes the frame profile, not the source artwork.`;
     return selected.framing;
   }, [selected]);
 
@@ -147,12 +148,12 @@ export default function PhotographyEditionPanel({ painting, onAdd, onBuy }) {
 
       {visibleFinishes.length > 0 && (
         <div className="mt-3 rounded-xl border border-[#E0D2BD] bg-white/80 p-3">
-          <p className="text-[9px] font-bold uppercase tracking-[.16em] text-[#8B6847]">Frame colour</p>
+          <p className="text-[9px] font-bold uppercase tracking-[.16em] text-[#8B6847]">{selectedGrade === 4 ? 'Choose your floating-frame finish' : 'Choose your gallery-frame finish'}</p>
           <div className="mt-2 flex flex-wrap gap-3" role="group" aria-label="Choose frame colour">
             {visibleFinishes.map((finish) => (
-              <button key={finish.id} type="button" onClick={() => setFrameFinishId(finish.id)} aria-pressed={selectedFinish?.id === finish.id} title={finish.name} className={`group flex min-w-[72px] flex-col items-center gap-1 rounded-lg px-2 py-2 transition-colors duration-200 ${selectedFinish?.id === finish.id ? 'bg-[#F3E9DA] ring-1 ring-[#B88746]' : 'hover:bg-[#F7F1E8]'}`}>
-                <span className="h-7 w-7 rounded-full border border-black/15 shadow-inner" style={{ background: finish.color }} />
-                <span className="max-w-[88px] text-center text-[8px] leading-3 text-[#5E5144]">{finish.name}</span>
+              <button key={finish.id} type="button" onClick={() => setFrameFinishIds((current) => ({ ...current, [selectedGrade]: finish.id }))} aria-pressed={selectedFinish?.id === finish.id} title={finish.name} className={`group flex min-w-[92px] flex-col items-center gap-1 rounded-lg border px-2 py-2 transition-colors duration-200 ${selectedFinish?.id === finish.id ? 'border-[#B88746] bg-[#F3E9DA] ring-1 ring-[#B88746]' : 'border-transparent hover:border-[#E0D2BD] hover:bg-[#F7F1E8]'}`}>
+                <span className="h-9 w-12 rounded-md border border-black/15 shadow-inner" style={{ background: finish.profile === 'metal' ? `linear-gradient(115deg, rgba(255,255,255,.62), transparent 35%, rgba(0,0,0,.22) 70%), ${finish.color}` : finish.profile === 'ornate' ? `repeating-linear-gradient(135deg, rgba(255,255,255,.28) 0 2px, transparent 2px 5px), ${finish.color}` : finish.profile === 'wood' ? `repeating-linear-gradient(8deg, rgba(255,255,255,.14) 0 1px, transparent 1px 5px), ${finish.color}` : `linear-gradient(135deg, rgba(255,255,255,.4), transparent 48%, rgba(0,0,0,.12)), ${finish.color}` }} />
+                <span className="max-w-[104px] text-center text-[8px] leading-3 text-[#5E5144]">{finish.name}</span>
               </button>
             ))}
           </div>
@@ -192,7 +193,7 @@ export default function PhotographyEditionPanel({ painting, onAdd, onBuy }) {
         {releaseLoaded ? PHOTOGRAPHY_GRADES.filter((grade) => allowedGrades.includes(grade.grade)).map((grade) => {
           const rowPrice = grade.grade === 5 ? prices[5]?.sizes?.smaller : prices[grade.grade];
           const isSold = remaining(grade) === 0;
-          return <button key={grade.grade} type="button" aria-pressed={selectedGrade === grade.grade} onClick={() => { setSelectedGrade(grade.grade); if (grade.grade <= 4) setSelectedSizeKeys((current) => ({ ...current, [grade.grade]: ({ 1: '12x18', 2: '16x24', 3: '24x36', 4: '36x48' })[grade.grade] })); }} className={`rounded-xl border p-3 text-left transition-colors duration-200 ${selectedGrade === grade.grade ? 'border-[#B88746] bg-[#F0E6D8] shadow-sm' : 'border-[#E2D6C5] bg-white/70 hover:border-[#B88746]'}`}>
+          return <button key={grade.grade} type="button" aria-pressed={selectedGrade === grade.grade} onClick={() => setSelectedGrade(grade.grade)} className={`rounded-xl border p-3 text-left transition-colors duration-200 ${selectedGrade === grade.grade ? 'border-[#B88746] bg-[#F0E6D8] shadow-sm' : 'border-[#E2D6C5] bg-white/70 hover:border-[#B88746]'}`}>
             <div className="flex flex-wrap items-start justify-between gap-2"><span className="text-[9px] font-bold uppercase tracking-[.16em] text-[#8B6847]">{grade.label}</span><span className={`text-xs font-bold ${isSold ? 'text-[#8A4D3D]' : 'text-[#231F1E]'}`}>{stockLabel(grade, isSold)}</span></div>
             <div className="mt-1 flex flex-wrap items-center justify-between gap-2"><span className="font-display text-xl">{grade.name}</span><span className="text-right"><small className="block text-[8px] font-bold uppercase tracking-wider text-muted">Edition Price</small><span className="flex flex-wrap items-baseline justify-end gap-2">{rowPrice?.discount_active && <del className="text-xs text-muted">{money(rowPrice.original_price)}</del>}<b className="text-lg text-[#8B6847]">{rowPrice ? money(rowPrice.collector_price) : grade.grade === 5 ? 'Host quote pending' : 'Price unavailable'}</b></span></span></div>
             {rowPrice?.discount_active && <span className="discount-pill mt-2">{Math.round(rowPrice.discount_percent)}% Collector Privilege</span>}

@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { requireServiceRole } from '@/lib/supabase';
 import { calculatePhotographyPricing, calculatePhotographySizePricing, calculateSovereignPhotographyPricing, validateGradeOneArtistFee } from '@/lib/pricingEngine';
 import { PHOTOGRAPHY_SIZE_OPTIONS } from '@/lib/photography-pricing';
-import { GRADE_II_FRAME_FINISHES } from '@/lib/photography-pricing';
+import { GRADE_II_FRAME_FINISHES, GRADE_IV_FRAME_FINISHES } from '@/lib/photography-pricing';
 import {
   effectiveDiscountSettings,
   effectiveHostProfitOverrides,
@@ -83,6 +83,7 @@ export async function GET(request) {
       grade5_frame_finishes: grade5Finishes,
       grade5_material_note: String(commerce.global?.grade_5_material_note || '').slice(0, 1200),
       grade2_frame_finishes: GRADE_II_FRAME_FINISHES,
+      grade4_frame_finishes: GRADE_IV_FRAME_FINISHES,
       discount_active: discountActive,
       discount_percent: discountActive ? discount.percent : 0,
       ...release,

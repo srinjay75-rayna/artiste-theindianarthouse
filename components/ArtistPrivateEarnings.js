@@ -10,7 +10,7 @@ export default function ArtistPrivateEarnings({ ledger = [], isFoundingArtist = 
   const earnings = ledger.reduce((sum, row) => sum + Number(row.artist_payout ?? (isPhotographer ? 0 : Number(row.gross_amount || 0) * (1 - Number(row.commission_rate ?? fallbackCommission)))), 0);
   const paid = ledger.reduce((sum, row) => sum + (Number(row.payout_paid_amount || 0) || (['Paid', 'paid'].includes(String(row.payout_status || '')) ? Number(row.artist_payout || 0) : 0)), 0);
   const pending = Math.max(0, earnings - paid);
-  const gradeNames = ['The Cotton Sheet', 'The Etching Frame', 'The Baryta Salon', 'The Daguerre Atelier', 'The Sovereign Baryta (Single Edition 1 of 1)'];
+  const gradeNames = ['The Cotton Sheet', 'The Etching Frame', 'The Daguerre Canvas', 'The Baryta Floating Edition', 'The Sovereign Museum Edition (Single Edition 1 of 1)'];
   const gradeAmounts = photographyPayouts.length ? photographyPayouts : [1000, 2000, 3500, 6000, 9500].map((artist_payout, index) => ({ grade: index + 1, artist_payout }));
   return showLedger ? <section id="earnings" className="mt-8">
     <div className="flex flex-wrap items-end justify-between gap-3"><div><p className="eyebrow flex items-center gap-2"><Wallet size={13}/> Private Creator earnings &amp; payouts</p><h2 className="mt-2 font-display text-3xl">Your sales &amp; net payout ledger</h2></div>{!isPhotographer && <span className="pill">Artist share {isFoundingArtist ? 80 : 75}% · Platform share {isFoundingArtist ? 20 : 25}%</span>}</div>

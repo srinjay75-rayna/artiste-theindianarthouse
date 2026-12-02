@@ -4,7 +4,6 @@ import ContactBar from '@/components/ContactBar';
 import EditorialFooter from '@/components/EditorialFooter';
 import ChatWidget from '@/components/ChatWidget';
 import SiteNavbar from '@/components/SiteNavbar';
-import OccasionPrivilegeBanner from '@/components/OccasionPrivilegeBanner';
 
 export const metadata = {
   title: 'Artiste — Original Paintings & Fine-Art Photography',
@@ -18,7 +17,6 @@ export default function RootLayout({ children }) {
         <div className="flex min-h-screen flex-col">
           <ContactBar />
           <SiteNavbar />
-          <OccasionPrivilegeBanner />
           <div className="flex-1">{children}</div>
           <EditorialFooter />
         </div>

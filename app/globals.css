@@ -62,10 +62,12 @@ button, input, select, textarea { font: inherit; }
 .discount-pill { display: inline-flex; align-items: center; width: fit-content; border: 1px solid #B88746; border-radius: 999px; padding: 5px 9px; background: #FAF7F0; color: #76562D; font-family: 'Montserrat', Arial, sans-serif; font-size: 8px; font-weight: 700; letter-spacing: .15em; line-height: 1.2; text-transform: uppercase; }
 .inline-spinner { display: inline-block; width: 13px; height: 13px; flex: 0 0 13px; border: 1.5px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: artiste-spin .7s linear infinite; }
 @keyframes artiste-spin { to { transform: rotate(360deg); } }
-.occasion-privilege-banner { position: relative; z-index: 20; display: flex; align-items: center; justify-content: center; gap: 14px; width: 100%; min-height: 38px; padding: 8px 18px; border-bottom: 1px solid #D8C29D; background: #F2EBDD; color: #3C332A; text-align: center; }
-.occasion-privilege-label { flex: 0 0 auto; font-family: 'Montserrat', Arial, sans-serif; font-size: 8px; font-weight: 700; letter-spacing: .16em; text-transform: uppercase; color: #8B6847; }
-.occasion-privilege-message { min-width: 0; font-family: 'Cormorant Garamond', Georgia, serif; font-size: 15px; font-weight: 600; line-height: 1.25; }
-@media (max-width: 640px) { .occasion-privilege-banner { align-items: flex-start; flex-direction: column; gap: 2px; padding: 8px 14px; } .occasion-privilege-message { font-size: 14px; } }
+.occasion-privilege-banner { position: relative; z-index: 20; display: flex; align-items: center; width: 100%; height: 36px; overflow: hidden; border-bottom: 1px solid #B88746; background: #FAF7F0; color: #B88746; white-space: nowrap; }
+.occasion-privilege-track { display: inline-flex; width: max-content; align-items: center; animation: artiste-announcement-marquee 28s linear infinite; font-family: 'Montserrat', Arial, sans-serif; font-size: 9px; font-weight: 700; letter-spacing: .19em; line-height: 1; text-transform: uppercase; }
+.occasion-privilege-track span { flex: 0 0 auto; padding-right: 5rem; }
+@keyframes artiste-announcement-marquee { from { transform: translateX(0); } to { transform: translateX(-50%); } }
+@media (max-width: 640px) { .occasion-privilege-banner { height: 34px; } .occasion-privilege-track { font-size: 8px; letter-spacing: .14em; animation-duration: 24s; } }
+@media (prefers-reduced-motion: reduce) { .occasion-privilege-track { animation: none; padding-left: 14px; } }
 
 .site-navbar { background: rgba(250,246,240,.94); backdrop-filter: blur(16px); }
 .site-nav-link { position: relative; padding: 9px 0; transition: color .2s ease; }
