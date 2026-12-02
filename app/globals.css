@@ -62,10 +62,13 @@ button, input, select, textarea { font: inherit; }
 .discount-pill { display: inline-flex; align-items: center; width: fit-content; border: 1px solid #B88746; border-radius: 999px; padding: 5px 9px; background: #FAF7F0; color: #76562D; font-family: 'Montserrat', Arial, sans-serif; font-size: 8px; font-weight: 700; letter-spacing: .15em; line-height: 1.2; text-transform: uppercase; }
 .inline-spinner { display: inline-block; width: 13px; height: 13px; flex: 0 0 13px; border: 1.5px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: artiste-spin .7s linear infinite; }
 @keyframes artiste-spin { to { transform: rotate(360deg); } }
-.occasion-privilege-banner { position: fixed; z-index: 90; top: 108px; left: 50%; display: flex; align-items: center; gap: 16px; max-width: calc(100vw - 28px); transform: translateX(-50%); border: 1px solid #B88746; border-radius: 2px; background: rgba(250,247,240,.97); padding: 9px 14px 9px 18px; color: #231F1E; box-shadow: 0 10px 30px rgba(35,31,30,.10); animation: occasion-ribbon-in .45s ease-out both; }
-.occasion-privilege-copy { font-family: 'Montserrat', Arial, sans-serif; font-size: 9px; font-weight: 700; letter-spacing: .16em; text-align: center; text-transform: uppercase; }
+.occasion-privilege-banner { position: fixed; z-index: 90; top: 108px; left: 50%; display: flex; align-items: center; gap: 12px; width: min(760px, calc(100vw - 28px)); max-width: calc(100vw - 28px); transform: translateX(-50%); border: 1px solid #B88746; border-radius: 2px; background: rgba(250,247,240,.97); padding: 9px 12px 9px 18px; color: #231F1E; box-shadow: 0 10px 30px rgba(35,31,30,.10); animation: occasion-ribbon-in .45s ease-out both; }
+.occasion-privilege-viewport { display: block; min-width: 0; flex: 1 1 auto; overflow: hidden; white-space: nowrap; }
+.occasion-privilege-track { display: flex; width: max-content; animation: occasion-marquee 22s linear infinite; will-change: transform; }
+.occasion-privilege-copy { display: block; flex: 0 0 auto; padding-right: 4rem; font-family: 'Montserrat', Arial, sans-serif; font-size: 9px; font-weight: 700; letter-spacing: .16em; text-align: center; text-transform: uppercase; white-space: nowrap; }
 .occasion-privilege-dismiss { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; flex: 0 0 22px; border-radius: 50%; color: #8B6847; }
 .occasion-privilege-dismiss:hover { background: #F0E6D8; }
+@keyframes occasion-marquee { from { transform: translateX(0); } to { transform: translateX(-50%); } }
 @keyframes occasion-ribbon-in { from { opacity: 0; translate: 0 -8px; } to { opacity: 1; translate: 0 0; } }
 
 .site-navbar { background: rgba(250,246,240,.94); backdrop-filter: blur(16px); }

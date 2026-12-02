@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { requireServiceRole } from '@/lib/supabase';
-import { calculatePhotographyPricing, validateGradeOneArtistFee } from '@/lib/pricingEngine';
+import { calculatePhotographyPricing, calculateSovereignPhotographyPricing, validateGradeOneArtistFee } from '@/lib/pricingEngine';
+import { GRADE_II_FRAME_FINISHES } from '@/lib/photography-pricing';
 import {
   effectiveDiscountSettings,
   effectiveHostProfitOverrides,
@@ -57,8 +58,24 @@ export async function GET(request) {
       discount_percent: discountActive ? row.discount_percent : 0,
       discount_active: discountActive && row.discount_amount > 0,
     }));
+    const sovereignPrice = (sizeKey) => {
+      try {
+        const row = calculateSovereignPhotographyPricing(fee, sizeKey, commerce.global, { discountPercent: discountActive ? discount.percent : 0 });
+        return row ? { collector_price: row.collector_price, original_price: row.original_collector_price, discount_percent: row.discount_percent, discount_active: row.discount_amount > 0 } : null;
+      } catch (priceError) {
+        console.error('Sovereign grade price configuration is invalid:', priceError.message);
+        return null;
+      }
+    };
+    const grade5Finishes = Array.isArray(commerce.global?.grade_5_frame_finishes)
+      ? commerce.global.grade_5_frame_finishes.filter((item) => item && /^[a-z0-9_-]{1,60}$/i.test(String(item.id || '')) && String(item.name || '').trim() && /^#[0-9a-f]{6}$/i.test(String(item.color || ''))).map((item) => ({ id: String(item.id), name: String(item.name).slice(0, 80), color: String(item.color), ...( /^#[0-9a-f]{6}$/i.test(String(item.innerLip || '')) ? { innerLip: String(item.innerLip) } : {}) }))
+      : [];
     return NextResponse.json({
       prices,
+      grade5_prices: { smaller: sovereignPrice('smaller'), large: sovereignPrice('large') },
+      grade5_frame_finishes: grade5Finishes,
+      grade5_material_note: String(commerce.global?.grade_5_material_note || '').slice(0, 1200),
+      grade2_frame_finishes: GRADE_II_FRAME_FINISHES,
       discount_active: discountActive,
       discount_percent: discountActive ? discount.percent : 0,
       ...release,

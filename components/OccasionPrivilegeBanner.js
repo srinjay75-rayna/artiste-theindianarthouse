@@ -17,7 +17,12 @@ export default function OccasionPrivilegeBanner() {
 
   if (!banner || dismissed) return null;
   return <aside className="occasion-privilege-banner" role="status" aria-label="Occasion privilege announcement">
-    <span className="occasion-privilege-copy">{banner}</span>
+    <span className="occasion-privilege-viewport">
+      <span className="occasion-privilege-track">
+        <span className="occasion-privilege-copy">{banner}</span>
+        <span className="occasion-privilege-copy" aria-hidden="true">{banner}</span>
+      </span>
+    </span>
     <button type="button" className="occasion-privilege-dismiss" onClick={() => setDismissed(true)} aria-label="Dismiss occasion banner"><X size={13}/></button>
   </aside>;
 }
