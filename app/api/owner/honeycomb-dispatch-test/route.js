@@ -10,7 +10,8 @@ export async function POST(request) {
   if (!(await isAdminRequest(request))) return NextResponse.json({ error: 'Admin authentication required.' }, { status: 401 });
   try {
     const body = await request.json().catch(() => ({}));
-    const grade = Number(body.grade) === 5 ? 5 : 3;
+    const requestedGrade = Number(body.grade);
+    const grade = Number.isInteger(requestedGrade) && requestedGrade >= 1 && requestedGrade <= 5 ? requestedGrade : 3;
     const supabase = requireServiceRole();
     const { data: settings, error } = await supabase.from('photography_global_settings')
       .select('photo_stop_partner_name,photo_stop_partner_email,photo_stop_partner_phone,photo_stop_partner_warehouse_address,photo_stop_partner_city,photo_stop_partner_state,photo_stop_partner_pincode,grade_5_vendor_name,grade_5_bespoke_partner_email,grade_5_vendor_phone,grade_5_vendor_warehouse_address,grade_5_vendor_city,grade_5_vendor_state,grade_5_vendor_pincode')
