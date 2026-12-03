@@ -50,8 +50,8 @@ export async function POST(request) {
     const supabase = requireServiceRole();
     const artist = await getArtistForPortal(supabase, user);
     if (!artist) return NextResponse.json({ error: 'Create your Artist profile before listing an artwork.' }, { status: 403 });
-    if (!(await isArtistFoundingApproved(supabase, artist))) return NextResponse.json({ error: 'Locked — This section will only open once Artiste approves your Founding Artist application.' }, { status: 403 });
-    if (artist.is_suspended) return NextResponse.json({ error: 'Your Artist account is currently suspended by the Artiste owner. Please contact support.' }, { status: 403 });
+    if (!(await isArtistFoundingApproved(supabase, artist))) return NextResponse.json({ error: 'Locked — This section will only open once Artiste™ approves your Founding Artist application.' }, { status: 403 });
+    if (artist.is_suspended) return NextResponse.json({ error: 'Your Artist account is currently suspended by the Artiste™ owner. Please contact support.' }, { status: 403 });
 
     const rawBody = await request.text();
     if (Buffer.byteLength(rawBody, 'utf8') > 32 * 1024) return NextResponse.json({ error: 'Artwork details are too large. Upload photos directly to Storage and retry.' }, { status: 413 });
@@ -164,7 +164,7 @@ export async function POST(request) {
       const { error: activateError } = await supabase.from('artists').update({ is_approved: true, approved: true }).eq('id', artist.id).eq('is_suspended', false);
       if (activateError) throw activateError;
     }
-    return NextResponse.json({ painting: data, message: `Your ${category === 'Photography' ? 'fine-art photograph' : 'original painting'} is now published in the Artiste gallery.` }, { status: 201 });
+    return NextResponse.json({ painting: data, message: `Your ${category === 'Photography' ? 'fine-art photograph' : 'original painting'} is now published in the Artiste™ gallery.` }, { status: 201 });
   } catch (error) {
     const supabase = requireServiceRole();
     if (uploadedMasterPaths.length) { try { await supabase.storage.from('artist-masters').remove(uploadedMasterPaths); } catch {} }

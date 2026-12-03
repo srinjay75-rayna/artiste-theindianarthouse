@@ -63,7 +63,9 @@ export async function GET(request) {
       discount_percent: discountActive ? row.discount_percent : 0,
       discount_active: discountActive && row.discount_amount > 0,
     }));
+    const grade5PricesPublished = Boolean(commerce.global?.grade_5_prices_published);
     const sovereignPrice = (sizeKey) => {
+      if (!grade5PricesPublished) return null;
       try {
         const row = calculateSovereignPhotographyPricing(fee, sizeKey, commerce.global, { discountPercent: discountActive ? discount.percent : 0 });
         return row ? { collector_price: row.collector_price, original_price: row.original_collector_price, discount_percent: row.discount_percent, discount_active: row.discount_amount > 0 } : null;
@@ -80,6 +82,7 @@ export async function GET(request) {
       size_prices: sizePrices,
       size_options: PHOTOGRAPHY_SIZE_OPTIONS,
       grade5_prices: { smaller: sovereignPrice('smaller'), large: sovereignPrice('large') },
+      grade5_prices_published: grade5PricesPublished,
       grade5_frame_finishes: grade5Finishes,
       grade5_material_note: String(commerce.global?.grade_5_material_note || '').slice(0, 1200),
       grade2_frame_finishes: GRADE_II_FRAME_FINISHES,

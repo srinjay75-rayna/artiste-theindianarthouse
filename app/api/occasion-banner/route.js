@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { requireServiceRole } from '@/lib/supabase';
 
 export const dynamic = 'force-dynamic';
+export const revalidate = 0;
 
 /** Host-authored storefront note. It is independent of discount campaigns. */
 export async function GET() {

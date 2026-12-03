@@ -33,7 +33,7 @@ export default function OccasionPrivilegeBanner() {
   if (!banner || hostStatus !== 'public' || hostRoute) return null;
 
   return (
-    <aside className="occasion-privilege-banner" role="status" aria-label="Artiste announcement">
+    <aside className="occasion-privilege-banner" role="status" aria-label="Artiste™ announcement">
       <div className="occasion-privilege-track">
         <span>{banner}</span>
         <span aria-hidden="true">{banner}</span>

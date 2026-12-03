@@ -1,0 +1,99 @@
+import { NextResponse } from 'next/server';
+import { requireServiceRole } from '@/lib/supabase';
+import { calculatePhotographySizePricing, calculateSovereignPhotographyPricing, validateGradeOneArtistFee } from '@/lib/pricingEngine';
+import { PHOTOGRAPHY_SIZE_OPTIONS, photographyGrade } from '@/lib/photography-pricing';
+import { effectiveDiscountSettings, effectiveHostProfitOverrides, isDiscountCurrentlyActive, isPhotographyGradeReleased } from '@/lib/photography-commerce';
+import { calculatePaintingDiscountedPrice, effectivePaintingDiscountSettings } from '@/lib/painting-commerce';
+import { applyCuratedBundleDiscounts } from '@/lib/bundle-discounts';
+
+export const runtime = 'nodejs';
+export const dynamic = 'force-dynamic';
+
+const money = (value) => Math.round(Number(value || 0) * 100) / 100;
+
+export async function POST(request) {
+  try {
+    const body = await request.json().catch(() => ({}));
+    const requested = Array.isArray(body.items) ? body.items : [];
+    const ids = [...new Set(requested.map((item) => String(item.paintingId || item.id || '').trim()))];
+    if (!ids.length || ids.length > 20 || ids.some((id) => !/^[0-9a-f-]{20,40}$/i.test(id))) {
+      return NextResponse.json({ error: 'Cart items are invalid.' }, { status: 400 });
+    }
+    const requestMap = new Map(requested.map((item) => [String(item.paintingId || item.id || '').trim(), item]));
+    const supabase = requireServiceRole();
+    const [{ data: paintings, error: paintingsError }, { data: global, error: globalError }, { data: bundles, error: bundlesError }] = await Promise.all([
+      supabase.from('paintings').select('id,title,price,is_approved,is_sold,stock_quantity,artist_id,category,artist_fee_grade_1,grade_1_artist_fee').in('id', ids),
+      supabase.from('photography_global_settings').select('*').eq('id', 1).maybeSingle(),
+      supabase.from('curated_bundle_discounts').select('*').eq('enabled', true),
+    ]);
+    if (paintingsError) throw paintingsError;
+    if (globalError) throw globalError;
+    if (bundlesError) throw bundlesError;
+    if (!paintings || paintings.length !== ids.length) return NextResponse.json({ error: 'One or more artworks are unavailable.' }, { status: 409 });
+
+    const artistIds = [...new Set(paintings.map((painting) => painting.artist_id).filter(Boolean))];
+    const [{ data: artists, error: artistsError }, { data: photoSettings, error: photoSettingsError }, { data: paintingSettings, error: paintingSettingsError }] = await Promise.all([
+      artistIds.length ? supabase.from('artists').select('id,creator_role,is_approved,grade_1_artist_fee,experience_years_15_plus,commission_rate,is_founding_artist').in('id', artistIds) : Promise.resolve({ data: [], error: null }),
+      supabase.from('photography_artwork_settings').select('*').in('painting_id', ids),
+      supabase.from('painting_discount_settings').select('*').in('painting_id', ids),
+    ]);
+    if (artistsError) throw artistsError;
+    if (photoSettingsError) throw photoSettingsError;
+    if (paintingSettingsError) throw paintingSettingsError;
+    const artistMap = new Map((artists || []).map((artist) => [String(artist.id), artist]));
+    const photoMap = new Map((photoSettings || []).map((row) => [String(row.painting_id), row]));
+    const paintingMap = new Map((paintingSettings || []).map((row) => [String(row.painting_id), row]));
+    const enriched = paintings.map((painting) => {
+      if (!painting.is_approved || painting.is_sold || Number(painting.stock_quantity || 0) <= 0) {
+        throw new Error(`“${painting.title || 'An artwork'}” is no longer available.`);
+      }
+      const artist = artistMap.get(String(painting.artist_id || ''));
+      if (!artist || !artist.is_approved) throw new Error(`The creator for “${painting.title || 'this artwork'}” is not currently approved.`);
+      const isPhotographer = artist.creator_role === 'Photographer' && painting.category === 'Photography';
+      if (isPhotographer) {
+        const grade = photographyGrade(requestMap.get(String(painting.id))?.edition_grade || 1);
+        const artwork = photoMap.get(String(painting.id)) || {};
+        if (!isPhotographyGradeReleased(artwork, grade.grade)) throw new Error(`Grade ${grade.grade} is not currently released for “${painting.title}”.`);
+        const settings = { global: global || {}, artwork };
+        const discount = effectiveDiscountSettings(settings);
+        const active = isDiscountCurrentlyActive(discount);
+        const fee = validateGradeOneArtistFee(artist.grade_1_artist_fee ?? painting.grade_1_artist_fee ?? painting.artist_fee_grade_1 ?? 1000, Boolean(artist.experience_years_15_plus));
+        const sizeKey = String(requestMap.get(String(painting.id))?.edition_size_option || ({ 1: '12x18', 2: '16x24', 3: '24x36', 4: '36x48', 5: 'smaller' })[grade.grade]);
+        let pricing;
+        if (grade.grade === 5) {
+          if (!global?.grade_5_prices_published) throw new Error('The Sovereign Edition price is yet to be announced by the Host.');
+          if (!['smaller', 'large'].includes(sizeKey)) throw new Error('Choose a valid Sovereign Edition size.');
+          pricing = calculateSovereignPhotographyPricing(fee, sizeKey, global, { discountPercent: active ? discount.percent : 0 });
+        } else {
+          if (!PHOTOGRAPHY_SIZE_OPTIONS.some((size) => size.key === sizeKey)) throw new Error('Choose an available print size.');
+          pricing = calculatePhotographySizePricing(grade.grade, sizeKey, fee, { hostProfitOverrides: effectiveHostProfitOverrides(settings), discountPercent: active ? discount.percent : 0 });
+        }
+        if (!pricing) throw new Error('The selected photography price is unavailable.');
+        return { ...painting, category: 'Photography', creator_role: 'Photographer', price: pricing.collector_price, photographyPricing: pricing };
+      }
+      const rate = Number(artist.commission_rate ?? (artist.is_founding_artist ? 0.20 : 0.25));
+      const settings = effectivePaintingDiscountSettings(global || {}, paintingMap.get(String(painting.id)) || {});
+      const pricing = calculatePaintingDiscountedPrice(painting.price, rate, settings);
+      return { ...painting, category: painting.category || 'Painting', creator_role: artist.creator_role || 'Painter', price: pricing.collector_price, paintingPricing: { ...pricing, platform_fee: pricing.platform_fee } };
+    });
+
+    const priced = applyCuratedBundleDiscounts(enriched, bundles || []);
+    const result = {};
+    let subtotal = 0;
+    for (const item of priced) {
+      const finalPrice = money(item.price);
+      const basePrice = money(item.photographyPricing?.collector_price + Number(item.bundleDiscountAmount || 0) || item.paintingPricing?.collector_price + Number(item.bundleDiscountAmount || 0) || item.price);
+      result[String(item.id)] = {
+        price: finalPrice,
+        base_price: basePrice,
+        bundle_discount_amount: money(item.bundleDiscountAmount || 0),
+        bundle_discount_percent: money(item.bundleDiscountPercent || 0),
+        bundle_discount_name: item.bundleDiscountName || '',
+      };
+      subtotal += finalPrice;
+    }
+    return NextResponse.json({ items: result, subtotal: money(subtotal) }, { headers: { 'Cache-Control': 'no-store, max-age=0' } });
+  } catch (error) {
+    return NextResponse.json({ error: error.message || 'Could not calculate current cart offers.' }, { status: 400, headers: { 'Cache-Control': 'no-store, max-age=0' } });
+  }
+}

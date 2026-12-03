@@ -373,7 +373,7 @@ function safeMessage(error) {
   if (
     /already registered|already been registered|user already exists|email_exists/i.test(value)
   ) {
-    return 'This exact Artiste portal already exists for this email. Choose Existing User — Log In.';
+    return 'This exact Artiste™ portal already exists for this email. Choose Existing User — Log In.';
   }
 
   if (
@@ -638,7 +638,7 @@ export async function POST(request) {
       } else {
         if (!isEmailExistsError(createResult.error)) {
           throw createResult.error || new Error(
-            'Could not create your Artiste account.'
+            'Could not create your Artiste™ account.'
           );
         }
 
@@ -733,7 +733,7 @@ export async function POST(request) {
         !metadataUpdate.data?.user
       ) {
         throw metadataUpdate.error || new Error(
-          'Could not confirm your Artiste account.'
+          'Could not confirm your Artiste™ account.'
         );
       }
 
@@ -841,7 +841,7 @@ export async function POST(request) {
         !updateResult.data?.user
       ) {
         throw updateResult.error || new Error(
-          'Could not update your Artiste account.'
+          'Could not update your Artiste™ account.'
         );
       }
 

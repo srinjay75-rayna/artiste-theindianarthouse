@@ -61,7 +61,7 @@ export async function POST(request) {
     const artist = await getArtistForPortal(supabase, user);
     if (!artist) return NextResponse.json({ error: 'Save your Artist profile and pickup address before adding payout details.' }, { status: 409 });
     if (!(await isArtistFoundingApproved(supabase, artist))) {
-      return NextResponse.json({ error: 'Locked — This section will only open once Artiste approves your Founding Artist application.' }, { status: 403 });
+      return NextResponse.json({ error: 'Locked — This section will only open once Artiste™ approves your Founding Artist application.' }, { status: 403 });
     }
     const bank = await lookupIfsc(ifsc);
     const encrypted = encryptPayoutValue(accountNumber);
@@ -97,7 +97,7 @@ export async function POST(request) {
       }).eq('artist_id', artist.id).eq('is_sold', false);
       if (publishError) throw publishError;
     }
-    return NextResponse.json({ account: data, message: currentArtist.is_suspended ? 'Payout details saved. Your Artist studio remains suspended by the Artiste owner.' : 'Your IFSC was verified, payout details were securely saved, and your Artist studio is now active.' });
+    return NextResponse.json({ account: data, message: currentArtist.is_suspended ? 'Payout details saved. Your Artist studio remains suspended by the Artiste™ owner.' : 'Your IFSC was verified, payout details were securely saved, and your Artist studio is now active.' });
   } catch (error) {
     return NextResponse.json({ error: error.message || 'Could not save verified payout details.' }, { status: 400 });
   }

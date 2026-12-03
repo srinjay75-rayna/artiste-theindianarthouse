@@ -440,13 +440,13 @@ export default function SiteNavbar() {
   ========================================== */
 
   return (
-    <header className="site-navbar sticky top-0 z-50 border-b border-[#D9C6A6]/70 shadow-[0_5px_22px_rgba(38,56,50,.045)]">
+    <header className="site-navbar sticky top-0 z-50 border-b border-[#D5C5AA]/70 shadow-[0_5px_22px_rgba(38,56,50,.045)]">
 
       <div className="mx-auto flex min-h-[76px] max-w-7xl items-center justify-between gap-3 px-4 sm:px-5 md:px-10">
 
         <ArtisteLogo
           size={48}
-          subtitle="THE INDIAN ART HOUSE · MY ART GALLERY"
+          subtitle="THE INDIAN ART HOUSE™ · MY ART GALLERY"
         />
 
         <nav
@@ -457,7 +457,7 @@ export default function SiteNavbar() {
             <Link
               key={link.label}
               href={link.href}
-              className="site-nav-link hover:text-[#B85D3B]"
+              className="site-nav-link hover:text-[#A6722E]"
             >
               {link.label}
             </Link>
@@ -469,7 +469,7 @@ export default function SiteNavbar() {
           <button
             type="button"
             onClick={() => setMobileOpen((open) => !open)}
-            className="flex h-10 w-10 items-center justify-center rounded-full border border-[#D9C6A6] text-[#263832] md:hidden"
+            className="flex h-10 w-10 items-center justify-center rounded-full border border-[#D5C5AA] text-[#18221D] md:hidden"
             aria-label={
               mobileOpen
                 ? 'Close navigation'
@@ -486,11 +486,11 @@ export default function SiteNavbar() {
           <button
             type="button"
             onClick={openCart}
-            className="inline-flex items-center gap-2 rounded-full border border-[#C69C6D]/70 bg-[#F3ECE1] px-3.5 py-2.5 text-[9px] font-bold uppercase tracking-[.13em] text-[#263832] transition-colors duration-200 hover:border-[#B88746] hover:text-[#B88746] sm:px-4"
+            className="inline-flex items-center gap-2 rounded-full border border-[#C69249]/70 bg-[#F9F4EA] px-3.5 py-2.5 text-[9px] font-bold uppercase tracking-[.13em] text-[#18221D] transition-colors duration-200 hover:border-[#C69249] hover:text-[#C69249] sm:px-4"
           >
             <ShoppingBag size={15} strokeWidth={1.8} />
             <span>Cart</span>
-            {cartCount > 0 && <span className="inline-flex min-w-5 h-5 items-center justify-center rounded-full bg-[#173D31] px-1.5 text-[10px] font-bold text-white">{cartCount}</span>}
+            {cartCount > 0 && <span className="inline-flex min-w-5 h-5 items-center justify-center rounded-full bg-[#18221D] px-1.5 text-[10px] font-bold text-white">{cartCount}</span>}
           </button>
 
           {/* PROFILE MENU */}
@@ -503,7 +503,7 @@ export default function SiteNavbar() {
             <button
               type="button"
               onClick={() => setProfileOpen((open) => !open)}
-              className="flex h-10 w-10 items-center justify-center overflow-hidden rounded-full border border-[#C69C6D] bg-[#F3ECE1] text-[#263832] shadow-sm transition hover:ring-4 hover:ring-[#C69C6D]/20"
+              className="flex h-10 w-10 items-center justify-center overflow-hidden rounded-full border border-[#C69249] bg-[#F9F4EA] text-[#18221D] shadow-sm transition hover:ring-4 hover:ring-[#C69249]/20"
               aria-label="Open profile menu"
               aria-haspopup="menu"
               aria-expanded={profileOpen}
@@ -530,16 +530,16 @@ export default function SiteNavbar() {
 
             {profileOpen && (
               <div
-                className="profile-menu absolute right-0 top-[calc(100%+12px)] z-[70] w-[min(300px,calc(100vw-28px))] overflow-hidden rounded-2xl border border-[#D9C6A6] bg-[#FAF6F0] py-2"
+                className="profile-menu absolute right-0 top-[calc(100%+12px)] z-[70] w-[min(300px,calc(100vw-28px))] overflow-hidden rounded-2xl border border-[#D5C5AA] bg-[#F9F4EA] py-2"
                 role="menu"
               >
 
                 {isHostAuthenticated ? (
                   <>
-                    <div className="flex items-center gap-3 border-b border-[#D9C6A6]/70 px-4 pb-3 pt-2">
-                      <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-[#C69C6D] bg-[#F3ECE1] font-serif text-base font-bold text-[#263832]">H</span>
+                    <div className="flex items-center gap-3 border-b border-[#D5C5AA]/70 px-4 pb-3 pt-2">
+                      <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-[#C69249] bg-[#F9F4EA] font-serif text-base font-bold text-[#18221D]">H</span>
                       <span className="min-w-0">
-                        <b className="block truncate text-sm text-[#263832]">Artiste Host</b>
+                        <b className="block truncate text-sm text-[#18221D]">Artiste™ Host</b>
                         <small className="mt-1 block text-[9px] uppercase tracking-[.15em] text-[#8A7864]">Super-admin session</small>
                       </span>
                     </div>
@@ -547,7 +547,7 @@ export default function SiteNavbar() {
                       href="/studio-vault-owner"
                       role="menuitem"
                       onClick={() => { setProfileOpen(false); setMobileOpen(false); }}
-                      className="flex items-center gap-3 px-4 py-3 text-xs font-medium text-[#45534B] transition hover:bg-[#F3ECE1] hover:text-[#B85D3B]"
+                      className="flex items-center gap-3 px-4 py-3 text-xs font-medium text-[#45534B] transition hover:bg-[#F9F4EA] hover:text-[#A6722E]"
                     >
                       <ShieldCheck size={15} strokeWidth={1.7}/>
                       Studio Vault
@@ -556,7 +556,7 @@ export default function SiteNavbar() {
                       type="button"
                       role="menuitem"
                       onClick={signOutHost}
-                      className="flex w-full items-center gap-3 border-t border-[#D9C6A6]/70 px-4 py-3 text-left text-xs font-semibold text-[#B85D3B] transition hover:bg-[#F3ECE1]"
+                      className="flex w-full items-center gap-3 border-t border-[#D5C5AA]/70 px-4 py-3 text-left text-xs font-semibold text-[#A6722E] transition hover:bg-[#F9F4EA]"
                     >
                       <LogOut size={15}/>
                       Sign Out
@@ -565,9 +565,9 @@ export default function SiteNavbar() {
                 ) : identity ? (
                   <>
 
-                    <div className="flex items-center gap-3 border-b border-[#D9C6A6]/70 px-4 pb-3 pt-2">
+                    <div className="flex items-center gap-3 border-b border-[#D5C5AA]/70 px-4 pb-3 pt-2">
 
-                      <span className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-full border border-[#C69C6D] bg-[#F3ECE1]">
+                      <span className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-full border border-[#C69249] bg-[#F9F4EA]">
 
                         {identity.avatar ? (
                           <img
@@ -585,7 +585,7 @@ export default function SiteNavbar() {
 
                       <span className="min-w-0">
 
-                        <b className="block truncate text-sm text-[#263832]">
+                        <b className="block truncate text-sm text-[#18221D]">
                           {identity.name}
                         </b>
 
@@ -637,7 +637,7 @@ export default function SiteNavbar() {
                               window.scrollTo({ top: 0, behavior: 'smooth' });
                             }
                           }}
-                          className="flex items-center gap-3 px-4 py-3 text-xs font-medium text-[#45534B] transition hover:bg-[#F3ECE1] hover:text-[#B85D3B]"
+                          className="flex items-center gap-3 px-4 py-3 text-xs font-medium text-[#45534B] transition hover:bg-[#F9F4EA] hover:text-[#A6722E]"
                         >
                           <Icon
                             size={15}
@@ -649,7 +649,7 @@ export default function SiteNavbar() {
                       ))}
 
                     </div>
-                    <Link href={identity.kind === 'creator' ? '/artist#settings' : '/account#settings'} role="menuitem" onClick={() => { setProfileOpen(false); setMobileOpen(false); }} className="flex items-center gap-3 border-t border-[#D9C6A6]/70 px-4 py-3 text-xs font-medium text-[#45534B] transition hover:bg-[#F3ECE1] hover:text-[#B85D3B]">
+                    <Link href={identity.kind === 'creator' ? '/artist#settings' : '/account#settings'} role="menuitem" onClick={() => { setProfileOpen(false); setMobileOpen(false); }} className="flex items-center gap-3 border-t border-[#D5C5AA]/70 px-4 py-3 text-xs font-medium text-[#45534B] transition hover:bg-[#F9F4EA] hover:text-[#A6722E]">
                       <Settings size={15} strokeWidth={1.7}/> Settings
                     </Link>
 
@@ -657,7 +657,7 @@ export default function SiteNavbar() {
                       type="button"
                       role="menuitem"
                       onClick={signOut}
-                      className="flex w-full items-center gap-3 border-t border-[#D9C6A6]/70 px-4 py-3 text-left text-xs font-semibold text-[#B85D3B] transition hover:bg-[#F3ECE1]"
+                      className="flex w-full items-center gap-3 border-t border-[#D5C5AA]/70 px-4 py-3 text-left text-xs font-semibold text-[#A6722E] transition hover:bg-[#F9F4EA]"
                     >
                       <LogOut size={15} />
                       Log Out
@@ -668,14 +668,14 @@ export default function SiteNavbar() {
                   <>
 
                     <p className="px-4 pb-2 pt-2 text-[9px] font-bold uppercase tracking-[.18em] text-[#8A7864]">
-                      Welcome to Artiste
+                      Welcome to Artiste™
                     </p>
 
                     <Link
                       href="/account"
                       role="menuitem"
                       onClick={() => setProfileOpen(false)}
-                      className="flex items-center gap-3 px-4 py-3 text-xs font-semibold text-[#45534B] transition hover:bg-[#F3ECE1] hover:text-[#B85D3B]"
+                      className="flex items-center gap-3 px-4 py-3 text-xs font-semibold text-[#45534B] transition hover:bg-[#F9F4EA] hover:text-[#A6722E]"
                     >
                       <UserRound size={15} />
                       Customer Sign In / Sign Up
@@ -685,7 +685,7 @@ export default function SiteNavbar() {
                       href="/artist"
                       role="menuitem"
                       onClick={() => setProfileOpen(false)}
-                      className="flex items-center gap-3 px-4 py-3 text-xs font-semibold text-[#45534B] transition hover:bg-[#F3ECE1] hover:text-[#B85D3B]"
+                      className="flex items-center gap-3 px-4 py-3 text-xs font-semibold text-[#45534B] transition hover:bg-[#F9F4EA] hover:text-[#A6722E]"
                     >
                       <Store size={15} />
                       Painter &amp; Photographer Portal
@@ -704,7 +704,7 @@ export default function SiteNavbar() {
 
       {mobileOpen && (
         <nav
-          className="border-t border-[#D9C6A6]/70 bg-[#FAF6F0] px-5 py-3 md:hidden"
+          className="border-t border-[#D5C5AA]/70 bg-[#F9F4EA] px-5 py-3 md:hidden"
           aria-label="Mobile navigation"
         >
           <div className="mx-auto grid max-w-7xl grid-cols-2 gap-1">
@@ -714,7 +714,7 @@ export default function SiteNavbar() {
                 key={link.label}
                 href={link.href}
                 onClick={() => setMobileOpen(false)}
-                className="rounded-xl px-3 py-3 text-[10px] font-bold uppercase tracking-[.14em] text-[#45534B] transition hover:bg-[#F3ECE1] hover:text-[#B85D3B]"
+                className="rounded-xl px-3 py-3 text-[10px] font-bold uppercase tracking-[.14em] text-[#45534B] transition hover:bg-[#F9F4EA] hover:text-[#A6722E]"
               >
                 {link.label}
               </Link>

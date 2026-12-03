@@ -36,9 +36,9 @@ export async function PATCH(request, { params }) {
     const artist = await getArtistForPortal(supabase, user);
     if (!artist) return NextResponse.json({ error: 'Artist profile not found.' }, { status: 404 });
     if (!(await isArtistFoundingApproved(supabase, artist))) {
-      return NextResponse.json({ error: 'Locked — This section will only open once Artiste approves your Founding Artist application.' }, { status: 403 });
+      return NextResponse.json({ error: 'Locked — This section will only open once Artiste™ approves your Founding Artist application.' }, { status: 403 });
     }
-    if (artist.is_suspended) return NextResponse.json({ error: 'Your Artist account is suspended by the Artiste owner.' }, { status: 403 });
+    if (artist.is_suspended) return NextResponse.json({ error: 'Your Artist account is suspended by the Artiste™ owner.' }, { status: 403 });
     const { data: existing, error: existingError } = await supabase.from('paintings').select('*').eq('id', id).eq('artist_id', artist.id).maybeSingle();
     if (existingError) throw existingError;
     if (!existing) return NextResponse.json({ error: 'Artwork not found.' }, { status: 404 });
@@ -155,9 +155,9 @@ export async function DELETE(request, { params }) {
     const artist = await getArtistForPortal(supabase, user);
     if (!artist) return NextResponse.json({ error: 'Artist profile not found.' }, { status: 404 });
     if (!(await isArtistFoundingApproved(supabase, artist))) {
-      return NextResponse.json({ error: 'Locked — This section will only open once Artiste approves your Founding Artist application.' }, { status: 403 });
+      return NextResponse.json({ error: 'Locked — This section will only open once Artiste™ approves your Founding Artist application.' }, { status: 403 });
     }
-    if (artist.is_suspended) return NextResponse.json({ error: 'Your Artist account is suspended by the Artiste owner.' }, { status: 403 });
+    if (artist.is_suspended) return NextResponse.json({ error: 'Your Artist account is suspended by the Artiste™ owner.' }, { status: 403 });
     const { data: painting, error: readError } = await supabase.from('paintings').select('id,image_url,gallery_images,master_storage_paths,high_res_storage_path').eq('id', id).eq('artist_id', artist.id).single();
     if (readError) throw readError;
     const { error } = await supabase.from('paintings').delete().eq('id', id).eq('artist_id', artist.id);

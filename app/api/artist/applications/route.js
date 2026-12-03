@@ -10,7 +10,7 @@ const AGREEMENT_TEXTS = {
   original_work: 'I confirm that every submitted artwork is 100% original work created by me and that I hold the rights to sell it.',
   commission_and_payout: 'I agree to the applicable commission tier: 80% Artist / 20% Platform for the first 10 approved Founding Artists, and 75% Artist / 25% Platform for every subsequent approved artist. I understand payout is released 72 hours after courier delivery is marked Delivered.',
   secure_packing: 'I agree to securely pack each sold artwork and make it ready for courier pickup within 72 hours of order confirmation.',
-  promotion_permission: 'I permit Artiste to use approved artwork photos and promotional / behind-the-scenes clips to market my work.',
+  promotion_permission: 'I permit Artiste™ to use approved artwork photos and promotional / behind-the-scenes clips to market my work.',
 };
 const AGREEMENT_KEYS = Object.keys(AGREEMENT_TEXTS);
 const TOO_LARGE_MESSAGE = 'Your selected photos are too large—please upload slightly smaller images (under 10 MB per photo and 50 MB total)';
@@ -37,7 +37,7 @@ function extractArtistPortfolioPaths(portfolioUrls, artistId) {
     let parsed;
     try { parsed = new URL(rawUrl); } catch { throw new Error('One of the portfolio photo links is invalid. Please upload your photos again.'); }
     if (parsed.origin !== expectedOrigin || !parsed.pathname.startsWith(expectedPrefix) || parsed.search || parsed.hash) {
-      throw new Error('Portfolio photos must be uploaded through Artiste’s secure portfolio uploader.');
+      throw new Error('Portfolio photos must be uploaded through Artiste™’s secure portfolio uploader.');
     }
     const fileName = decodeURIComponent(parsed.pathname.slice(expectedPrefix.length));
     if (!/^[a-f0-9-]{20,40}\.jpg$/i.test(fileName)) throw new Error('One of the portfolio photo links is invalid. Please upload your photos again.');
@@ -126,9 +126,9 @@ export async function POST(request) {
     const photographer = artist.creator_role === 'Photographer';
     const agreementTexts = { ...AGREEMENT_TEXTS, ...(photographer ? {
       original_work: 'I confirm that every submitted photograph is my original work and that I hold the rights to sell it.',
-      commission_and_payout: 'I agree to Artiste’s published grade-based artist fee, fulfilment and payout terms.',
-      secure_packing: 'I agree that Artiste’s print-lab team will coordinate archival production, bespoke framing and insured dispatch for collector editions.',
-      promotion_permission: 'I permit Artiste to use approved photograph previews and promotional material to market my editions.',
+      commission_and_payout: 'I agree to Artiste™’s published grade-based artist fee, fulfilment and payout terms.',
+      secure_packing: 'I agree that Artiste™’s print-lab team will coordinate archival production, bespoke framing and insured dispatch for collector editions.',
+      promotion_permission: 'I permit Artiste™ to use approved photograph previews and promotional material to market my editions.',
     } : {}) };
     const application = {
       artist_id: artist.id,

@@ -260,7 +260,7 @@ export default function AccountPage() {
   if (authLoading) {
     return (
       <main className="paper-grain min-h-screen px-5 py-16">
-        <div className="mx-auto max-w-3xl rounded-3xl border border-[#D9C6A6] bg-[#F3ECE1] p-10 text-center">
+        <div className="mx-auto max-w-3xl rounded-3xl border border-[#D5C5AA] bg-[#F9F4EA] p-10 text-center">
           <ShieldCheck className="mx-auto text-clay" size={30} />
           <p className="mt-3 font-display text-2xl">
             Securing your Customer account…
@@ -360,7 +360,7 @@ export default function AccountPage() {
                 {orders.map((order) => (
                   <article
                     key={order.id}
-                    className="rounded-2xl border border-[#D9C6A6] bg-[#F3ECE1] p-5"
+                    className="rounded-2xl border border-[#D5C5AA] bg-[#F9F4EA] p-5"
                   >
                     <div className="flex flex-wrap items-start justify-between gap-3">
                       <div>
@@ -428,7 +428,7 @@ export default function AccountPage() {
                           {order.shipments.map((shipment, index) => (
                             <div
                               key={`${shipment.shiprocket_shipment_id || shipment.awb_code || index}`}
-                              className="rounded-xl bg-[#F3ECE1] p-3 text-xs leading-5"
+                              className="rounded-xl bg-[#F9F4EA] p-3 text-xs leading-5"
                             >
                               <b>
                                 {shipment.courier_name || 'Courier being assigned'}
@@ -450,7 +450,7 @@ export default function AccountPage() {
                               </p>
 
                               {shipment.shipment_status === 'Studio pickup selected' && (
-                                <div className="mt-2 rounded-lg border border-[#D9C6A6] bg-white/70 p-2">
+                                <div className="mt-2 rounded-lg border border-[#D5C5AA] bg-white/70 p-2">
                                   <b>Studio collection point</b>
 
                                   <p>
@@ -518,7 +518,7 @@ export default function AccountPage() {
                     </h2>
 
                     <p className="mt-2 text-sm text-muted">
-                      Your successful Artiste purchases will appear here.
+                      Your successful Artiste™ purchases will appear here.
                     </p>
 
                     <a
@@ -532,17 +532,17 @@ export default function AccountPage() {
                 )}
               </section>
             ) : tab === 'Certificates of Authenticity' ? (
-              <section id="certificates" className="mt-5 max-w-3xl scroll-mt-28 rounded-3xl border border-[#D9C6A6] bg-[#F3ECE1] p-6 shadow-soft">
+              <section id="certificates" className="mt-5 max-w-3xl scroll-mt-28 rounded-3xl border border-[#D5C5AA] bg-[#F9F4EA] p-6 shadow-soft">
                 <h2 className="font-display text-3xl">Certificates of Authenticity</h2>
                 <p className="mt-2 text-xs leading-5 text-muted">Download the certificate archive associated with your confirmed photography editions.</p>
                 <div className="mt-5 grid gap-3">
                   {orders.filter((order) => String(order.status || '').toLowerCase() === 'paid' && (Array.isArray(order.items) ? order.items : []).some((item) => item.print_lab_managed || item.creator_role === 'Photographer' || item.category === 'Photography')).map((order) => (
-                    <article key={order.id} className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#D9C6A6] bg-white/70 p-4">
+                    <article key={order.id} className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#D5C5AA] bg-white/70 p-4">
                       <div><p className="eyebrow">{order.merchant_order_ref || order.id}</p><p className="mt-1 font-semibold">{order.painting_title || 'Fine-Art Photography edition'}</p><p className="mt-1 text-xs text-muted">{new Date(order.created_at).toLocaleDateString('en-IN')}</p></div>
                       <a href={`/certificate/${order.id}`} target="_blank" rel="noreferrer" className="btn-primary inline-flex items-center gap-2"><FileText size={14}/> View / Download COA</a>
                     </article>
                   ))}
-                  {!orders.some((order) => String(order.status || '').toLowerCase() === 'paid' && (Array.isArray(order.items) ? order.items : []).some((item) => item.print_lab_managed || item.creator_role === 'Photographer' || item.category === 'Photography')) && <p className="rounded-xl border border-dashed border-[#D9C6A6] p-6 text-center text-sm text-muted">Your Certificate of Authenticity PDFs will appear here after a photography edition is confirmed.</p>}
+                  {!orders.some((order) => String(order.status || '').toLowerCase() === 'paid' && (Array.isArray(order.items) ? order.items : []).some((item) => item.print_lab_managed || item.creator_role === 'Photographer' || item.category === 'Photography')) && <p className="rounded-xl border border-dashed border-[#D5C5AA] p-6 text-center text-sm text-muted">Your Certificate of Authenticity PDFs will appear here after a photography edition is confirmed.</p>}
                 </div>
               </section>
             ) : tab === 'Account Settings' ? (
@@ -550,7 +550,7 @@ export default function AccountPage() {
             ) : (
               <section
                 id="details"
-                className="mt-5 max-w-3xl scroll-mt-28 rounded-3xl border border-[#D9C6A6] bg-[#F3ECE1] p-6 shadow-soft"
+                className="mt-5 max-w-3xl scroll-mt-28 rounded-3xl border border-[#D5C5AA] bg-[#F9F4EA] p-6 shadow-soft"
               >
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
@@ -576,7 +576,7 @@ export default function AccountPage() {
                 </div>
 
                 {!editingAddress ? (
-                  <div className="mt-5 rounded-2xl bg-[#F3ECE1] p-5">
+                  <div className="mt-5 rounded-2xl bg-[#F9F4EA] p-5">
                     <div className="flex flex-wrap items-start justify-between gap-3">
                       <div>
                         <p className="font-semibold">{profile.full_name}</p>
@@ -642,7 +642,7 @@ export default function AccountPage() {
         )}
 
         <p className="mt-14 text-center text-[9px] uppercase tracking-[.2em] text-muted">
-          Artiste · Customer account
+          Artiste™ · Customer account
         </p>
       </div>
     </main>

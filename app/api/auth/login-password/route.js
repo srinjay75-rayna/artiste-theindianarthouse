@@ -248,7 +248,7 @@ export async function POST(request) {
       if (databaseMigrationError(error)) {
         return NextResponse.json(
           {
-            error: 'Portal password storage is not ready. Run the Artiste password_hash database migration, then try again.',
+            error: 'Portal password storage is not ready. Run the Artiste™ password_hash database migration, then try again.',
           },
           { status: 503 }
         );
@@ -372,7 +372,7 @@ export async function POST(request) {
         : undefined,
       session: established.session,
       user: established.user,
-      message: 'You are signed in to your selected Artiste portal.',
+      message: 'You are signed in to your selected Artiste™ portal.',
     });
 
     attachPortalSessionCookie(response, established.token);

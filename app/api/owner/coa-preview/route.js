@@ -23,9 +23,9 @@ export async function POST(request) {
     const sample = {
       serial_no: 'ART-SAMPLE-COA-G1-01',
       issued_at: now.toISOString(),
-      collector_name: 'Artiste Collector Sample',
+      collector_name: 'Artiste™ Collector Sample',
       artwork_title: 'The Stillness of Monsoon Light',
-      artist_name: artist?.artist_name || 'Artiste Sample Artist',
+      artist_name: artist?.artist_name || 'Artiste™ Sample Artist',
       artist_id: artist?.id || null,
       signature_storage_path: artist?.signature_storage_path || (artist?.id ? `signatures/artist_${artist.id}_sign.png` : ''),
       edition_number: 1,

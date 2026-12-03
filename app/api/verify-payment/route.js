@@ -48,7 +48,7 @@ export async function POST(request) {
     if (error) throw error;
     if (!order) return NextResponse.json({ error: 'Payment order was not found.' }, { status: 404 });
     if (String(order.user_id) !== String(user.id)) return NextResponse.json({ error: 'This payment order does not belong to the signed-in Customer.' }, { status: 403 });
-    if (['Payment conflict', 'Cancelled', 'Setup failed'].includes(order.status)) return NextResponse.json({ error: 'This order needs manual review. Please contact Artiste with your payment ID.' }, { status: 409 });
+    if (['Payment conflict', 'Cancelled', 'Setup failed'].includes(order.status)) return NextResponse.json({ error: 'This order needs manual review. Please contact Artiste™ with your payment ID.' }, { status: 409 });
     if (order.razorpay_payment_id && order.razorpay_payment_id !== paymentId) return NextResponse.json({ error: 'A different payment has already been recorded for this order.' }, { status: 409 });
 
     // Razorpay settles artwork, courier delivery and separately listed insured studio packing.
@@ -58,7 +58,7 @@ export async function POST(request) {
     const expectedTotalPaise = Math.round((artworkAmount + courierShipping + insuredPacking) * 100);
     const savedTotalPaise = Math.round(Number(order.total_amount ?? (Number(order.amount_paise || 0) / 100)) * 100);
     if (!Number.isSafeInteger(expectedTotalPaise) || !Number.isSafeInteger(savedTotalPaise) || expectedTotalPaise !== Number(order.amount_paise) || savedTotalPaise !== Number(order.amount_paise)) {
-      return NextResponse.json({ error: 'The saved artwork and courier total does not match its Razorpay amount. Please contact Artiste support before retrying.' }, { status: 409 });
+      return NextResponse.json({ error: 'The saved artwork and courier total does not match its Razorpay amount. Please contact Artiste™ support before retrying.' }, { status: 409 });
     }
 
     let payment = await razorpayFetch(`/payments/${encodeURIComponent(paymentId)}`);

@@ -6,8 +6,8 @@ import ChatWidget from '@/components/ChatWidget';
 import SiteNavbar from '@/components/SiteNavbar';
 
 export const metadata = {
-  title: 'Artiste — Original Paintings & Fine-Art Photography',
-  description: 'Artiste — Where Indian Heritage Meets Modern Walls. Every painting & photograph carries a human heartbeat, curated from independent studios and delivered with love.',
+  title: 'Artiste™ — The Indian Art House™ · Original Paintings & Fine-Art Photography',
+  description: 'Artiste™ — The Indian Art House™ · Where Indian Heritage Meets Modern Walls. Every painting & photograph carries a human heartbeat, curated from independent studios and delivered with love.',
 };
 
 export default function RootLayout({ children }) {

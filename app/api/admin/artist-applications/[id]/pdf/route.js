@@ -11,7 +11,7 @@ const LEGACY_AGREEMENT_TEXTS = {
   original_work: 'I confirm that every submitted artwork is 100% original work created by me and that I hold the rights to sell it.',
   commission_and_payout: 'I agree to the 70% Artist / 30% Platform split, or the 80% Artist / 20% Platform split if I am approved as a Founding Artist, and understand payout is released 72 hours after courier delivery is marked Delivered.',
   secure_packing: 'I agree to securely pack each sold artwork and make it ready for courier pickup within 72 hours of order confirmation.',
-  promotion_permission: 'I permit Artiste to use approved artwork photos and promotional / behind-the-scenes clips to market my work.',
+  promotion_permission: 'I permit Artiste™ to use approved artwork photos and promotional / behind-the-scenes clips to market my work.',
 };
 
 function cleanPdfText(value) {
@@ -19,7 +19,8 @@ function cleanPdfText(value) {
     .replace(/₹/g, 'INR ')
     .replace(/[“”]/g, '"')
     .replace(/[’]/g, "'")
-    .replace(/[^\x20-\x7E]/g, '?');
+    .replace(/™/g, '\x99')
+    .replace(/[^\x20-\x7E\x99]/g, '?');
 }
 function escapePdf(value) {
   return cleanPdfText(value).replace(/\\/g, '\\\\').replace(/\(/g, '\\(').replace(/\)/g, '\\)');
@@ -44,7 +45,7 @@ function wrapLine(value, max = 92) {
 function buildPdf(lines) {
   const pageLines = [];
   for (let i = 0; i < lines.length; i += 48) pageLines.push(lines.slice(i, i + 48));
-  if (!pageLines.length) pageLines.push(['Artiste Approval Dossier']);
+  if (!pageLines.length) pageLines.push(['Artiste™ Approval Dossier']);
   const objects = [];
   const pageIds = [];
   const fontId = 3 + pageLines.length * 2;
@@ -63,22 +64,22 @@ function buildPdf(lines) {
       stream += `(${safe}) Tj\n0 -15 Td\n`;
     });
     stream += 'ET';
-    const streamLength = Buffer.byteLength(stream, 'ascii');
+    const streamLength = Buffer.byteLength(stream, 'latin1');
     objects.push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 842] /Resources << /Font << /F1 ${fontId} 0 R >> >> /Contents ${contentId} 0 R >>`);
     objects.push(`<< /Length ${streamLength} >>\nstream\n${stream}\nendstream`);
   }
-  objects.push('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>');
+  objects.push('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>');
   let pdf = '%PDF-1.4\n';
   const offsets = [0];
   objects.forEach((object, index) => {
-    offsets.push(Buffer.byteLength(pdf, 'ascii'));
+    offsets.push(Buffer.byteLength(pdf, 'latin1'));
     pdf += `${index + 1} 0 obj\n${object}\nendobj\n`;
   });
-  const xrefOffset = Buffer.byteLength(pdf, 'ascii');
+  const xrefOffset = Buffer.byteLength(pdf, 'latin1');
   pdf += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
   offsets.slice(1).forEach((offset) => { pdf += `${String(offset).padStart(10, '0')} 00000 n \n`; });
   pdf += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefOffset}\n%%EOF`;
-  return Buffer.from(pdf, 'ascii');
+  return Buffer.from(pdf, 'latin1');
 }
 
 export async function GET(request, { params }) {
@@ -103,7 +104,7 @@ export async function GET(request, { params }) {
     }
     const isPhotographer = creatorRole === 'Photographer';
     const lines = [
-      'ARTISTE — APPROVED ARTIST APPLICATION DOSSIER',
+      'ARTISTE™ — APPROVED ARTIST APPLICATION DOSSIER',
       `Prepared ${new Date().toLocaleString('en-IN')}`,
       '',
       `Artist / Studio: ${application.studio_name}`,
@@ -140,7 +141,7 @@ export async function GET(request, { params }) {
         return [`${index + 1}. ${key.replaceAll('_', ' ').toUpperCase()}`, ...wrapLine(consent)];
       }),
       '',
-      'This dossier is a private Artiste Studio Vault record.',
+      'This dossier is a private Artiste™ Studio Vault record.',
     ];
     const pdf = buildPdf(lines);
     return new Response(pdf, {

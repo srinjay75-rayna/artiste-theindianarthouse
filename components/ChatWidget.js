@@ -20,7 +20,7 @@ const MAX_KEPT_TURNS = 60;      // turns kept on screen
 const MAX_INPUT_CHARS = 1800;
 const CLIENT_TIMEOUT_MS = 22000;
 const CLOSE_AFTER_GOODBYE_MS = 1500;
-const INITIAL_GREETING = 'Hello, and welcome to Artiste! I’m Rayna, your gallery host. How can I help you today?';
+const INITIAL_GREETING = 'Hello, and welcome to Artiste™ — The Indian Art House™! I’m Rayna, your gallery host. How can I help you today?';
 
 const STARTERS = [
   { label: 'Find an artwork', icon: Palette, text: 'Help me find an original painting for my home.' },
@@ -40,10 +40,10 @@ function isGoodbye(text) {
 function clientFallback(message) {
   const q = String(message || '').toLowerCase().replace(/[’‘]/g, "'");
   if (isGoodbye(q)) {
-    return 'It was lovely helping you today. Thank you for visiting Artiste, and do come back whenever you feel like exploring something beautiful. Take care!';
+    return 'It was lovely helping you today. Thank you for visiting Artiste™, The Indian Art House™, and do come back whenever you feel like exploring something beautiful. Take care!';
   }
   if (/\b(track|order|bill|bos-ar|art-\d{4}-\d{5,}|awb|dispatch)\b/.test(q)) {
-    return 'Please share your Artiste Order ID or serial Bill Number (for example ART-2026-00001; older bills may start BOS-AR-) and I’ll help you find the latest order and dispatch details. You can also visit My Orders in your account for your official Bill of Supply.';
+    return 'Please share your Artiste™ Order ID or serial Bill Number (for example ART-2026-00001; older bills may start BOS-AR-) and I’ll help you find the latest order and dispatch details. You can also visit My Orders in your account for your official Bill of Supply.';
   }
   if (/\b(photo|photograph\w*|print|edition)\b/.test(q)) {
     return 'Our Photography Wing features curated Fine-Art Photographs, with edition and print details on each listing. You can explore it at /photography.';
@@ -76,7 +76,7 @@ function renderMessage(text, onNavigate) {
         key={`route-${key++}`}
         href={match[2]}
         onClick={onNavigate}
-        className="font-semibold text-[#B85D3B] underline underline-offset-2"
+        className="font-semibold text-[#A6722E] underline underline-offset-2"
       >
         {match[2]}
       </Link>
@@ -90,10 +90,10 @@ function renderMessage(text, onNavigate) {
 function AvatarFallback({ compact = false }) {
   return (
     <div
-      className={`flex h-full w-full flex-col items-center justify-center text-[#263832] ${compact ? 'text-2xl' : 'text-5xl'}`}
+      className={`flex h-full w-full flex-col items-center justify-center text-[#18221D] ${compact ? 'text-2xl' : 'text-5xl'}`}
       aria-label="Rayna avatar"
     >
-      <Sparkles size={compact ? 16 : 26} className="text-[#B85D3B]" />
+      <Sparkles size={compact ? 16 : 26} className="text-[#A6722E]" />
       <span className="font-serif font-bold">R</span>
     </div>
   );
@@ -119,8 +119,8 @@ export default function ChatWidget() {
   const inputRef = useRef(null);
   const farewellTimerRef = useRef(null);
 
-  const whatsappUrl = `https://wa.me/${siteConfig.whatsappNumber}?text=${encodeURIComponent('Hello Artiste Support, I need help with: ')}`;
-  const emailUrl = `mailto:${siteConfig.supportEmail}?subject=${encodeURIComponent('Artiste — Gallery Support')}`;
+  const whatsappUrl = `https://wa.me/${siteConfig.whatsappNumber}?text=${encodeURIComponent('Hello Artiste™ Support, I need help with: ')}`;
+  const emailUrl = `mailto:${siteConfig.supportEmail}?subject=${encodeURIComponent('Artiste™ — Gallery Support')}`;
 
   const clearFarewellTimer = useCallback(() => {
     if (farewellTimerRef.current) {
@@ -276,14 +276,14 @@ export default function ChatWidget() {
 
       {open && (
         <section
-          className="site-chrome concierge-widget fixed bottom-4 right-4 z-50 w-[360px] max-w-[92vw] h-[520px] max-h-[82dvh] flex flex-col overflow-hidden rounded-[24px] border border-[#D9C6A6] bg-[#FAF6F0] shadow-[0_24px_80px_rgba(38,56,50,.28)]"
-          aria-label="Rayna — Artiste AI Assistant"
+          className="site-chrome concierge-widget fixed bottom-4 right-4 z-50 w-[360px] max-w-[92vw] h-[520px] max-h-[82dvh] flex flex-col overflow-hidden rounded-[24px] border border-[#D5C5AA] bg-[#F9F4EA] shadow-[0_24px_80px_rgba(38,56,50,.28)]"
+          aria-label="Rayna — Artiste™ AI Assistant"
           role="dialog"
           aria-modal="false"
         >
-          <header className="sticky top-0 z-10 flex shrink-0 items-center justify-between gap-3 border-b border-[#D9C6A6] bg-[#263832] px-4 py-3 text-[#FAF6F0]">
+          <header className="sticky top-0 z-10 flex shrink-0 items-center justify-between gap-3 border-b border-[#D5C5AA] bg-[#18221D] px-4 py-3 text-[#F9F4EA]">
             <div className="flex min-w-0 items-center gap-3">
-              <span className="block h-12 w-11 shrink-0 overflow-hidden rounded-xl bg-[#FAF6F0]">
+              <span className="block h-12 w-11 shrink-0 overflow-hidden rounded-xl bg-[#F9F4EA]">
                 {!avatarFailed ? (
                   <img
                     src="/rayna-avatar.png"
@@ -301,7 +301,7 @@ export default function ChatWidget() {
               <span className="min-w-0">
                 <b className="block truncate font-serif text-xl leading-none">Rayna</b>
                 <small className="mt-1.5 block truncate text-[10px] uppercase tracking-[.14em] text-[#D7C5B1]" aria-live="polite">
-                  {sending ? 'Rayna is typing...' : 'Artiste AI Assistant'}
+                  {sending ? 'Rayna is typing...' : 'Artiste™ AI Assistant'}
                 </small>
               </span>
             </div>
@@ -334,7 +334,7 @@ export default function ChatWidget() {
                     key={label}
                     type="button"
                     onClick={() => ask(text)}
-                    className="inline-flex items-center gap-1.5 rounded-full border border-[#D9C6A6] bg-[#F3ECE1] px-3 py-2 text-[11px] font-medium text-[#53615A] transition hover:border-[#B85D3B] hover:text-[#B85D3B]"
+                    className="inline-flex items-center gap-1.5 rounded-full border border-[#D5C5AA] bg-[#F9F4EA] px-3 py-2 text-[11px] font-medium text-[#53615A] transition hover:border-[#A6722E] hover:text-[#A6722E]"
                   >
                     <Icon size={12} /> {label}
                   </button>
@@ -346,7 +346,7 @@ export default function ChatWidget() {
               <div key={`${message.role}-${index}`} className={`flex ${message.role === 'user' ? 'justify-end' : 'justify-start'}`}>
                 <div className={`max-w-[90%] whitespace-pre-wrap break-words rounded-2xl px-3.5 py-2.5 text-[13px] leading-6 ${
                   message.role === 'user'
-                    ? 'rounded-tr-sm bg-[#263832] text-[#FAF6F0]'
+                    ? 'rounded-tr-sm bg-[#18221D] text-[#F9F4EA]'
                     : 'rounded-tl-sm border border-[#E3D7C8] bg-white/85 text-[#35453D] shadow-sm'
                 }`}>
                   {message.role === 'user' ? message.content : renderMessage(message.content, closeChat)}
@@ -357,9 +357,9 @@ export default function ChatWidget() {
             {sending && (
               <div className="flex justify-start" aria-hidden="true">
                 <div className="flex items-center gap-1.5 rounded-2xl rounded-tl-sm border border-[#E3D7C8] bg-white/85 px-4 py-3 shadow-sm">
-                  <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-[#B85D3B] [animation-delay:-0.3s]" />
-                  <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-[#B85D3B] [animation-delay:-0.15s]" />
-                  <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-[#B85D3B]" />
+                  <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-[#A6722E] [animation-delay:-0.3s]" />
+                  <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-[#A6722E] [animation-delay:-0.15s]" />
+                  <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-[#A6722E]" />
                 </div>
               </div>
             )}
@@ -382,7 +382,7 @@ export default function ChatWidget() {
               <button
                 type="submit"
                 disabled={!input.trim() || sending}
-                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#B85D3B] text-white transition hover:bg-[#984B32] disabled:opacity-40"
+                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#A6722E] text-white transition hover:bg-[#984B32] disabled:opacity-40"
                 aria-label="Send message"
               >
                 <Send size={16} />
@@ -397,7 +397,7 @@ export default function ChatWidget() {
               </div>
             </div>
             <div className="mt-2 flex items-center justify-between">
-              <Link href="/shipping-returns" onClick={closeChat} className="inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-[.12em] text-[#B85D3B] hover:underline">Shipping &amp; Returns <ArrowUpRight size={11} /></Link>
+              <Link href="/shipping-returns" onClick={closeChat} className="inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-[.12em] text-[#A6722E] hover:underline">Shipping &amp; Returns <ArrowUpRight size={11} /></Link>
               <span className="text-[9px] text-[#A69A8D]">{mode === 'gemini' ? 'Rayna · AI host' : 'Rayna · Gallery assistant'}</span>
             </div>
           </div>
@@ -412,7 +412,7 @@ export default function ChatWidget() {
               <button
                 type="button"
                 onClick={() => setGreetingDismissed(true)}
-                className="-mr-1 -mt-1 flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[#9A8874] transition hover:bg-[#F0E8DC] hover:text-[#B85D3B]"
+                className="-mr-1 -mt-1 flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[#9A8874] transition hover:bg-[#F0E8DC] hover:text-[#A6722E]"
                 aria-label="Dismiss Rayna greeting"
                 title="Dismiss"
               >
@@ -424,15 +424,15 @@ export default function ChatWidget() {
           <button
             type="button"
             onClick={openChat}
-            className="rayna-character group flex shrink-0 flex-col items-center border-0 bg-transparent p-0 shadow-none outline-none focus-visible:rounded-2xl focus-visible:ring-2 focus-visible:ring-[#C69C6D] focus-visible:ring-offset-2 focus-visible:ring-offset-[#FAF6F0]"
+            className="rayna-character group flex shrink-0 flex-col items-center border-0 bg-transparent p-0 shadow-none outline-none focus-visible:rounded-2xl focus-visible:ring-2 focus-visible:ring-[#C69249] focus-visible:ring-offset-2 focus-visible:ring-offset-[#F9F4EA]"
             aria-expanded={false}
-            aria-label="Chat with Rayna, your Artiste AI Assistant"
+            aria-label="Chat with Rayna, your Artiste™ AI Assistant"
           >
             <span className="relative block h-36 w-36 shrink-0">
               {!avatarFailed ? (
                 <img
                   src="/rayna-avatar.png"
-                  alt="Rayna, your Artiste AI Assistant, waving"
+                  alt="Rayna, your Artiste™ AI Assistant, waving"
                   width="144"
                   height="144"
                   loading="eager"
@@ -443,7 +443,7 @@ export default function ChatWidget() {
                 />
               ) : <AvatarFallback />}
             </span>
-            <span className="mt-0.5 rounded-full border border-[#DCC9AE] bg-[#F3ECE1]/90 px-3.5 py-1.5 font-serif text-[10px] font-semibold tracking-wide text-[#263832] transition group-hover:border-[#B85D3B] group-hover:bg-[#FFFDF8]">
+            <span className="mt-0.5 rounded-full border border-[#DCC9AE] bg-[#F9F4EA]/90 px-3.5 py-1.5 font-serif text-[10px] font-semibold tracking-wide text-[#18221D] transition group-hover:border-[#A6722E] group-hover:bg-[#FFFDF8]">
               Rayna · AI Assistant
             </span>
           </button>

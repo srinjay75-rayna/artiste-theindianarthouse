@@ -324,7 +324,7 @@ export default function EmailOtpAuth({ accountType = 'customer', onSent }) {
 
       setNotice(
         result.message ||
-        'You are signed in to your selected Artiste portal.'
+        'You are signed in to your selected Artiste™ portal.'
       );
 
       router.replace(dashboardPath);
@@ -366,7 +366,7 @@ export default function EmailOtpAuth({ accountType = 'customer', onSent }) {
   }
 
   return (
-    <section className="overflow-hidden rounded-3xl border border-[#D9C6A6] bg-[#F3ECE1] shadow-soft">
+    <section className="overflow-hidden rounded-3xl border border-[#D5C5AA] bg-[#F9F4EA] shadow-soft">
       <div className="grid grid-cols-2 border-b border-[#e9e0d5] p-2">
         <button
           type="button"
@@ -416,7 +416,7 @@ export default function EmailOtpAuth({ accountType = 'customer', onSent }) {
         <h2 className="mt-2 font-display text-3xl">
           {mode === 'login'
             ? `Welcome back, ${accountLabel.toLowerCase()}.`
-            : `Join Artiste as ${isArtist ? 'an Artist' : 'a Customer'}.`}
+            : `Join Artiste™ as ${isArtist ? 'an Artist' : 'a Customer'}.`}
         </h2>
 
         <p className="mt-2 text-xs leading-6 text-muted">
@@ -493,7 +493,7 @@ export default function EmailOtpAuth({ accountType = 'customer', onSent }) {
                   {' '}+91
                 </span>
 
-                <div className="mt-1 flex items-center rounded-xl border border-[#D9C6A6] bg-[#FAF6F0] px-3">
+                <div className="mt-1 flex items-center rounded-xl border border-[#D5C5AA] bg-[#F9F4EA] px-3">
                   <span className="mr-2 text-sm text-muted">+91</span>
 
                   <input

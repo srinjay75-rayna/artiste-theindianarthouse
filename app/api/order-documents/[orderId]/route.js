@@ -61,7 +61,7 @@ export async function GET(request, { params }) {
         artistId = artist?.id || null;
         const artistName = String(artist?.artist_name || '').trim().toLowerCase();
         artistNameForRequest = artistName;
-        if (documentMode !== 'packing-slip') return NextResponse.json({ error: 'Official customer Bills of Supply are available to the purchasing Customer and Artiste owner.' }, { status: 403 });
+        if (documentMode !== 'packing-slip') return NextResponse.json({ error: 'Official customer Bills of Supply are available to the purchasing Customer and Artiste™ owner.' }, { status: 403 });
         const [{ data: payoutRows, error: payoutError }, { data: shipmentRowsForArtist, error: shipmentError }] = await Promise.all([
           artistId ? supabase.from('artist_payouts').select('id').eq('order_id', orderId).eq('artist_id', artistId).limit(1) : Promise.resolve({ data: [], error: null }),
           artistId ? supabase.from('order_shipments').select('id').eq('order_id', orderId).eq('artist_id', artistId).limit(1) : Promise.resolve({ data: [], error: null }),
@@ -104,7 +104,7 @@ export async function GET(request, { params }) {
       dimensions: item.dimensions || '',
       price: Number(item.price ?? item.unit_price ?? 0),
       artist_id: item.artist_id || null,
-      artist_name: item.artist_name || 'Artiste Studio',
+      artist_name: item.artist_name || 'Artiste™ Studio',
       image_url: item.image_url || '',
       edition_grade: Number(item.edition_grade || 0) || null,
       edition_grade_name: item.edition_grade_name || '',
@@ -122,7 +122,7 @@ export async function GET(request, { params }) {
       dimensions: '',
       price: Number(order.artwork_price || 0),
       artist_id: null,
-      artist_name: 'Artiste Studio',
+      artist_name: 'Artiste™ Studio',
       image_url: '',
     }] : []);
 

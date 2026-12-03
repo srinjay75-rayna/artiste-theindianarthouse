@@ -69,7 +69,7 @@ export async function POST(request) {
       if (fallback.error) throw fallback.error;
       matched = fallback.data;
     }
-    if (!matched) return NextResponse.json({ error: 'No Artiste shipment matches this courier event.' }, { status: 404 });
+    if (!matched) return NextResponse.json({ error: 'No Artiste™ shipment matches this courier event.' }, { status: 404 });
 
     const lastScan = Array.isArray(tracking?.scans) ? tracking.scans.find((scan) => /\bdelivered\b/i.test(String(scan?.status || scan?.activity || ''))) : null;
     const deliveredValue = firstString(payload?.delivered_at, payload?.delivered_date, payload?.current_timestamp, payload?.current_status_date, tracking?.delivered_at, tracking?.current_timestamp, tracking?.current_status_date, shipment?.delivered_at, lastScan?.date, lastScan?.timestamp);

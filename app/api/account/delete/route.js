@@ -42,7 +42,7 @@ export async function POST(request) {
       if (originalArtist) await supabase.from('artists').update({ is_suspended: originalArtist.is_suspended, is_approved: originalArtist.is_approved, approved: originalArtist.approved, updated_at: new Date().toISOString() }).eq('id', originalArtist.id);
       throw deleteError;
     }
-    return NextResponse.json({ ok: true, message: 'Your account has been deactivated. Existing order and Certificate of Authenticity records remain in the Artiste audit history.' });
+    return NextResponse.json({ ok: true, message: 'Your account has been deactivated. Existing order and Certificate of Authenticity records remain in the Artiste™ audit history.' });
   } catch (error) {
     return NextResponse.json({ error: error.message || 'Could not delete this account.' }, { status: 400 });
   }

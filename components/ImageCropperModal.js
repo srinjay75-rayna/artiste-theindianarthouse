@@ -72,15 +72,15 @@ export default function ImageCropperModal({ file, shape = 'square', title = 'Adj
 
   if (!file) return null;
   return <div className="fixed inset-0 z-[110] flex items-center justify-center bg-black/65 p-4" onMouseDown={(event) => { if (event.target === event.currentTarget) onCancel?.(); }}>
-    <section role="dialog" aria-modal="true" aria-labelledby="image-crop-title" className="w-full max-w-lg rounded-3xl border border-[#C7A46D] bg-[#FAF6F0] p-5 shadow-2xl sm:p-7">
+    <section role="dialog" aria-modal="true" aria-labelledby="image-crop-title" className="w-full max-w-lg rounded-3xl border border-[#D5C5AA] bg-[#F9F4EA] p-5 shadow-2xl sm:p-7">
       <div className="flex items-start justify-between gap-3"><div><p className="eyebrow">Precision image crop</p><h2 id="image-crop-title" className="mt-1 font-display text-2xl">{title}</h2><p className="mt-1 text-xs leading-5 text-muted">Drag to reposition, then use the zoom control to frame the exact detail.</p></div><button type="button" onClick={onCancel} className="rounded-full p-2 hover:bg-[#eee3d4]" aria-label="Close cropper"><X size={18}/></button></div>
       <div className="mt-5 flex justify-center">
-        <div ref={cropRef} className={`relative overflow-hidden border border-[#B88746] bg-[#e8ded1] shadow-inner ${shape === 'circle' ? 'rounded-full' : 'rounded-xl'}`} style={{ width: SIZE, height: SIZE, maxWidth: '100%', touchAction: 'none' }} onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={pointerUp} onPointerCancel={pointerUp}>
+        <div ref={cropRef} className={`relative overflow-hidden border border-[#C69249] bg-[#e8ded1] shadow-inner ${shape === 'circle' ? 'rounded-full' : 'rounded-xl'}`} style={{ width: SIZE, height: SIZE, maxWidth: '100%', touchAction: 'none' }} onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={pointerUp} onPointerCancel={pointerUp}>
           {source && <img ref={imageRef} src={source} alt="Crop preview" draggable="false" onLoad={(event) => setImageSize({ width: event.currentTarget.naturalWidth, height: event.currentTarget.naturalHeight })} style={{ position: 'absolute', width: renderedWidth, height: renderedHeight, maxWidth: 'none', left: `calc(50% - ${renderedWidth / 2}px + ${pan.x}px)`, top: `calc(50% - ${renderedHeight / 2}px + ${pan.y}px)`, userSelect: 'none', pointerEvents: 'none' }} />}
           <div className={`pointer-events-none absolute inset-0 ${shape === 'circle' ? 'rounded-full ring-[999px] ring-black/25' : 'rounded-xl border border-white/60'}`} />
         </div>
       </div>
-      <label className="mt-5 block text-xs font-semibold text-[#5f5449]">Zoom <span className="float-right tabular-nums">{zoom.toFixed(1)}×</span><input aria-label="Image zoom" type="range" min="1" max={maxZoom} step="0.05" value={zoom} onChange={(event) => { setZoom(Number(event.target.value)); setPan({ x: 0, y: 0 }); }} className="mt-3 w-full accent-[#B88746]" /></label>
+      <label className="mt-5 block text-xs font-semibold text-[#5f5449]">Zoom <span className="float-right tabular-nums">{zoom.toFixed(1)}×</span><input aria-label="Image zoom" type="range" min="1" max={maxZoom} step="0.05" value={zoom} onChange={(event) => { setZoom(Number(event.target.value)); setPan({ x: 0, y: 0 }); }} className="mt-3 w-full accent-[#C69249]" /></label>
       <div className="mt-5 flex gap-2"><button type="button" onClick={onCancel} className="btn-secondary flex-1">Cancel</button><button type="button" onClick={saveCrop} disabled={!imageSize.width || saving} className="btn-primary flex-1">{saving ? <><span className="inline-spinner" aria-hidden="true"/> Preparing…</> : 'Save Crop'}</button></div>
     </section>
   </div>;

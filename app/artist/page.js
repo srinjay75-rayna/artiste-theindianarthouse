@@ -823,7 +823,7 @@ export default function ArtistPage() {
       return;
     }
     if (artist?.is_suspended) {
-      setError('Your Artist account is suspended. Please contact Artiste support.');
+      setError('Your Artist account is suspended. Please contact Artiste™ support.');
       return;
     }
     setBusy(true);
@@ -1078,7 +1078,7 @@ export default function ArtistPage() {
     artist?.is_founding_artist === true ||
     String(application?.status || application?.application_status || '').trim().toLowerCase() === 'approved'
   );
-  const foundingLockMessage = 'Locked — This section will only open once Artiste approves your Founding Artist application.';
+  const foundingLockMessage = 'Locked — This section will only open once Artiste™ approves your Founding Artist application.';
 
   /* ==========================================
      AUTHENTICATION LOADING SCREEN
@@ -1087,7 +1087,7 @@ export default function ArtistPage() {
   if (authLoading) {
     return (
       <main className="paper-grain min-h-screen px-5 py-16">
-        <div className="mx-auto max-w-3xl rounded-3xl border border-[#D9C6A6] bg-[#F3ECE1] p-10 text-center">
+        <div className="mx-auto max-w-3xl rounded-3xl border border-[#D5C5AA] bg-[#F9F4EA] p-10 text-center">
           <ShieldCheck
             size={28}
             className="mx-auto text-clay"
@@ -1148,7 +1148,7 @@ export default function ArtistPage() {
             </h1>
 
             <p className="mt-3 max-w-3xl text-sm leading-7 text-muted">
-              {artist?.creator_role === 'Photographer' ? 'Present your fine-art photography as strictly numbered collector editions. Artiste coordinates museum-grade archival production, bespoke framing, provenance and insured dispatch, with no upfront listing fee.' : 'Stop underpricing your hours of effort or paying upfront gallery fees. Tell us the exact amount you want in your bank account—we honor your craft, tell the emotional story behind your canvas, and handle buyer trust, insured doorstep shipping, and marketing at ₹0 upfront cost.'}
+              {artist?.creator_role === 'Photographer' ? 'Present your fine-art photography as strictly numbered collector editions. Artiste™ coordinates museum-grade archival production, bespoke framing, provenance and insured dispatch, with no upfront listing fee.' : 'Stop underpricing your hours of effort or paying upfront gallery fees. Tell us the exact amount you want in your bank account—we honor your craft, tell the emotional story behind your canvas, and handle buyer trust, insured doorstep shipping, and marketing at ₹0 upfront cost.'}
             </p>
 
             <div className="mt-4 grid max-w-4xl gap-2 text-xs leading-5 text-[#53615A] sm:grid-cols-2">
@@ -1202,7 +1202,7 @@ export default function ArtistPage() {
             </div>
 
             {profileChecking && !artist && (
-              <div className="mt-5 rounded-2xl border border-[#D9C6A6] bg-[#F3ECE1] p-5 text-sm text-muted">
+              <div className="mt-5 rounded-2xl border border-[#D5C5AA] bg-[#F9F4EA] p-5 text-sm text-muted">
                 Loading your Artist studio…
               </div>
             )}
@@ -1218,7 +1218,7 @@ export default function ArtistPage() {
                     <p className="mt-1 text-xs leading-5">
                       Your existing records remain safe, but you
                       cannot publish or sell artworks while the studio
-                      is suspended. Please contact Artiste support
+                      is suspended. Please contact Artiste™ support
                       for assistance.
                     </p>
                   </div>
@@ -1232,7 +1232,7 @@ export default function ArtistPage() {
 
                   {/* ARTWORK UPLOAD STUDIO */}
 
-                  <section className="rounded-3xl border border-[#D9C6A6] bg-[#F3ECE1] p-6 shadow-soft md:p-7">
+                  <section className="rounded-3xl border border-[#D5C5AA] bg-[#F9F4EA] p-6 shadow-soft md:p-7">
 
                     <p className="eyebrow flex items-center gap-2">
                       <Palette size={13} />
@@ -1247,8 +1247,8 @@ export default function ArtistPage() {
 
                     <p className="mt-2 text-xs leading-5 text-muted">
                       {artist?.creator_role === 'Photographer'
-                        ? 'Your verified Photographer studio can publish strictly numbered fine-art photography editions with archival print-lab production and bespoke framing managed by Artiste.'
-                        : 'Your verified Artist studio can publish original paintings and fine-art photography directly to the Artiste gallery.'}
+                        ? 'Your verified Photographer studio can publish strictly numbered fine-art photography editions with archival print-lab production and bespoke framing managed by Artiste™.'
+                        : 'Your verified Artist studio can publish original paintings and fine-art photography directly to the Artiste™ gallery.'}
                     </p>
 
                     {foundingAccessApproved ? (
@@ -1261,7 +1261,7 @@ export default function ArtistPage() {
 
                         {artist?.creator_role === 'Photographer' ? (
                       <form onSubmit={uploadArtwork} className="mt-5 grid gap-4">
-                        <div className="rounded-2xl border border-[#D9C6A6] bg-white/70 p-4">
+                        <div className="rounded-2xl border border-[#D5C5AA] bg-white/70 p-4">
                           <p className="eyebrow">Fine-Art Photography · Simple listing</p>
                           <p className="mt-1 text-xs leading-5 text-muted">Choose your professional experience band, then enter only your desired Grade I Artist Fee. Your guaranteed payout for each edition is shown below.</p>
                         </div>
@@ -1287,8 +1287,8 @@ export default function ArtistPage() {
                           <input className="field mt-1" type="number" min="1000" max={artist?.experience_years_15_plus ? 2000 : 1500} step="1" required value={form.artist_fee_grade_1} onChange={(e) => setForm((current) => ({ ...current, artist_fee_grade_1: e.target.value }))} placeholder="₹1,000 minimum" />
                           <small className="mt-1 block text-muted">Minimum ₹1,000 · Maximum ₹{(artist?.experience_years_15_plus ? 2000 : 1500).toLocaleString('en-IN')}</small>
                         </label>
-                        {photographyPayouts.length > 0 && <div className="rounded-2xl border border-[#D9C6A6] bg-[#FAF6F0] p-4"><p className="eyebrow">Your guaranteed artist payout</p><div className="mt-3 grid gap-2">{photographyPayouts.map((grade) => <div key={grade.grade} className="flex flex-wrap items-center justify-between gap-2 border-b border-[#e9dfd2] pb-2 text-xs"><span><b>Grade {['I','II','III','IV','V'][grade.grade - 1]}</b> · {['The Cotton Sheet','The Etching Frame','The Daguerre Canvas','The Baryta Floating Edition','The Sovereign Museum Edition (Single Edition 1 of 1)'][grade.grade - 1]}<small className="block text-muted">{['12 × 18 in · Signature · Edition of 30','16 × 24 in · Signature · Edition of 20','24 × 36 in · Signature · Edition of 10','36 × 48 in · Signature · Edition of 5','24 × 36 in / 36 × 54 in · Shared Single Edition 1 of 1'][grade.grade - 1]}</small></span><b className="text-base text-clay">{money(grade.artist_payout)}</b></div>)}</div></div>}
-                        {uploadProgress && <div className="rounded-xl border border-[#D9C6A6] bg-white p-3" role="status" aria-live="polite"><div className="flex items-center justify-between gap-3 text-xs"><span>{uploadProgress.label}</span><b className="tabular-nums">{uploadProgress.percent}%</b></div><div className="mt-2 h-2 overflow-hidden rounded-full bg-[#eee5d9]"><div className="h-full rounded-full bg-[#B88746] transition-[width] duration-200" style={{ width: `${uploadProgress.percent}%` }}/></div></div>}
+                        {photographyPayouts.length > 0 && <div className="rounded-2xl border border-[#D5C5AA] bg-[#F9F4EA] p-4"><p className="eyebrow">Your guaranteed artist payout</p><div className="mt-3 grid gap-2">{photographyPayouts.map((grade) => <div key={grade.grade} className="flex flex-wrap items-center justify-between gap-2 border-b border-[#e9dfd2] pb-2 text-xs"><span><b>Grade {['I','II','III','IV','V'][grade.grade - 1]}</b> · {['The Cotton Sheet','The Etching Frame','The Daguerre Canvas','The Baryta Floating Edition','The Sovereign Museum Edition (Single Edition 1 of 1)'][grade.grade - 1]}<small className="block text-muted">{['12 × 18 in · Signature · Edition of 30','16 × 24 in · Signature · Edition of 20','24 × 36 in · Signature · Edition of 10','36 × 48 in · Signature · Edition of 5','24 × 36 in / 36 × 54 in · Shared Single Edition 1 of 1'][grade.grade - 1]}</small></span><b className="text-base text-clay">{money(grade.artist_payout)}</b></div>)}</div></div>}
+                        {uploadProgress && <div className="rounded-xl border border-[#D5C5AA] bg-white p-3" role="status" aria-live="polite"><div className="flex items-center justify-between gap-3 text-xs"><span>{uploadProgress.label}</span><b className="tabular-nums">{uploadProgress.percent}%</b></div><div className="mt-2 h-2 overflow-hidden rounded-full bg-[#eee5d9]"><div className="h-full rounded-full bg-[#C69249] transition-[width] duration-200" style={{ width: `${uploadProgress.percent}%` }}/></div></div>}
                         <button disabled={busy || isSuspended} aria-busy={busy} className="btn-primary inline-flex items-center justify-center gap-2">{busy ? <><span className="inline-spinner"/> Publishing…</> : isSuspended ? 'Studio suspended' : <>Publish Photography <ArrowUpRight size={15}/></>}</button>
                       </form>
                     ) : (
@@ -1376,7 +1376,7 @@ export default function ArtistPage() {
                         </select>
                       </label>
 
-                      <section className="rounded-2xl border border-[#D9C6A6] bg-white/60 p-5">
+                      <section className="rounded-2xl border border-[#D5C5AA] bg-white/60 p-5">
                         <div><h3 className="font-display text-xl">Artwork presentation &amp; delivery format</h3><p className="mt-1 text-xs leading-5 text-muted">Choose how this artwork will be presented and prepared for delivery.</p></div>
                         <label className="label mt-3 block">Presentation format
                           <select className="field mt-1" value={form.delivery_format} onChange={(e) => setForm((current) => ({ ...current, delivery_format: e.target.value }))}>
@@ -1406,7 +1406,7 @@ export default function ArtistPage() {
 
                       {/* PRIVATE MATERIAL + HOURS PRICE CALCULATOR — studio-only */}
                       {artist?.creator_role !== 'Photographer' && (
-                      <section className="rounded-3xl border border-[#D9C6A6] bg-[#FAF6F0] p-6 shadow-soft md:p-7">
+                      <section className="rounded-3xl border border-[#D5C5AA] bg-[#F9F4EA] p-6 shadow-soft md:p-7">
                         <div className="flex flex-wrap items-start justify-between gap-3">
                           <div><p className="eyebrow">Private artist studio</p><h3 className="mt-1 font-display text-2xl">Artwork pricing planner</h3><p className="mt-2 max-w-xl text-xs leading-5 text-muted">Build a considered price that values your materials, time, studio and packing.</p></div>
                           <span className="pill">{Math.round(payoutRate * 100)}% artist share</span>
@@ -1425,7 +1425,7 @@ export default function ArtistPage() {
                             <p className="mt-2 font-display text-4xl text-ink">{money(recommendedListingPrice)}</p>
                             <button type="button" onClick={() => setForm((current) => ({ ...current, price: String(recommendedListingPrice) }))} className="btn-primary mt-4 w-full">Apply Suggested Price</button>
                           </div>
-                          <div className="rounded-2xl bg-[#173D31] p-5 text-[#F5F1E8]">
+                          <div className="rounded-2xl bg-[#18221D] p-5 text-[#F5F1E8]">
                             <p className="text-[10px] font-bold uppercase tracking-[.2em] text-[#D0B48C]">PRIVATE PAYOUT PREVIEW</p>
                             <p className="mt-3 text-xs text-[#C6D3CA]">Your estimated artist payout · {Math.round(payoutRate * 100)}%</p>
                             <p className="mt-1 font-display text-3xl">{money(artistNetPreview)}</p>
@@ -1565,7 +1565,7 @@ export default function ArtistPage() {
                         ))}
                       </div>
 
-                      {uploadProgress && <div className="rounded-xl border border-[#D9C6A6] bg-white p-3" role="status" aria-live="polite"><div className="flex items-center justify-between gap-3 text-xs"><span>{uploadProgress.label}</span><b className="tabular-nums">{uploadProgress.percent}%</b></div><div className="mt-2 h-2 overflow-hidden rounded-full bg-[#eee5d9]"><div className="h-full rounded-full bg-[#B88746] transition-[width] duration-200" style={{ width: `${uploadProgress.percent}%` }}/></div></div>}
+                      {uploadProgress && <div className="rounded-xl border border-[#D5C5AA] bg-white p-3" role="status" aria-live="polite"><div className="flex items-center justify-between gap-3 text-xs"><span>{uploadProgress.label}</span><b className="tabular-nums">{uploadProgress.percent}%</b></div><div className="mt-2 h-2 overflow-hidden rounded-full bg-[#eee5d9]"><div className="h-full rounded-full bg-[#C69249] transition-[width] duration-200" style={{ width: `${uploadProgress.percent}%` }}/></div></div>}
 
                       <button
                         disabled={busy || isSuspended}
@@ -1584,7 +1584,7 @@ export default function ArtistPage() {
                     )}
                       </>
                     ) : (
-                      <div className="mt-5 rounded-2xl border border-dashed border-[#C9B99F] bg-[#FAF6F0] p-5 text-sm leading-6 text-[#6C5947]">
+                      <div className="mt-5 rounded-2xl border border-dashed border-[#C9B99F] bg-[#F9F4EA] p-5 text-sm leading-6 text-[#6C5947]">
                         <p className="font-semibold">{foundingLockMessage}</p>
                       </div>
                     )}
@@ -1595,7 +1595,7 @@ export default function ArtistPage() {
                   <section className="min-w-0">
                     {foundingAccessApproved ? (
                       <>
-                        <section className="mb-5 rounded-3xl border border-[#D9C6A6] bg-[#F3ECE1] p-6 shadow-soft md:p-7">
+                        <section className="mb-5 rounded-3xl border border-[#D5C5AA] bg-[#F9F4EA] p-6 shadow-soft md:p-7">
                           <p className="eyebrow flex items-center gap-2"><BadgeCheck size={14} /> Artist Recognition</p>
                           <h2 className="mt-2 font-display text-3xl">Achievements, Awards &amp; Exhibitions</h2>
                           <p className="mt-2 text-xs leading-5 text-muted">Show collectors the recognition, prizes and exhibitions behind your creative practice. Available to both Painters and Photographers.</p>
@@ -1605,9 +1605,9 @@ export default function ArtistPage() {
                             <label className="label">Short Description<textarea className="field mt-1 min-h-20" maxLength={1600} value={achievementForm.description} onChange={(e) => setAchievementForm((current) => ({ ...current, description: e.target.value }))} placeholder="A few lines about the award, recognition or exhibition." /></label>
                             <button disabled={achievementBusy || isSuspended} aria-busy={achievementBusy} className="btn-primary">{achievementBusy ? <><span className="inline-spinner"/> Saving…</> : 'Add Achievement'}</button>
                           </form>
-                          {achievements.length > 0 && <div className="mt-5 grid gap-3">{achievements.map((award) => <article key={award.id} className="rounded-xl border border-[#D9C6A6] bg-white/70 p-3"><div className="flex flex-wrap items-start justify-between gap-2"><div><p className="text-sm font-semibold">{award.title}</p><p className="text-[10px] uppercase tracking-widest text-clay">{award.achievement_year}</p><p className="mt-1 text-xs leading-5 text-muted">{award.description}</p></div><button type="button" disabled={achievementBusy} onClick={() => removeAchievement(award.id)} className="text-[10px] font-bold uppercase text-red-700 underline">Remove</button></div><div className="mt-2 flex gap-2">{(award.photo_urls || []).map((url, index) => <img key={index} src={url} alt={`${award.title} photo ${index + 1}`} className="h-14 w-14 rounded-lg object-cover" />)}</div></article>)}</div>}
+                          {achievements.length > 0 && <div className="mt-5 grid gap-3">{achievements.map((award) => <article key={award.id} className="rounded-xl border border-[#D5C5AA] bg-white/70 p-3"><div className="flex flex-wrap items-start justify-between gap-2"><div><p className="text-sm font-semibold">{award.title}</p><p className="text-[10px] uppercase tracking-widest text-clay">{award.achievement_year}</p><p className="mt-1 text-xs leading-5 text-muted">{award.description}</p></div><button type="button" disabled={achievementBusy} onClick={() => removeAchievement(award.id)} className="text-[10px] font-bold uppercase text-red-700 underline">Remove</button></div><div className="mt-2 flex gap-2">{(award.photo_urls || []).map((url, index) => <img key={index} src={url} alt={`${award.title} photo ${index + 1}`} className="h-14 w-14 rounded-lg object-cover" />)}</div></article>)}</div>}
                         </section>
-                        <div className="rounded-3xl border border-[#D9C6A6] bg-[#F3ECE1] p-6 shadow-soft md:p-7">
+                        <div className="rounded-3xl border border-[#D5C5AA] bg-[#F9F4EA] p-6 shadow-soft md:p-7">
 
                       <p className="eyebrow flex items-center gap-2">
                         <Wallet size={13} />
@@ -1628,7 +1628,7 @@ export default function ArtistPage() {
                         {artworks.map((painting) => (
                           <article
                             key={painting.id}
-                            className="flex gap-3 rounded-2xl border border-[#D9C6A6] bg-[#F3ECE1] p-3"
+                            className="flex gap-3 rounded-2xl border border-[#D5C5AA] bg-[#F9F4EA] p-3"
                           >
 
                             <div className="w-24 shrink-0">
@@ -1653,8 +1653,8 @@ export default function ArtistPage() {
                                     }))}
                                     className={`h-7 w-7 shrink-0 overflow-hidden rounded-md border ${
                                       ((selectedStudioImages[painting.id] || painting.image_url) === src)
-                                        ? 'border-[#B85D3B]'
-                                        : 'border-[#D9C6A6]'
+                                        ? 'border-[#A6722E]'
+                                        : 'border-[#D5C5AA]'
                                     }`}
                                     aria-label={`Show photo ${index + 1} of ${painting.title}`}
                                   >
@@ -1696,7 +1696,7 @@ export default function ArtistPage() {
 
                                 {painting.is_approved
                                   ? 'Published'
-                                  : 'Unpublished by Artiste'}
+                                  : 'Unpublished by Artiste™'}
                               </p>
 
                               {painting.category === 'Photography' && (
@@ -1735,7 +1735,7 @@ export default function ArtistPage() {
                                   onSubmit={(event) =>
                                     savePaintingDetails(event, painting)
                                   }
-                                  className="mt-3 grid gap-2 rounded-xl border border-[#D9C6A6] bg-[#FAF6F0] p-3"
+                                  className="mt-3 grid gap-2 rounded-xl border border-[#D5C5AA] bg-[#F9F4EA] p-3"
                                 >
                                   <label className="label">
                                     Title
@@ -1822,7 +1822,7 @@ export default function ArtistPage() {
                                     </label>
 
                                     {artist?.creator_role === 'Photographer' ? (
-                                      <p className="rounded-lg border border-[#D9C6A6] bg-[#FAF7F1] p-3 text-xs leading-5 text-[#675B4C]">
+                                      <p className="rounded-lg border border-[#D5C5AA] bg-[#FAF7F1] p-3 text-xs leading-5 text-[#675B4C]">
                                         Photography edition retail prices are calculated privately from your saved Grade I Artist Fee. You do not need to enter or edit a retail price here.
                                       </p>
                                     ) : (
@@ -1855,7 +1855,7 @@ export default function ArtistPage() {
                                       {paintingEditGalleryImages.map((src, index) => (
                                         <div
                                           key={`${painting.id}-edit-photo-${index}`}
-                                          className="flex items-center gap-2 rounded-lg border border-[#D9C6A6] bg-white p-1.5"
+                                          className="flex items-center gap-2 rounded-lg border border-[#D5C5AA] bg-white p-1.5"
                                         >
                                           <img
                                             src={src}
@@ -2041,7 +2041,7 @@ export default function ArtistPage() {
                         />
                       </>
                     ) : (
-                      <div className="mt-5 rounded-2xl border border-dashed border-[#C9B99F] bg-[#FAF6F0] p-5 text-sm leading-6 text-[#6C5947]">
+                      <div className="mt-5 rounded-2xl border border-dashed border-[#C9B99F] bg-[#F9F4EA] p-5 text-sm leading-6 text-[#6C5947]">
                         <p className="font-semibold">{foundingLockMessage}</p>
                       </div>
                     )}
@@ -2053,7 +2053,7 @@ export default function ArtistPage() {
 
                 <section
                   id="profile"
-                  className="mt-8 scroll-mt-28 rounded-3xl border border-[#D9C6A6] bg-[#F3ECE1] p-6 shadow-soft md:p-8"
+                  className="mt-8 scroll-mt-28 rounded-3xl border border-[#D5C5AA] bg-[#F9F4EA] p-6 shadow-soft md:p-8"
                 >
                   {foundingAccessApproved ? (
                     <>
@@ -2070,7 +2070,7 @@ export default function ArtistPage() {
                       </h2>
 
                       <p className="mt-1 text-xs leading-5 text-muted">
-                        {artist.creator_role === 'Photographer' ? 'Your public profile location and payout destination are private. Photography production and shipping are managed by the Artiste Print Lab.' : 'Your studio pickup address and payout destination are private. Bank details are optional and may be added or edited at any time.'}
+                        {artist.creator_role === 'Photographer' ? 'Your public profile location and payout destination are private. Photography production and shipping are managed by the Artiste™ Print Lab.' : 'Your studio pickup address and payout destination are private. Bank details are optional and may be added or edited at any time.'}
                       </p>
                     </div>
 
@@ -2093,20 +2093,20 @@ export default function ArtistPage() {
 
                   </div>
 
-                  <div className="mt-5 rounded-2xl border border-[#D9C6A6] bg-white/65 p-4">
+                  <div className="mt-5 rounded-2xl border border-[#D5C5AA] bg-white/65 p-4">
                     <div className="flex flex-wrap items-start justify-between gap-3">
                       <div className="flex items-start gap-3">
-                        <span className="rounded-full bg-[#F3ECE1] p-2 text-clay"><PenLine size={17} /></span>
+                        <span className="rounded-full bg-[#F9F4EA] p-2 text-clay"><PenLine size={17} /></span>
                         <div>
                           <h3 className="font-display text-xl">Certificate of Authenticity Signature</h3>
                           <p className="mt-1 max-w-2xl text-xs leading-5 text-muted">Upload your handwritten signature. Light paper pixels are converted to transparency in your browser and the clean PNG is placed above your artist name on A5 Collector Certificates.</p>
                         </div>
                       </div>
-                      <span className={`rounded-full px-3 py-1 text-[10px] font-bold uppercase tracking-wider ${artist.signature_storage_path ? 'bg-green-50 text-green-800' : 'bg-[#F3ECE1] text-[#7C6547]'}`}>{artist.signature_storage_path ? 'Signature saved' : 'Signature not added'}</span>
+                      <span className={`rounded-full px-3 py-1 text-[10px] font-bold uppercase tracking-wider ${artist.signature_storage_path ? 'bg-green-50 text-green-800' : 'bg-[#F9F4EA] text-[#7C6547]'}`}>{artist.signature_storage_path ? 'Signature saved' : 'Signature not added'}</span>
                     </div>
-                    {artist.signature_storage_path && <div className="mt-4 flex items-center gap-4 rounded-xl border border-[#D9C6A6] bg-white/70 p-3"><div className="flex h-16 w-44 items-center justify-center rounded-lg bg-[#f7f2ea] p-2">{artist.signature_preview_url ? <img src={artist.signature_preview_url} alt="Saved artist signature" className="max-h-full max-w-full object-contain" /> : <span className="text-[10px] text-muted">Preview unavailable</span>}</div><div className="min-w-0"><p className="text-xs font-semibold">Saved COA signature</p><p className="mt-1 text-[10px] leading-5 text-muted">Transparent ink artwork · 34 × 12 mm COA signature plaque</p><button type="button" disabled={signatureBusy || isSuspended} aria-busy={signatureBusy} onClick={deleteArtistSignature} className="mt-2 inline-flex items-center gap-2 text-[10px] font-bold uppercase tracking-wider text-[#965341] underline">{signatureBusy && <span className="inline-spinner" aria-hidden="true"/>}{signatureBusy ? 'Deleting…' : 'Delete Signature'}</button></div></div>}
+                    {artist.signature_storage_path && <div className="mt-4 flex items-center gap-4 rounded-xl border border-[#D5C5AA] bg-white/70 p-3"><div className="flex h-16 w-44 items-center justify-center rounded-lg bg-[#f7f2ea] p-2">{artist.signature_preview_url ? <img src={artist.signature_preview_url} alt="Saved artist signature" className="max-h-full max-w-full object-contain" /> : <span className="text-[10px] text-muted">Preview unavailable</span>}</div><div className="min-w-0"><p className="text-xs font-semibold">Saved COA signature</p><p className="mt-1 text-[10px] leading-5 text-muted">Transparent ink artwork · 34 × 12 mm COA signature plaque</p><button type="button" disabled={signatureBusy || isSuspended} aria-busy={signatureBusy} onClick={deleteArtistSignature} className="mt-2 inline-flex items-center gap-2 text-[10px] font-bold uppercase tracking-wider text-[#965341] underline">{signatureBusy && <span className="inline-spinner" aria-hidden="true"/>}{signatureBusy ? 'Deleting…' : 'Delete Signature'}</button></div></div>}
                     <div className="mt-3 flex flex-wrap items-center gap-3">
-                      <label className="inline-flex cursor-pointer items-center justify-center rounded-full border border-[#B88746] px-4 py-2.5 text-xs font-semibold text-[#795b37] hover:bg-[#f6eee4]">{artist.signature_storage_path ? 'Change Signature' : 'Choose Signature'}<input type="file" accept="image/png,image/jpeg,image/webp" className="sr-only" onChange={(event) => { const file = event.target.files?.[0] || null; if (file) { setSignatureCropSource(file); setSignatureFile(null); setSignatureStatus(''); } event.target.value = ''; }} /></label><small className="block w-full text-muted">JPG, PNG or WEBP · up to 10 MB · opens a square cutout editor with zoom and drag positioning.</small>
+                      <label className="inline-flex cursor-pointer items-center justify-center rounded-full border border-[#C69249] px-4 py-2.5 text-xs font-semibold text-[#795b37] hover:bg-[#f6eee4]">{artist.signature_storage_path ? 'Change Signature' : 'Choose Signature'}<input type="file" accept="image/png,image/jpeg,image/webp" className="sr-only" onChange={(event) => { const file = event.target.files?.[0] || null; if (file) { setSignatureCropSource(file); setSignatureFile(null); setSignatureStatus(''); } event.target.value = ''; }} /></label><small className="block w-full text-muted">JPG, PNG or WEBP · up to 10 MB · opens a square cutout editor with zoom and drag positioning.</small>
                       <button type="button" disabled={!signatureFile || signatureBusy || isSuspended} aria-busy={signatureBusy} onClick={uploadArtistSignature} className="btn-primary inline-flex items-center gap-2">{signatureBusy ? <span className="inline-spinner" aria-hidden="true"/> : <PenLine size={14} />}{signatureBusy ? 'Preparing & saving…' : artist.signature_storage_path ? 'Save Changed Signature' : 'Save Signature'}</button>
                     </div>
                     {signatureFile && <p className="mt-2 text-xs font-semibold text-[#796044]">Cutout ready: {signatureFile.name}</p>}
@@ -2119,7 +2119,7 @@ export default function ArtistPage() {
 
                       {/* CREATOR LOCATION / PICKUP DETAILS */}
 
-                      <div className="rounded-2xl bg-[#F3ECE1] p-4">
+                      <div className="rounded-2xl bg-[#F9F4EA] p-4">
 
                         <div className="flex items-center gap-2 font-semibold">
                           <MapPin size={16} className="text-clay" />
@@ -2138,7 +2138,7 @@ export default function ArtistPage() {
 
                       {/* VERIFIED BANK / UPI */}
 
-                      <div className="rounded-2xl bg-[#F3ECE1] p-4">
+                      <div className="rounded-2xl bg-[#F9F4EA] p-4">
 
                         <div className="flex items-center gap-2 font-semibold">
                           <Landmark size={16} className="text-clay" />
@@ -2597,7 +2597,7 @@ export default function ArtistPage() {
                       )}
                     </>
                   ) : (
-                    <div className="rounded-2xl border border-dashed border-[#C9B99F] bg-[#FAF6F0] p-5 text-sm leading-6 text-[#6C5947]">
+                    <div className="rounded-2xl border border-dashed border-[#C9B99F] bg-[#F9F4EA] p-5 text-sm leading-6 text-[#6C5947]">
                       <p className="font-semibold">{foundingLockMessage}</p>
                     </div>
                   )}
@@ -2606,8 +2606,8 @@ export default function ArtistPage() {
                 </>
                 ) : (
                   <div className="mt-8 grid gap-5 lg:grid-cols-2">
-                    <section className="rounded-3xl border border-[#D9C6A6] bg-[#F3ECE1] p-6 shadow-soft"><h2 className="font-display text-2xl">List an Artwork</h2><p className="mt-4 rounded-2xl border border-dashed border-[#C9B99F] bg-[#FAF6F0] p-5 text-sm leading-6 text-[#6C5947]">{foundingLockMessage}</p></section>
-                    <section id="profile" className="scroll-mt-28 rounded-3xl border border-[#D9C6A6] bg-[#F3ECE1] p-6 shadow-soft"><h2 className="font-display text-2xl">Studio &amp; Payout Profile</h2><p className="mt-4 rounded-2xl border border-dashed border-[#C9B99F] bg-[#FAF6F0] p-5 text-sm leading-6 text-[#6C5947]">{foundingLockMessage}</p></section>
+                    <section className="rounded-3xl border border-[#D5C5AA] bg-[#F9F4EA] p-6 shadow-soft"><h2 className="font-display text-2xl">List an Artwork</h2><p className="mt-4 rounded-2xl border border-dashed border-[#C9B99F] bg-[#F9F4EA] p-5 text-sm leading-6 text-[#6C5947]">{foundingLockMessage}</p></section>
+                    <section id="profile" className="scroll-mt-28 rounded-3xl border border-[#D5C5AA] bg-[#F9F4EA] p-6 shadow-soft"><h2 className="font-display text-2xl">Studio &amp; Payout Profile</h2><p className="mt-4 rounded-2xl border border-dashed border-[#C9B99F] bg-[#F9F4EA] p-5 text-sm leading-6 text-[#6C5947]">{foundingLockMessage}</p></section>
                   </div>
                 )}
               </>
@@ -2619,7 +2619,7 @@ export default function ArtistPage() {
         <ImageCropperModal file={signatureCropSource} shape="square" title="Signature cutout" initialZoom={1.65} maxZoom={4} onCancel={() => setSignatureCropSource(null)} onSave={(file) => { setSignatureFile(file); setSignatureCropSource(null); }} />
         <ImageCropperModal file={profilePhotoCropSource} shape="circle" title="Circular creator profile photo" onCancel={() => setProfilePhotoCropSource(null)} onSave={(file) => { setProfilePhoto(file); setProfilePhotoCropSource(null); }} />
         <p className="mt-14 text-center text-[9px] uppercase tracking-[.2em] text-muted">
-          Artiste · Painters &amp; Fine-Art Photographers
+          Artiste™ · Painters &amp; Fine-Art Photographers
         </p>
 
       </div>

@@ -32,7 +32,7 @@ export default async function HomePage() {
     }));
   } catch (error) {
     console.error('Gallery load failed:', error.message);
-    galleryError = 'The collection is temporarily unavailable. Please check the Artiste Supabase setup.';
+    galleryError = 'The collection is temporarily unavailable. Please check the Artiste™ gallery setup.';
   }
   let artists = [];
   try {

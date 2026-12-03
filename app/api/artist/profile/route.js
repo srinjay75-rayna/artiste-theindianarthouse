@@ -105,7 +105,7 @@ export async function POST(request) {
     const state = String(form.get('state') || '').trim();
     const pickupAddress = String(form.get('pickup_address') || '').trim();
     const pickupContactName = String(form.get('pickup_contact_name') || '').trim();
-    const pickupPhoneDigits = normaliseIndianPhone(form.get('pickup_phone')); 
+    const pickupPhoneDigits = normaliseIndianPhone(form.get('pickup_phone'));
     const pickupLandmark = String(form.get('pickup_landmark') || '').trim();
     const pickupLocality = String(form.get('pickup_locality') || '').trim();
     const pickupPincode = String(form.get('pickup_pincode') || '').trim();
@@ -130,7 +130,7 @@ export async function POST(request) {
       return NextResponse.json({ error: 'No Artist profile is registered for this email. Sign up through the Artist Portal first.' }, { status: 403 });
     }
     if (!(await isArtistFoundingApproved(supabase, existing))) {
-      return NextResponse.json({ error: 'Locked — This section will only open once Artiste approves your Founding Artist application.' }, { status: 403 });
+      return NextResponse.json({ error: 'Locked — This section will only open once Artiste™ approves your Founding Artist application.' }, { status: 403 });
     }
     let profilePhotoUrl = existing.avatar_url || existing.profile_photo_url || '';
     if (photoPath) {
@@ -198,7 +198,7 @@ export async function POST(request) {
     }).eq('artist_id', data.id).eq('is_sold', false);
     if (attributionError) throw attributionError;
     const message = data.is_suspended
-      ? 'Your Artist profile details were saved. Your studio is currently suspended by the Artiste owner.'
+      ? 'Your Artist profile details were saved. Your studio is currently suspended by the Artiste™ owner.'
       : data.is_approved
         ? 'Your Artist studio is active. You can publish artwork immediately.'
         : 'Artist profile saved. Your studio is active; bank details can be added later from Studio Profile.';

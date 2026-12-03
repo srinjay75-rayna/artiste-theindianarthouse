@@ -49,7 +49,7 @@ export async function POST(request) {
 
     const pickupPincode = String(process.env.PICKUP_PINCODE || '').trim();
     const pickupLocation = String(process.env.SHIPROCKET_PICKUP_LOCATION || 'Primary').trim();
-    if (!/^\d{6}$/.test(pickupPincode)) return NextResponse.json({ error: 'Set a valid six-digit PICKUP_PINCODE for Artiste Studio before publishing owner artworks.' }, { status: 503 });
+    if (!/^\d{6}$/.test(pickupPincode)) return NextResponse.json({ error: 'Set a valid six-digit PICKUP_PINCODE for Artiste™ Studio before publishing owner artworks.' }, { status: 503 });
 
     const supabase = requireServiceRole();
     const extension = extensions[photo.type];
@@ -63,7 +63,7 @@ export async function POST(request) {
     const { data, error } = await supabase.from('paintings').insert({
       title, medium, dimensions, price: numeric.price, length_cm: numeric.length_cm,
       breadth_cm: numeric.breadth_cm, height_cm: numeric.height_cm, weight_kg: numeric.weight_kg,
-      image_url: publicData.publicUrl, is_sold: false, is_approved: true, artist_id: null, artist_name: 'Artiste Studio', pickup_pincode: null, pickup_location: 'Primary',
+      image_url: publicData.publicUrl, is_sold: false, is_approved: true, artist_id: null, artist_name: 'Artiste™ Studio', pickup_pincode: null, pickup_location: 'Primary',
     }).select('*').single();
     if (error) {
       await supabase.storage.from('paintings').remove([uploadedPath]);

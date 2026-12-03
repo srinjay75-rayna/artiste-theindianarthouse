@@ -29,9 +29,9 @@ export async function POST(request) {
     const supabase = requireServiceRole();
     const { data: order, error } = await supabase.from('orders').select('*').eq('razorpay_order_id', payment.order_id).maybeSingle();
     if (error) throw error;
-    if (!order) return NextResponse.json({ error: 'The corresponding Artiste order was not found.' }, { status: 404 });
+    if (!order) return NextResponse.json({ error: 'The corresponding Artiste™ order was not found.' }, { status: 404 });
     if (Number(payment.amount) !== Number(order.amount_paise) || String(payment.currency || 'INR') !== 'INR') {
-      return NextResponse.json({ error: 'Captured payment amount or currency does not match the Artiste order.' }, { status: 409 });
+      return NextResponse.json({ error: 'Captured payment amount or currency does not match the Artiste™ order.' }, { status: 409 });
     }
     if (order.razorpay_payment_id && order.razorpay_payment_id !== payment.id) return NextResponse.json({ error: 'A different payment has already been recorded for this order.' }, { status: 409 });
 

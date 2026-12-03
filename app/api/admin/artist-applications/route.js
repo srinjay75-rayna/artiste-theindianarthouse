@@ -48,8 +48,8 @@ async function sendFoundingArtistWelcomeEmail({ email, fullName, studioName, app
   const isPhotographer = creatorRole === 'Photographer';
   const artistShare = approvalTier === '80/20' ? 80 : 75;
   const platformShare = 100 - artistShare;
-  const tierName = isPhotographer ? 'Founding Photographer' : (approvalTier === '80/20' ? 'Founding Artist' : 'Artiste Artist');
-  const subject = isPhotographer ? 'Welcome to Artiste · Photographer Studio' : `Welcome to Artiste · ${artistShare}% Artist share`;
+  const tierName = isPhotographer ? 'Founding Photographer' : (approvalTier === '80/20' ? 'Founding Artist' : 'Artiste™ Artist');
+  const subject = isPhotographer ? 'Welcome to Artiste™ · Photographer Studio' : `Welcome to Artiste™ · ${artistShare}% Artist share`;
   const payoutText = isPhotographer
     ? 'Your guaranteed Grade I–V photography payouts are shown in your Photographer Studio and are based on your approved Grade I Artist Fee.'
     : `Your assigned tier is ${approvalTier}: ${artistShare}% Artist share and ${platformShare}% Platform commission.`;
@@ -58,16 +58,16 @@ async function sendFoundingArtistWelcomeEmail({ email, fullName, studioName, app
     : `<p>Your assigned tier is <strong>${approvalTier}</strong>: you receive <strong>${artistShare}% Artist share</strong>, with ${platformShare}% Platform commission.</p>`;
   const text = `Dear ${recipientName},
 
-Your Artist application has been approved. Welcome to the Artiste journey.
+Your Artist application has been approved. Welcome to the Artiste™ journey.
 
 ${payoutText} Payout is released 72 hours after courier delivery is marked Delivered, subject to verified payout details.
 
 Please log in to your Artist Portal at ${portalUrl} to complete your Name, Studio Pickup Address and Bank / UPI details. Pack each confirmed sale and have it ready for collection within 72 hours of order confirmation.
 
 Warm regards,
-Team Artiste`;
-  const html = `<!doctype html><html><body style="margin:0;padding:32px;background:#f6f0e7;font-family:Arial,sans-serif;color:#263832"><div style="max-width:600px;margin:0 auto;background:#fffaf3;border:1px solid #e1d0b8;border-radius:18px;padding:32px"><p style="margin:0 0 16px;color:#9b644b;font-size:11px;letter-spacing:3px;text-transform:uppercase">Artiste · ${escapeHtml(tierName)}</p><h1 style="margin:0 0 20px;font-family:Georgia,serif;font-size:30px;font-weight:500">Welcome to the Artiste journey.</h1><p>Dear ${escapeHtml(recipientName)},</p><p>Your Artist application has been <strong>approved</strong>. Welcome to the Artiste family.</p>${payoutHtml}<p>Payout is released 72 hours after courier delivery is marked Delivered, subject to verified payout details.</p><p>Please log in to your Artist Portal to complete your <strong>Name</strong>, <strong>Studio Pickup Address</strong> and <strong>Bank / UPI details</strong>. Please have each confirmed sale ready for collection within <strong>72 hours of order confirmation</strong>.</p><p style="margin:28px 0"><a href="${escapeHtml(portalUrl)}" style="display:inline-block;padding:14px 22px;border-radius:999px;background:#173d31;color:#fffaf3;text-decoration:none;font-weight:bold">Open Artist Portal</a></p><p style="margin-bottom:0">Warm regards,<br/><strong>Team Artiste</strong></p></div></body></html>`;
-  await transport.sendMail({ from: process.env.SMTP_FROM || `Artiste <${process.env.SMTP_USER}>`, to: email, subject, text, html });
+Team Artiste™`;
+  const html = `<!doctype html><html><body style="margin:0;padding:32px;background:#ECE2D0;font-family:Arial,sans-serif;color:#18221D"><div style="max-width:600px;margin:0 auto;background:#F9F4EA;border:1px solid #D5C5AA;border-radius:18px;padding:32px"><p style="margin:0 0 16px;color:#9b644b;font-size:11px;letter-spacing:3px;text-transform:uppercase">Artiste™ · ${escapeHtml(tierName)}</p><p style="margin:0 0 18px;font-size:9px;letter-spacing:2px;text-transform:uppercase;color:#8B7354">The Indian Art House™</p><h1 style="margin:0 0 20px;font-family:Georgia,serif;font-size:30px;font-weight:500">Welcome to the Artiste™ journey.</h1><p>Dear ${escapeHtml(recipientName)},</p><p>Your Artist application has been <strong>approved</strong>. Welcome to the Artiste™ family.</p>${payoutHtml}<p>Payout is released 72 hours after courier delivery is marked Delivered, subject to verified payout details.</p><p>Please log in to your Artist Portal to complete your <strong>Name</strong>, <strong>Studio Pickup Address</strong> and <strong>Bank / UPI details</strong>. Please have each confirmed sale ready for collection within <strong>72 hours of order confirmation</strong>.</p><p style="margin:28px 0"><a href="${escapeHtml(portalUrl)}" style="display:inline-block;padding:14px 22px;border-radius:999px;background:#A6722E;color:#fff;text-decoration:none;font-weight:bold">Open Artist Portal</a></p><p style="margin-bottom:0">Warm regards,<br/><strong>Team Artiste™</strong></p></div></body></html>`;
+  await transport.sendMail({ from: process.env.SMTP_FROM || `Artiste™ <${process.env.SMTP_USER}>`, to: email, subject, text, html });
 }
 
 export async function GET(request) {

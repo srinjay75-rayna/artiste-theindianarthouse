@@ -7,6 +7,7 @@ export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 function validText(value, max = 254) { return String(value ?? '').trim().slice(0, max); }
+function normalizeIndianContact(value) { const digits = String(value || '').replace(/\D/g, ''); return digits.length === 10 ? `91${digits}` : digits; }
 
 export async function GET(request) {
   if (!(await isAdminRequest(request))) return NextResponse.json({ error: 'Admin authentication required.' }, { status: 401 });
@@ -20,8 +21,8 @@ export async function PATCH(request) {
   if (!(await isAdminRequest(request))) return NextResponse.json({ error: 'Admin authentication required.' }, { status: 401 });
   try {
     const body = await request.json().catch(() => ({}));
-    const phone = validText(body.phone, 32);
-    const whatsapp = validText(body.whatsapp, 32);
+    const phone = normalizeIndianContact(validText(body.phone, 32));
+    const whatsapp = normalizeIndianContact(validText(body.whatsapp, 32));
     const email = validText(body.email, 254).toLowerCase();
     const digits = (value) => value.replace(/\D/g, '');
     if (phone && (digits(phone).length < 8 || digits(phone).length > 15)) return NextResponse.json({ error: 'Enter a valid partner phone number.' }, { status: 400 });
@@ -42,7 +43,7 @@ export async function POST(request) {
     const supabase = requireServiceRole();
     if (body.action === 'test') {
       const result = await sendPartnerTestDispatch(supabase);
-      const success = result.email.sent || result.whatsapp.sent;
+      const success = result.email.sent || result.whatsapp.sent || Boolean(result.whatsapp.wa_me_url);
       return NextResponse.json(result, { status: success ? 200 : 409 });
     }
     const orderId = validText(body.orderId, 40);

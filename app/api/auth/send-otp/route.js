@@ -304,7 +304,7 @@ export async function POST(request) {
         );
     } catch (cleanupError) {
       console.warn(
-        'Artiste OTP cleanup skipped:',
+        'Artiste™ OTP cleanup skipped:',
         cleanupError?.message || cleanupError
       );
     }
@@ -448,7 +448,7 @@ export async function POST(request) {
 
     const from =
       process.env.SMTP_FROM ||
-      `Artiste Verification <${process.env.SMTP_USER}>`;
+      `Artiste™ Verification <${process.env.SMTP_USER}>`;
 
     const portalName = accountType === 'artist'
       ? `${creatorRole} Portal`
@@ -461,23 +461,23 @@ export async function POST(request) {
     await transporter.sendMail({
       from,
       to: email,
-      subject: `${code} is your Artiste verification code`,
+      subject: `${code} is your Artiste™ verification code`,
 
       text: `Hello ${purpose === 'signup' ? name : 'there'},
 
-Your Artiste ${portalName} verification code is ${code}.
+Your Artiste™ ${portalName} verification code is ${code}.
 
-This code expires in 10 minutes and can be used only once. Enter it on the Artiste website. Do not share this code with anyone.
+This code expires in 10 minutes and can be used only once. Enter it on the Artiste™ website. Do not share this code with anyone.
 
 If you did not request this code, you can ignore this email.
 
-Artiste Support`,
+Artiste™ Support`,
 
       html: `<!doctype html>
 <html>
-<body style="margin:0;background:#f6f1e9;font-family:Arial,sans-serif;color:#2e2924;padding:28px 12px">
-<div style="max-width:520px;margin:0 auto;background:#F3ECE1;border:1px solid #e6ddd1;border-radius:18px;padding:32px">
-<div style="font-family:Georgia,serif;font-size:26px;letter-spacing:.08em">Artiste</div>
+<body style="margin:0;background:#ECE2D0;font-family:Arial,sans-serif;color:#2e2924;padding:28px 12px">
+<div style="max-width:520px;margin:0 auto;background:#F9F4EA;border:1px solid #D5C5AA;border-radius:18px;padding:32px">
+<div style="font-family:Georgia,serif;font-size:26px;letter-spacing:.08em">Artiste™</div><div style="margin-top:4px;font-size:9px;letter-spacing:2px;text-transform:uppercase;color:#8B7354">The Indian Art House™</div>
 <p style="color:#756b60;font-size:13px;margin:22px 0 8px">
 ${safeName === 'there' ? 'Your secure verification code' : `Hello ${safeName},`}
 </p>
@@ -486,14 +486,14 @@ ${safeName === 'there' ? 'Your secure verification code' : `Hello ${safeName},`}
 Use this 6-digit code to continue to your ${portalName.toLowerCase()}.
 You do not need to open a link or leave your current browser tab.
 </p>
-<div style="margin:26px 0;padding:18px;background:#f4e9dc;border-radius:12px;text-align:center;font-size:32px;font-weight:700;letter-spacing:10px">
+<div style="margin:26px 0;padding:18px;background:#ECE2D0;border-radius:12px;text-align:center;font-size:32px;font-weight:700;letter-spacing:10px">
 ${code}
 </div>
 <p style="font-size:12px;line-height:1.6;color:#756b60">
 This code expires in <strong>10 minutes</strong> and can be used only once.
-Never share it with anyone, including Artiste support.
+Never share it with anyone, including Artiste™ support.
 </p>
-<hr style="border:0;border-top:1px solid #eee5d9;margin:24px 0">
+<hr style="border:0;border-top:1px solid #D5C5AA;margin:24px 0">
 <p style="font-size:11px;color:#93897e">
 If you did not request this code, you can safely ignore this email.
 </p>
@@ -518,14 +518,14 @@ If you did not request this code, you can safely ignore this email.
           .eq('id', otpRowId);
       } catch (cleanupError) {
         console.warn(
-          'Artiste failed to invalidate undelivered OTP:',
+          'Artiste™ failed to invalidate undelivered OTP:',
           cleanupError?.message || cleanupError
         );
       }
     }
 
     console.error(
-      'Artiste send OTP error:',
+      'Artiste™ send OTP error:',
       error?.stack || error?.message || error
     );
 

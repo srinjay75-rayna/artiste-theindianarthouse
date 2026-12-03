@@ -3,8 +3,8 @@ import { getPublicServerSupabaseClient } from '@/lib/supabase';
 
 export const dynamic = 'force-dynamic';
 export const metadata = {
-  title: 'Fine-Art Photography | Artiste',
-  description: 'Explore original fine-art photography by independent Indian creators on Artiste.',
+  title: 'Fine-Art Photography | Artiste™',
+  description: 'Explore original fine-art photography by independent Indian creators on Artiste™.',
 };
 
 export default async function PhotographyPage() {
@@ -44,7 +44,7 @@ export default async function PhotographyPage() {
     });
   } catch (error) {
     console.error('Photography gallery load failed:', error.message);
-    galleryError = 'The photography collection is temporarily unavailable. Please check the Artiste Supabase setup.';
+    galleryError = 'The photography collection is temporarily unavailable. Please check the Artiste™ Supabase setup.';
   }
 
   return <GalleryClient paintings={paintings} artists={artists} galleryError={galleryError} pageMode="photography" initialCategory="Photography" />;

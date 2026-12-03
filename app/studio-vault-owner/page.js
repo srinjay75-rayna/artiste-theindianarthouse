@@ -6,7 +6,7 @@ import AdminLogin from '@/components/AdminLogin';
 export const dynamic = 'force-dynamic';
 
 export const metadata = {
-  title: 'Studio Vault | Artiste',
+  title: 'Studio Vault | Artiste™',
   robots: { index: false, follow: false, noarchive: true },
 };
 
