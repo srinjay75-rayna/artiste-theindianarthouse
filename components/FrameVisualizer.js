@@ -65,7 +65,7 @@ export default function FrameVisualizer({ image, title, grade = 2, frameFinish =
         <div className="relative flex shrink-0 items-center justify-center transition-[width,aspect-ratio] duration-200 ease-out" style={{ width, maxWidth: '100%', aspectRatio }}>
           {selectedGrade === 1 && (
             <div className="relative h-full w-full bg-[#F4EFE5] p-[5.2%] shadow-[0_18px_28px_rgba(45,35,25,.26)] ring-1 ring-[#d8cdbd]">
-              <div className="h-full w-full bg-[#111111] p-[7.2%] shadow-[inset_0_1px_7px_rgba(255,255,255,.08),0_2px_5px_rgba(0,0,0,.2)]">
+              <div className="h-full w-full bg-[#F4EFE5] p-[4.2%] shadow-[inset_0_1px_5px_rgba(120,95,65,.08)]">
                 <ArtworkImage image={image} title={title} onNaturalRatio={setNaturalRatio} />
               </div>
             </div>
@@ -74,6 +74,7 @@ export default function FrameVisualizer({ image, title, grade = 2, frameFinish =
           {selectedGrade === 2 && (
             <div className="relative h-full w-full p-[4.8%] shadow-[0_22px_34px_rgba(25,20,16,.48)] ring-1 ring-black/30" style={{ background: finishBackground }}>
               <div className="pointer-events-none absolute inset-[1.2%] border border-white/20 shadow-[inset_0_1px_3px_rgba(255,255,255,.2)]" />
+              {frameFinish?.innerLip && <div className="pointer-events-none absolute inset-[6.3%] border-[2px] shadow-[0_0_2px_rgba(0,0,0,.3)]" style={{ borderColor: frameFinish.innerLip }} />}
               <div className="relative h-full w-full bg-[#F8F7F2] p-[8.2%] shadow-[inset_0_2px_7px_rgba(40,30,20,.16),0_0_0_1px_rgba(60,45,30,.16)]">
                 <ArtworkImage image={image} title={title} onNaturalRatio={setNaturalRatio} />
               </div>
@@ -95,7 +96,7 @@ export default function FrameVisualizer({ image, title, grade = 2, frameFinish =
 
           {selectedGrade === 4 && (
             <div className="relative h-full w-full p-[5.2%] shadow-[0_25px_40px_rgba(30,20,12,.56)] ring-1 ring-black/35" style={{ background: finishBackground }}>
-              <div className="relative h-full w-full bg-[#26221E] p-[5.6%] shadow-[inset_0_3px_9px_rgba(0,0,0,.55)]">
+              <div className="relative h-full w-full p-[5.6%] shadow-[inset_0_3px_9px_rgba(0,0,0,.65)]" style={{ background: innerLip }}>
                 <div className="h-full w-full bg-[#D8CBB8] p-[1.2%] shadow-[0_6px_12px_rgba(0,0,0,.3)]">
                   <ArtworkImage image={image} title={title} onNaturalRatio={setNaturalRatio} />
                 </div>

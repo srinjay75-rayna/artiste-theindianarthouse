@@ -446,7 +446,7 @@ export default function SiteNavbar() {
 
         <ArtisteLogo
           size={48}
-          subtitle="THE INDIAN ART HOUSE™ · MY ART GALLERY"
+          subtitle="THE INDIAN ART HOUSE · MY ART GALLERY"
         />
 
         <nav

@@ -66,7 +66,7 @@ export async function POST(request) {
           pricing = calculateSovereignPhotographyPricing(fee, sizeKey, global, { discountPercent: active ? discount.percent : 0 });
         } else {
           if (!PHOTOGRAPHY_SIZE_OPTIONS.some((size) => size.key === sizeKey)) throw new Error('Choose an available print size.');
-          pricing = calculatePhotographySizePricing(grade.grade, sizeKey, fee, { hostProfitOverrides: effectiveHostProfitOverrides(settings), discountPercent: active ? discount.percent : 0 });
+          pricing = calculatePhotographySizePricing(grade.grade, sizeKey, fee, { hostProfitOverrides: effectiveHostProfitOverrides(settings), discountPercent: active ? discount.percent : 0, packingCostsByGradeSize: global?.photography_packing_costs_by_grade_size || {} });
         }
         if (!pricing) throw new Error('The selected photography price is unavailable.');
         return { ...painting, category: 'Photography', creator_role: 'Photographer', price: pricing.collector_price, photographyPricing: pricing };

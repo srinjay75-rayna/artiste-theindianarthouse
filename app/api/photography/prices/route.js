@@ -21,7 +21,7 @@ export async function GET(request) {
     }
     const supabase = requireServiceRole();
     const { data: painting, error } = await supabase.from('paintings')
-      .select('id,artist_id,category,is_approved,artist_fee_grade_1,grade_1_artist_fee')
+      .select('id,artist_id,category,is_approved,artist_fee_grade_1,grade_1_artist_fee,high_res_storage_path,master_storage_paths')
       .eq('id', paintingId)
       .eq('category', 'Photography')
       .eq('is_approved', true)
@@ -45,15 +45,24 @@ export async function GET(request) {
       experienceYears15Plus,
     );
     const commerce = await loadPhotographyCommerceSettings(supabase, paintingId);
+    const rawMasterPath = String(painting.high_res_storage_path || (Array.isArray(painting.master_storage_paths) ? painting.master_storage_paths[0] : '') || '').trim();
+    const masterPath = rawMasterPath.replace(/^\/?artist-masters\//, '').replace(/^\//, '');
+    let originalImageUrl = '';
+    if (masterPath && !masterPath.split('/').some((segment) => segment === '..')) {
+      const { data: signedMaster, error: signedMasterError } = await supabase.storage.from('artist-masters').createSignedUrl(masterPath, 60 * 60);
+      if (signedMasterError) console.warn('Could not create a photography preview URL for the original master:', signedMasterError.message);
+      else originalImageUrl = signedMaster?.signedUrl || '';
+    }
     const discount = effectiveDiscountSettings(commerce);
     const discountActive = isDiscountCurrentlyActive(discount);
     const pricing = calculatePhotographyPricing(fee, {
       hostProfitOverrides: effectiveHostProfitOverrides(commerce),
       discountPercent: discountActive ? discount.percent : 0,
+      packingCostsByGradeSize: commerce.global?.photography_packing_costs_by_grade_size || {},
     });
     const release = publicReleaseSettings(commerce);
     const sizePrices = [1, 2, 3, 4].map((grade) => ({ grade, sizes: PHOTOGRAPHY_SIZE_OPTIONS.map((size) => {
-      const row = calculatePhotographySizePricing(grade, size.key, fee, { hostProfitOverrides: effectiveHostProfitOverrides(commerce), discountPercent: discountActive ? discount.percent : 0 });
+      const row = calculatePhotographySizePricing(grade, size.key, fee, { hostProfitOverrides: effectiveHostProfitOverrides(commerce), discountPercent: discountActive ? discount.percent : 0, packingCostsByGradeSize: commerce.global?.photography_packing_costs_by_grade_size || {} });
       return { key: size.key, size: size.size, width_inches: size.width_inches, height_inches: size.height_inches, collector_price: row.collector_price, original_price: row.original_collector_price, discount_percent: row.discount_percent, discount_active: row.discount_amount > 0 };
     }) }));
     const prices = pricing.map((row) => ({
@@ -79,6 +88,7 @@ export async function GET(request) {
       : [];
     return NextResponse.json({
       prices,
+      original_image_url: originalImageUrl,
       size_prices: sizePrices,
       size_options: PHOTOGRAPHY_SIZE_OPTIONS,
       grade5_prices: { smaller: sovereignPrice('smaller'), large: sovereignPrice('large') },

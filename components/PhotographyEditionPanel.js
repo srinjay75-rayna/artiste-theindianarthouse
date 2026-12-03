@@ -16,6 +16,7 @@ export default function PhotographyEditionPanel({ painting, onAdd, onBuy }) {
   const [hostGrade5Finishes, setHostGrade5Finishes] = useState([]);
   const [editionCounts, setEditionCounts] = useState({});
   const [prices, setPrices] = useState({});
+  const [sourceImageUrl, setSourceImageUrl] = useState('');
   const [allowedGrades, setAllowedGrades] = useState([1, 2, 3, 4, 5]);
   const [releaseLoaded, setReleaseLoaded] = useState(false);
   const [releaseNote, setReleaseNote] = useState('');
@@ -39,6 +40,7 @@ export default function PhotographyEditionPanel({ painting, onAdd, onBuy }) {
       const nextPrices = Object.fromEntries((priceData.prices || []).map((row) => [Number(row.grade), row]));
       const nextSizePrices = Object.fromEntries((priceData.size_prices || []).map((row) => [Number(row.grade), Array.isArray(row.sizes) ? row.sizes : []]));
       if (priceData.grade5_prices) nextPrices[5] = { sizes: priceData.grade5_prices, material_note: priceData.grade5_material_note || '', published: Boolean(priceData.grade5_prices_published) };
+      setSourceImageUrl(priceData.original_image_url || painting.image_url || '');
       setEditionCounts(nextCounts);
       setPrices(nextPrices);
       setSizePrices(nextSizePrices);
@@ -113,6 +115,8 @@ export default function PhotographyEditionPanel({ painting, onAdd, onBuy }) {
     framing_specs: selected.framing,
     frame_finish_name: selectedFinish?.name || '',
     frame_finish_color: selectedFinish?.color || '',
+    frame_finish_inner_lip: selectedFinish?.innerLip || '',
+    frame_finish_profile: selectedFinish?.profile || '',
     print_lab_managed: true,
   });
 
@@ -126,7 +130,7 @@ export default function PhotographyEditionPanel({ painting, onAdd, onBuy }) {
         <div><p className="text-[9px] font-bold uppercase tracking-[.2em] text-[#8B6847]">The Artiste™ Collector Editions</p><h3 className="mt-1 font-display text-2xl">Choose Your Edition</h3></div>
         <span className="rounded-full border border-[#D8C29D] px-3 py-1 text-[9px] font-semibold uppercase tracking-wider text-[#72583D]">{allowedGrades.length === 5 ? '5 museum grades' : `${allowedGrades.length} curated grades released`}</span>
       </div>
-      {releaseLoaded ? <FrameVisualizer image={painting.image_url} title={painting.title} grade={selectedGrade} frameFinish={selectedFinish} grade5Size={grade5Size} customWidth={requestedWidth} customHeight={requestedHeight} /> : <div className="mt-5 flex min-h-[310px] items-center justify-center rounded-xl border border-[#D5C5AA] bg-[#EEE5D9] text-xs text-muted">Preparing the gallery presentation…</div>}
+      {releaseLoaded ? <FrameVisualizer image={sourceImageUrl || painting.image_url} title={painting.title} grade={selectedGrade} frameFinish={selectedFinish} grade5Size={grade5Size} customWidth={requestedWidth} customHeight={requestedHeight} /> : <div className="mt-5 flex min-h-[310px] items-center justify-center rounded-xl border border-[#D5C5AA] bg-[#EEE5D9] text-xs text-muted">Preparing the gallery presentation…</div>}
 
       {visibleFinishes.length > 0 && (
         <div className="mt-3 rounded-xl border border-[#E0D2BD] bg-white/80 p-3">

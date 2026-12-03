@@ -1,10 +1,11 @@
 import { NextResponse } from 'next/server';
 import { requireServiceRole } from '@/lib/supabase';
-import { getCourierRatesByPickup, groupPaintingsByPickup } from '@/lib/shiprocket';
+import { ensureShiprocketPickupLocation, getCourierRatesByPickup, groupPaintingsByPickup } from '@/lib/shiprocket';
+import { photographyPartnerForGrade, validatePhotographyPartner } from '@/lib/photography-partners';
 import { calculatePartnerPackingCharge } from '@/lib/packing';
 import { getUserFromRequest } from '@/lib/auth-server';
-import { photographyGrade } from '@/lib/photography-pricing';
-import { calculatePhotographyGrade, validateGradeOneArtistFee } from '@/lib/pricingEngine';
+import { PHOTOGRAPHY_SIZE_OPTIONS, photographyGrade } from '@/lib/photography-pricing';
+import { calculatePhotographySizePricing, calculateSovereignPhotographyPricing, validateGradeOneArtistFee } from '@/lib/pricingEngine';
 import { effectiveDiscountSettings, effectiveHostProfitOverrides, isDiscountCurrentlyActive, isPhotographyGradeReleased } from '@/lib/photography-commerce';
 import { enforceRateLimit, rateLimitJsonResponse, readJsonBody } from '@/lib/request-guard';
 
@@ -19,6 +20,7 @@ export async function POST(request) {
     const rawItems = Array.isArray(body.items) ? body.items.slice(0, 21) : [];
     const ids = [...new Set(rawItems.map((item) => String(item?.paintingId || item?.id || '').trim()))];
     const gradeById = new Map(rawItems.map((item) => [String(item?.paintingId || item?.id || '').trim(), Number(item?.edition_grade || 1)]));
+    const sizeById = new Map(rawItems.map((item) => [String(item?.paintingId || item?.id || '').trim(), String(item?.edition_size_option || '')]));
     const deliveryPincode = String(body.deliveryPincode || '').trim();
     const deliveryCity = String(body.deliveryCity || '').trim();
     const deliveryState = String(body.deliveryState || '').trim();
@@ -60,7 +62,7 @@ export async function POST(request) {
       artworkCommerceMap = new Map((artworkRows || []).map((row) => [String(row.painting_id), row]));
     }
 
-    const enriched = paintings.map((painting) => {
+    const enriched = await Promise.all(paintings.map(async (painting) => {
       const parsedWeight = painting.weight_kg === null || painting.weight_kg === undefined || painting.weight_kg === '' ? NaN : Number(painting.weight_kg);
       const actualWeight = Number.isFinite(parsedWeight) && parsedWeight > 0 ? parsedWeight : 0.5;
       if (painting.artist_id) {
@@ -70,8 +72,6 @@ export async function POST(request) {
         const isPhotographerPrint = artist.creator_role === 'Photographer' && painting.category === 'Photography';
         if (isPhotographerPrint) {
           const grade = photographyGrade(gradeById.get(String(painting.id)));
-          const printPin = String(globalCommerce?.honeycomb_hub_pincode || process.env.PRINT_LAB_PICKUP_PIN || '').trim();
-          if (!/^\d{6}$/.test(printPin)) throw new Error('PRINT_LAB_PICKUP_PIN must be configured as a valid 6-digit PIN code before photography checkout can continue.');
           const gradeOneFee = validateGradeOneArtistFee(artist.grade_1_artist_fee ?? painting.grade_1_artist_fee ?? painting.artist_fee_grade_1 ?? 1000, Boolean(artist.experience_years_15_plus));
           const artworkSettings = artworkCommerceMap.get(String(painting.id)) || {};
           if (!isPhotographyGradeReleased((artworkSettings.edition_release_mode_v23 ?? artworkSettings.edition_release_mode), grade.grade)) {
@@ -79,31 +79,50 @@ export async function POST(request) {
           }
           const commerceSettings = { global: globalCommerce || {}, artwork: artworkSettings };
           const discount = effectiveDiscountSettings(commerceSettings);
-          const photographyPrice = calculatePhotographyGrade(gradeOneFee, grade.grade, {
-            hostProfitOverrides: effectiveHostProfitOverrides(commerceSettings),
-            discountPercent: isDiscountCurrentlyActive(discount) ? discount.percent : 0,
-          });
-          if (!photographyPrice) throw new Error(`The Photographer has not configured a valid Grade I artist fee for “${painting.title}”.`);
+          const activeDiscountPercent = isDiscountCurrentlyActive(discount) ? discount.percent : 0;
+          const sizeOption = sizeById.get(String(painting.id)) || (grade.grade === 5 ? 'smaller' : ({ 1: '12x18', 2: '16x24', 3: '24x36', 4: '36x48' })[grade.grade]);
+          let photographyPrice = null;
+          if (grade.grade === 5) {
+            if (!globalCommerce?.grade_5_prices_published) throw new Error('The Sovereign Edition price is yet to be announced by the Host.');
+            if (!['smaller', 'large'].includes(sizeOption)) throw new Error('Choose a valid Sovereign Edition size.');
+            photographyPrice = calculateSovereignPhotographyPricing(gradeOneFee, sizeOption, globalCommerce, { discountPercent: activeDiscountPercent });
+          } else {
+            if (!PHOTOGRAPHY_SIZE_OPTIONS.some((size) => size.key === sizeOption)) throw new Error('Choose an available photography print size.');
+            photographyPrice = calculatePhotographySizePricing(grade.grade, sizeOption, gradeOneFee, {
+              hostProfitOverrides: effectiveHostProfitOverrides(commerceSettings),
+              discountPercent: activeDiscountPercent,
+              packingCostsByGradeSize: globalCommerce?.photography_packing_costs_by_grade_size || {},
+            });
+          }
+          if (!photographyPrice) throw new Error(`The Photographer has not configured a valid price for “${painting.title}”.`);
+          const partner = validatePhotographyPartner(photographyPartnerForGrade(globalCommerce || {}, grade.grade));
+          const pickup = await ensureShiprocketPickupLocation(partner);
+          const selectedPackage = grade.grade <= 4 ? (() => {
+            const selectedSize = PHOTOGRAPHY_SIZE_OPTIONS.find((size) => size.key === sizeOption);
+            const baseArea = ({ 1: 12 * 18, 2: 16 * 24, 3: 24 * 36, 4: 36 * 48 })[grade.grade];
+            const framed = grade.grade === 2 || grade.grade === 4;
+            return { ...grade.package, weight: Math.max(1, Math.round(grade.package.weight * Math.sqrt((selectedSize.width_inches * selectedSize.height_inches) / baseArea) * 1000) / 1000), length_cm: Math.ceil(Math.max(selectedSize.width_inches, selectedSize.height_inches) * 2.54 + (framed ? 18 : 8)), breadth_cm: Math.ceil(Math.min(selectedSize.width_inches, selectedSize.height_inches) * 2.54 + (framed ? 18 : 8)) };
+          })() : grade.package;
           return {
             ...painting,
             price: photographyPrice.collector_price,
             print_lab_managed: true,
-            weight_kg: grade.package.weight,
-            length_cm: grade.package.length_cm,
-            breadth_cm: grade.package.breadth_cm,
-            height_cm: grade.package.height_cm,
+            weight_kg: selectedPackage.weight,
+            length_cm: selectedPackage.length_cm,
+            breadth_cm: selectedPackage.breadth_cm,
+            height_cm: selectedPackage.height_cm,
             artist_name: artist.artist_name,
-            pickup_pincode: printPin,
-            pickup_location: process.env.PRINT_LAB_PICKUP_LOCATION || 'Primary',
-            pickup_city: process.env.PRINT_LAB_PICKUP_CITY || '',
-            pickup_state: process.env.PRINT_LAB_PICKUP_STATE || '',
+            pickup_pincode: partner.pincode,
+            pickup_location: pickup.pickupLocation,
+            pickup_city: partner.city,
+            pickup_state: partner.state,
           };
         }
         return { ...painting, weight_kg: actualWeight, artist_name: artist.artist_name, pickup_pincode: artist.pickup_pincode, pickup_location: artist.pickup_location || process.env.SHIPROCKET_PICKUP_LOCATION || 'Primary', pickup_city: artist.city || '', pickup_state: artist.state || '' };
       }
       const origin = originMap.get(painting.id);
       return { ...painting, weight_kg: actualWeight, pickup_pincode: origin?.pickup_pincode || process.env.PICKUP_PINCODE, pickup_location: origin?.pickup_location || process.env.SHIPROCKET_PICKUP_LOCATION || 'Primary' };
-    });
+    }));
 
     const groupedItems = groupPaintingsByPickup(enriched);
     const groups = await getCourierRatesByPickup(enriched, deliveryPincode, { city: deliveryCity, state: deliveryState });

@@ -62,7 +62,7 @@ button, input, select, textarea { font: inherit; }
 .discount-pill { display: inline-flex; align-items: center; width: fit-content; border: 1px solid #C69249; border-radius: 999px; padding: 5px 9px; background: #ECE2D0; color: #76562D; font-family: 'Montserrat', Arial, sans-serif; font-size: 8px; font-weight: 700; letter-spacing: .15em; line-height: 1.2; text-transform: uppercase; }
 .inline-spinner { display: inline-block; width: 13px; height: 13px; flex: 0 0 13px; border: 1.5px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: artiste-spin .7s linear infinite; }
 @keyframes artiste-spin { to { transform: rotate(360deg); } }
-.occasion-privilege-banner { position: relative; z-index: 20; display: flex; align-items: center; width: 100%; height: 36px; overflow: hidden; border-bottom: 1px solid #C69249; background: #18221D; color: #F9F4EA; white-space: nowrap; }
+.occasion-privilege-banner { position: relative; z-index: 20; display: flex; align-items: center; width: 100%; height: 36px; overflow: hidden; border-bottom: 1px solid #C69249; background: #4A1C1A; color: #FAF3E3; white-space: nowrap; }
 .occasion-privilege-track { display: inline-flex; width: max-content; align-items: center; animation: artiste-announcement-marquee 28s linear infinite; font-family: 'Montserrat', Arial, sans-serif; font-size: 9px; font-weight: 700; letter-spacing: .19em; line-height: 1; text-transform: uppercase; }
 .occasion-privilege-track span { flex: 0 0 auto; padding-right: 5rem; }
 @keyframes artiste-announcement-marquee { from { transform: translateX(0); } to { transform: translateX(-50%); } }

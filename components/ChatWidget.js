@@ -20,7 +20,7 @@ const MAX_KEPT_TURNS = 60;      // turns kept on screen
 const MAX_INPUT_CHARS = 1800;
 const CLIENT_TIMEOUT_MS = 22000;
 const CLOSE_AFTER_GOODBYE_MS = 1500;
-const INITIAL_GREETING = 'Hello, and welcome to Artiste™ — The Indian Art House™! I’m Rayna, your gallery host. How can I help you today?';
+const INITIAL_GREETING = 'Hello, and welcome to Artiste™ — The Indian Art House! I’m Rayna, your gallery host. How can I help you today?';
 
 const STARTERS = [
   { label: 'Find an artwork', icon: Palette, text: 'Help me find an original painting for my home.' },
@@ -40,7 +40,7 @@ function isGoodbye(text) {
 function clientFallback(message) {
   const q = String(message || '').toLowerCase().replace(/[’‘]/g, "'");
   if (isGoodbye(q)) {
-    return 'It was lovely helping you today. Thank you for visiting Artiste™, The Indian Art House™, and do come back whenever you feel like exploring something beautiful. Take care!';
+    return 'It was lovely helping you today. Thank you for visiting Artiste™, The Indian Art House, and do come back whenever you feel like exploring something beautiful. Take care!';
   }
   if (/\b(track|order|bill|bos-ar|art-\d{4}-\d{5,}|awb|dispatch)\b/.test(q)) {
     return 'Please share your Artiste™ Order ID or serial Bill Number (for example ART-2026-00001; older bills may start BOS-AR-) and I’ll help you find the latest order and dispatch details. You can also visit My Orders in your account for your official Bill of Supply.';

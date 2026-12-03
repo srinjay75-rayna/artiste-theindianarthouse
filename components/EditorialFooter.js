@@ -12,8 +12,8 @@ export default function EditorialFooter() {
       <div className="pointer-events-none absolute -right-24 -top-28 h-72 w-72 rounded-full border border-[#c8b39a]/35" />
       <div className="mx-auto grid max-w-7xl gap-10 px-5 py-12 md:grid-cols-[1.15fr_.85fr_1fr] md:px-10 md:py-16">
         <div>
-<ArtisteLogo size={48} subtitle="THE INDIAN ART HOUSE™ · MY ART GALLERY" />
-          <p className="mt-5 max-w-sm text-sm leading-7 text-[#74695e]">Artiste™ — The Indian Art House™ · Where Indian Heritage Meets Modern Walls. Every painting &amp; photograph carries a human heartbeat — curated from independent studios and delivered with love.</p>
+<ArtisteLogo size={48} subtitle="THE INDIAN ART HOUSE · MY ART GALLERY" />
+          <p className="mt-5 max-w-sm text-sm leading-7 text-[#74695e]">Artiste™ — The Indian Art House · Where Indian Heritage Meets Modern Walls. Every painting &amp; photograph carries a human heartbeat — curated from independent studios and delivered with love.</p>
           <a href={siteConfig.instagramUrl} target="_blank" rel="noreferrer" aria-label="Visit Artiste™ on Instagram" className="mt-5 inline-flex h-10 w-10 items-center justify-center rounded-full border border-[#cbbdae] text-[#8c4a37] transition hover:-translate-y-0.5 hover:bg-[#F9F4EA]"><Instagram size={17} strokeWidth={1.7} /></a>
         </div>
 

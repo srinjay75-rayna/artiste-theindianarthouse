@@ -15,7 +15,7 @@ const dateInput = (value) => {
 };
 const dateIso = (value) => value ? new Date(value).toISOString() : null;
 
-export default function OwnerCommerceSettings({ paintings = [], initialView = 'photography', refreshKey = 0 }) {
+export default function OwnerCommerceSettings({ paintings = [], initialView = 'photography', workspaceVisible = true, refreshKey = 0 }) {
   const view = initialView === 'discounts' ? 'discounts' : 'photography';
   const [snapshot, setSnapshot] = useState({ global: {}, global_grades: [], artworks: [], pricing_artists: [], bundle_discounts: [] });
   const [pricingArtistId, setPricingArtistId] = useState('');
@@ -30,14 +30,16 @@ export default function OwnerCommerceSettings({ paintings = [], initialView = 'p
   const [discountArtworkId, setDiscountArtworkId] = useState('');
   const [profitValues, setProfitValues] = useState(['', '', '', '']);
   const [retailValues, setRetailValues] = useState(['', '', '', '']);
+  const [packingCostsByGradeSize, setPackingCostsByGradeSize] = useState({});
   const [discount, setDiscount] = useState({ enabled: false, percent: '0', starts: '', ends: '' });
   const [release, setRelease] = useState({ grades: [1, 2, 3, 4, 5], note: '' });
   const [grade5, setGrade5] = useState({ small: '', large: '', cost: '', note: '', finishes: [], pricesPublished: false });
   const [finishDraft, setFinishDraft] = useState({ name: '', color: '#A6722E' });
-  const [bundleDraft, setBundleDraft] = useState({ id: '', name: '', category: 'Photography', mode: 'series', minimum_quantity: '2', discount_percent: '10', enabled: true, starts: '', ends: '', artwork_ids: [] });
+  const [bundleDraft, setBundleDraft] = useState({ id: '', name: '', category: 'Photography', mode: 'series', minimum_quantity: '2', discount_percent: '10', availability_mode: 'individual_and_bundle', enabled: true, starts: '', ends: '', artwork_ids: [] });
   const [editingBundle, setEditingBundle] = useState('');
   const [occasion, setOccasion] = useState({ enabled: false, message: '', starts: '', ends: '' });
-  const [honeycomb, setHoneycomb] = useState({ email: '', address: '', pincode: '', photoStopEmail: '', sovereignEmail: '' });
+  const [photoStop, setPhotoStop] = useState({ name: 'Photo Stop', email: '', phone: '', whatsapp: '', address: '', city: '', state: '', pincode: '' });
+  const [grade5Vendor, setGrade5Vendor] = useState({ name: '', email: '', phone: '', whatsapp: '', address: '', city: '', state: '', pincode: '' });
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
@@ -53,12 +55,22 @@ export default function OwnerCommerceSettings({ paintings = [], initialView = 'p
     setReleaseArtworkId((current) => current || data.artworks?.find((item) => item.category === 'Photography')?.id || '');
     setDiscountArtworkId((current) => current || data.artworks?.find((item) => item.category === 'Photography')?.id || '');
     setGrade5({ small: String(data.global?.grade_5_small_retail_price ?? ''), large: String(data.global?.grade_5_large_retail_price ?? ''), cost: String(data.global?.grade_5_vendor_cost ?? ''), note: data.global?.grade_5_material_note || '', finishes: Array.isArray(data.global?.grade_5_frame_finishes) ? data.global.grade_5_frame_finishes : [], pricesPublished: Boolean(data.global?.grade_5_prices_published) });
-    setHoneycomb({
-      email: data.global?.honeycomb_partner_email || '',
-      address: data.global?.honeycomb_hub_warehouse_address || '',
-      pincode: data.global?.honeycomb_hub_pincode || '',
-      photoStopEmail: data.global?.photo_stop_partner_email || '',
-      sovereignEmail: data.global?.grade_5_bespoke_partner_email || '',
+    setPackingCostsByGradeSize(data.global?.photography_packing_costs_by_grade_size && typeof data.global.photography_packing_costs_by_grade_size === 'object' ? data.global.photography_packing_costs_by_grade_size : {});
+    setPhotoStop({
+      name: data.global?.photo_stop_partner_name || 'Photo Stop',
+      email: data.global?.photo_stop_partner_email || '',
+      phone: data.global?.photo_stop_partner_phone || '',
+      whatsapp: data.global?.photo_stop_partner_whatsapp || '',
+      address: data.global?.photo_stop_partner_warehouse_address || data.global?.honeycomb_hub_warehouse_address || '',
+      city: data.global?.photo_stop_partner_city || '',
+      state: data.global?.photo_stop_partner_state || '',
+      pincode: data.global?.photo_stop_partner_pincode || data.global?.honeycomb_hub_pincode || '',
+    });
+    setGrade5Vendor({
+      name: data.global?.grade_5_vendor_name || '', email: data.global?.grade_5_bespoke_partner_email || '',
+      phone: data.global?.grade_5_vendor_phone || '', whatsapp: data.global?.grade_5_vendor_whatsapp || '',
+      address: data.global?.grade_5_vendor_warehouse_address || '', city: data.global?.grade_5_vendor_city || '',
+      state: data.global?.grade_5_vendor_state || '', pincode: data.global?.grade_5_vendor_pincode || '',
     });
     setOccasion({
       enabled: Boolean(data.global?.occasion_banner_enabled),
@@ -108,31 +120,41 @@ export default function OwnerCommerceSettings({ paintings = [], initialView = 'p
       const rawValue = pricingMode === 'profit' ? profitValues[index] : retailValues[index];
       const enteredValue = Number(rawValue);
       const hasEnteredValue = rawValue !== '' && Number.isFinite(enteredValue);
-      const referenceLab = Number(signature?.production_cost ?? grade.fixed_lab_cost ?? 0);
+      const referenceLab = Number(signature?.lab_cost ?? grade.fixed_lab_cost ?? 0);
+      const referencePacking = Number(packingCostsByGradeSize[`${gradeNumber}_${SIGNATURE_SIZE_KEYS[gradeNumber]}`] ?? signature?.packing_cost ?? 0);
       const referencePayout = Number(signature?.photographer_payout_locked ?? grade.artist_payout_locked ?? 0);
       const hostProfitBeforeDiscount = hasEnteredValue
-        ? (pricingMode === 'profit' ? enteredValue : enteredValue - referenceLab - referencePayout)
+        ? (pricingMode === 'profit' ? enteredValue : enteredValue - referenceLab - referencePacking - referencePayout)
         : Number(grade.host_profit ?? 0);
       const safeHostProfit = Number.isFinite(hostProfitBeforeDiscount) ? Math.max(0, hostProfitBeforeDiscount) : 0;
       const discountPercent = Math.max(0, Number(grade.discount_percent || 0));
-      const originalRetail = referenceLab + referencePayout + safeHostProfit;
+      const originalRetail = referenceLab + referencePacking + referencePayout + safeHostProfit;
       const discountAmount = Math.min(Math.round(originalRetail * discountPercent) / 100, safeHostProfit);
       const roundedDiscount = Math.round(discountAmount * 100) / 100;
       return {
         ...grade,
+        fixed_lab_cost: referenceLab,
+        packing_cost: referencePacking,
+        production_cost: referenceLab + referencePacking,
+        artist_payout_locked: referencePayout,
         host_profit: safeHostProfit,
         host_profit_after_discount: Math.round((safeHostProfit - roundedDiscount) * 100) / 100,
         original_retail_price: Math.round(originalRetail * 100) / 100,
         retail_price: Math.round((originalRetail - roundedDiscount) * 100) / 100,
         discount_amount: roundedDiscount,
         size_rows: sizeRows.map((size) => {
-          const lab = Number(size.production_cost || 0);
+          const lab = Number(size.lab_cost ?? size.production_cost ?? 0);
+          const packing = Number(packingCostsByGradeSize[`${gradeNumber}_${size.key}`] ?? size.packing_cost ?? 0);
+          const production = lab + packing;
           const payout = Number(size.photographer_payout_locked || 0);
-          const retail = lab + payout + safeHostProfit;
+          const retail = production + payout + safeHostProfit;
           const sizeDiscount = Math.min(Math.round(retail * discountPercent) / 100, safeHostProfit);
           const roundedSizeDiscount = Math.round(sizeDiscount * 100) / 100;
           return {
             ...size,
+            lab_cost: lab,
+            packing_cost: packing,
+            production_cost: production,
             host_profit: safeHostProfit,
             host_profit_after_discount: Math.round((safeHostProfit - roundedSizeDiscount) * 100) / 100,
             base_retail_price: Math.round(retail * 100) / 100,
@@ -143,7 +165,7 @@ export default function OwnerCommerceSettings({ paintings = [], initialView = 'p
       };
     });
     return { grades: previewGrades, sizePricing: previewGrades.map((grade) => ({ grade: grade.grade, sizes: grade.size_rows })) };
-  }, [selectedArtwork, pricingMode, profitValues, retailValues]);
+  }, [selectedArtwork, pricingMode, profitValues, retailValues, packingCostsByGradeSize]);
   const displayedGrades = pricingPreview.grades;
   const pricingArtistName = snapshot.pricing_artists.find((artist) => String(artist.id) === String(pricingArtistId))?.artist_name || '';
   const filteredPricingPhotos = pricingArtistPhotos.filter((item) => String(item.title || '').toLowerCase().includes(pricingSearch.trim().toLowerCase()));
@@ -158,7 +180,12 @@ export default function OwnerCommerceSettings({ paintings = [], initialView = 'p
     }));
     setRetailValues([1, 2, 3, 4].map((gradeNo) => {
       const row = source.find((grade) => Number(grade.grade) === gradeNo);
-      return String(row?.original_retail_price ?? row?.retail_price ?? '');
+      const signature = selectedArtwork?.size_pricing?.find((group) => Number(group.grade) === gradeNo)?.sizes?.find((size) => size.key === SIGNATURE_SIZE_KEYS[gradeNo]);
+      const lab = Number(signature?.lab_cost ?? row?.fixed_lab_cost ?? 0);
+      const packing = Number(packingCostsByGradeSize[`${gradeNo}_${SIGNATURE_SIZE_KEYS[gradeNo]}`] ?? signature?.packing_cost ?? 0);
+      const payout = Number(signature?.photographer_payout_locked ?? row?.artist_payout_locked ?? 0);
+      const profit = Number(row?.host_profit ?? 0);
+      return String(lab + packing + payout + profit);
     }));
   }, [selectedArtwork]);
 
@@ -197,6 +224,55 @@ export default function OwnerCommerceSettings({ paintings = [], initialView = 'p
     finally { setBusy(''); }
   }
 
+  function signatureParts(gradeNumber) {
+    const grade = (selectedArtwork?.grades || []).find((item) => Number(item.grade) === Number(gradeNumber));
+    const size = selectedArtwork?.size_pricing?.find((group) => Number(group.grade) === Number(gradeNumber))?.sizes?.find((item) => item.key === SIGNATURE_SIZE_KEYS[gradeNumber]);
+    return {
+      lab: Number(size?.lab_cost ?? grade?.fixed_lab_cost ?? 0),
+      packing: Number(packingCostsByGradeSize[`${gradeNumber}_${SIGNATURE_SIZE_KEYS[gradeNumber]}`] ?? size?.packing_cost ?? 0),
+      payout: Number(size?.photographer_payout_locked ?? grade?.artist_payout_locked ?? 0),
+      profit: Number(grade?.host_profit ?? 0),
+    };
+  }
+
+  function changePricingMode(nextMode) {
+    if (nextMode === pricingMode) return;
+    if (nextMode === 'retail') {
+      setRetailValues((current) => current.map((value, index) => {
+        const parts = signatureParts(index + 1);
+        const profit = profitValues[index] === '' ? parts.profit : Math.max(0, Number(profitValues[index]) || 0);
+        return String(parts.lab + parts.packing + parts.payout + profit);
+      }));
+    } else {
+      setProfitValues((current) => current.map((value, index) => {
+        const parts = signatureParts(index + 1);
+        const retail = retailValues[index] === '' ? parts.lab + parts.packing + parts.payout + parts.profit : Number(retailValues[index]);
+        return String(Math.max(0, retail - parts.lab - parts.packing - parts.payout));
+      }));
+    }
+    setPricingMode(nextMode);
+  }
+
+  function updateProfitValue(index, value) {
+    setProfitValues((current) => current.map((entry, i) => i === index ? value : entry));
+    if (value === '') return;
+    const parts = signatureParts(index + 1);
+    const profit = Math.max(0, Number(value) || 0);
+    setRetailValues((current) => current.map((entry, i) => i === index ? String(parts.lab + parts.packing + parts.payout + profit) : entry));
+  }
+
+  function updateRetailValue(index, value) {
+    setRetailValues((current) => current.map((entry, i) => i === index ? value : entry));
+    if (value === '') return;
+    const parts = signatureParts(index + 1);
+    const retail = Number(value);
+    setProfitValues((current) => current.map((entry, i) => i === index ? String(Math.max(0, retail - parts.lab - parts.packing - parts.payout)) : entry));
+  }
+
+  function updatePackingCost(gradeNumber, sizeKey, value) {
+    setPackingCostsByGradeSize((current) => ({ ...current, [`${gradeNumber}_${sizeKey}`]: value }));
+  }
+
   function saveProfit() {
     if (!pricingArtistId || !pricingTargetIds.length) {
       setError('Choose one Photographer and at least one photograph before saving pricing.');
@@ -214,6 +290,7 @@ export default function OwnerCommerceSettings({ paintings = [], initialView = 'p
       painting_ids: pricingTargetIds,
       pricing_mode: pricingMode,
       pricing_values: values,
+      packing_costs_by_grade_size: Object.fromEntries([1, 2, 3, 4].flatMap((grade) => ['8x12', '12x18', '16x24', '20x30', '24x36', '30x40', '36x48'].map((size) => [`${grade}_${size}`, Number(packingCostsByGradeSize[`${grade}_${size}`] || 0)]))),
     }, 'profit', 'Photography pricing saved for the selected Photographer’s photographs.');
   }
 
@@ -264,32 +341,32 @@ export default function OwnerCommerceSettings({ paintings = [], initialView = 'p
       setError('Add at least one approved frame finish before publishing the Sovereign Edition.');
       return;
     }
-    save({ scope: 'global', category: 'photography', grade_5_small_retail_price: grade5.small === '' ? null : Number(grade5.small), grade_5_large_retail_price: grade5.large === '' ? null : Number(grade5.large), grade_5_vendor_cost: grade5.cost === '' ? null : Number(grade5.cost), grade_5_material_note: grade5.note, grade_5_frame_finishes: grade5.finishes, grade_5_prices_published: Boolean(grade5.pricesPublished) }, 'grade5', 'Sovereign grade configuration saved.');
+    save({ scope: 'global', category: 'photography', grade_5_small_retail_price: grade5.small === '' ? null : Number(grade5.small), grade_5_large_retail_price: grade5.large === '' ? null : Number(grade5.large), grade_5_vendor_cost: grade5.cost === '' ? null : Number(grade5.cost), grade_5_material_note: grade5.note, grade_5_frame_finishes: grade5.finishes, grade_5_prices_published: Boolean(grade5.pricesPublished), grade_5_vendor_name: grade5Vendor.name, grade_5_bespoke_partner_email: grade5Vendor.email, grade_5_vendor_phone: grade5Vendor.phone, grade_5_vendor_whatsapp: grade5Vendor.whatsapp, grade_5_vendor_warehouse_address: grade5Vendor.address, grade_5_vendor_city: grade5Vendor.city, grade_5_vendor_state: grade5Vendor.state, grade_5_vendor_pincode: grade5Vendor.pincode }, 'grade5', 'Sovereign grade configuration saved.');
   }
 
   async function saveBundle() {
     const selected = bundleDraft.mode === 'series' ? bundleDraft.artwork_ids : [];
     if (bundleDraft.mode === 'series' && selected.length < 2) { setError('Select at least two works for a curated series discount.'); return; }
-    const saved = await save({ scope: 'bundle', action: 'save', bundle: { id: bundleDraft.id || undefined, name: bundleDraft.name, category: bundleDraft.category, minimum_quantity: Number(bundleDraft.minimum_quantity), discount_percent: Number(bundleDraft.discount_percent), enabled: Boolean(bundleDraft.enabled), starts_at: dateIso(bundleDraft.starts), ends_at: dateIso(bundleDraft.ends), artwork_ids: selected } }, 'bundle', 'Curated series / bundle discount saved.');
+    const saved = await save({ scope: 'bundle', action: 'save', bundle: { id: bundleDraft.id || undefined, name: bundleDraft.name, category: bundleDraft.category, minimum_quantity: Number(bundleDraft.minimum_quantity), discount_percent: Number(bundleDraft.discount_percent), enabled: Boolean(bundleDraft.enabled), starts_at: dateIso(bundleDraft.starts), ends_at: dateIso(bundleDraft.ends), artwork_ids: selected, availability_mode: bundleDraft.availability_mode } }, 'bundle', 'Curated series / bundle discount saved.');
     if (saved) {
       setEditingBundle('');
-      setBundleDraft({ id: '', name: '', category: 'Photography', mode: 'series', minimum_quantity: '2', discount_percent: '10', enabled: true, starts: '', ends: '', artwork_ids: [] });
+      setBundleDraft({ id: '', name: '', category: 'Photography', mode: 'series', minimum_quantity: '2', discount_percent: '10', availability_mode: 'individual_and_bundle', enabled: true, starts: '', ends: '', artwork_ids: [] });
     }
   }
 
   function editBundle(rule) {
     setEditingBundle(rule.id);
-    setBundleDraft({ id: rule.id, name: rule.name || '', category: rule.category || 'Photography', mode: Array.isArray(rule.artwork_ids) && rule.artwork_ids.length ? 'series' : 'any', minimum_quantity: String(rule.minimum_quantity || 2), discount_percent: String(rule.discount_percent || 0), enabled: Boolean(rule.enabled), starts: dateInput(rule.starts_at), ends: dateInput(rule.ends_at), artwork_ids: Array.isArray(rule.artwork_ids) ? rule.artwork_ids : [] });
+    setBundleDraft({ id: rule.id, name: rule.name || '', category: rule.category || 'Photography', mode: Array.isArray(rule.artwork_ids) && rule.artwork_ids.length ? 'series' : 'any', minimum_quantity: String(rule.minimum_quantity || 2), discount_percent: String(rule.discount_percent || 0), availability_mode: rule.availability_mode || 'individual_and_bundle', enabled: Boolean(rule.enabled), starts: dateInput(rule.starts_at), ends: dateInput(rule.ends_at), artwork_ids: Array.isArray(rule.artwork_ids) ? rule.artwork_ids : [] });
   }
 
   async function deleteBundle(id) {
     if (busy) return;
     const saved = await save({ scope: 'bundle', action: 'delete', id }, 'bundle', 'Curated series / bundle discount removed.');
-    if (saved && editingBundle === id) { setEditingBundle(''); setBundleDraft({ id: '', name: '', category: 'Photography', mode: 'series', minimum_quantity: '2', discount_percent: '10', enabled: true, starts: '', ends: '', artwork_ids: [] }); }
+    if (saved && editingBundle === id) { setEditingBundle(''); setBundleDraft({ id: '', name: '', category: 'Photography', mode: 'series', minimum_quantity: '2', discount_percent: '10', availability_mode: 'individual_and_bundle', enabled: true, starts: '', ends: '', artwork_ids: [] }); }
   }
 
-  function saveHoneycomb() {
-    save({ scope: 'global', honeycomb_partner_email: honeycomb.email, honeycomb_hub_warehouse_address: honeycomb.address, honeycomb_hub_pincode: honeycomb.pincode, photo_stop_partner_email: honeycomb.photoStopEmail, grade_5_bespoke_partner_email: honeycomb.sovereignEmail }, 'honeycomb', 'Photography production partner settings saved.');
+  function savePhotoStop() {
+    save({ scope: 'global', photo_stop_partner_name: photoStop.name, photo_stop_partner_email: photoStop.email, photo_stop_partner_phone: photoStop.phone, photo_stop_partner_whatsapp: photoStop.whatsapp, photo_stop_partner_warehouse_address: photoStop.address, photo_stop_partner_city: photoStop.city, photo_stop_partner_state: photoStop.state, photo_stop_partner_pincode: photoStop.pincode }, 'photoStop', 'Photo Stop partner details saved successfully.');
   }
 
   async function sendTestHoneycomb(grade = 3) {
@@ -317,6 +394,7 @@ export default function OwnerCommerceSettings({ paintings = [], initialView = 'p
   const savedSummary = (key, label, value) => <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#D5BF98] bg-[#ECE2D0] p-4"><div className="min-w-0"><p className="inline-flex items-center gap-2 text-xs font-semibold text-[#8A672E]"><CheckCircle2 size={15}/> Saved Successfully</p><p className="mt-1 text-sm font-semibold text-[#231F1E]">{label}</p><p className="mt-1 truncate text-[10px] text-muted">{value}</p></div><button type="button" className="btn-secondary" onClick={() => setSectionCollapsed(key, false)}>Edit</button></div>;
 
   return <section className="grid gap-6">
+    <div hidden={!workspaceVisible}>
     <div className="flex flex-wrap items-end justify-between gap-3"><div><p className="eyebrow">Private Host workspace</p><h2 className="mt-1 font-display text-3xl">{view === 'photography' ? 'Fine-Art Photography' : 'Consolidated Discounts & Offers'}</h2><p className="mt-1 max-w-3xl text-xs leading-5 text-muted">{view === 'photography' ? 'Grade I–V pricing, edition release locks, bespoke Sovereign configuration and confidential production partner routing.' : 'Global and individual discounts, curated series / bundle offers and the floating occasion announcement banner.'}</p></div><span className="pill"><LockKeyhole size={11} className="mr-1"/> Host authenticated</span></div>
     {loading && <p className="rounded-xl border border-[#D5C5AA] bg-white/70 p-4 text-xs text-muted">Loading private host settings…</p>}
     {error && <p role="alert" className="rounded-xl bg-red-50 p-3 text-sm text-red-800">{error}</p>}
@@ -345,16 +423,47 @@ export default function OwnerCommerceSettings({ paintings = [], initialView = 'p
       </div>}
       {pricingArtistId && pricingSelectionMode === 'all' && <p className="mt-3 rounded-xl border border-dashed border-[#D5C5AA] bg-white/55 p-3 text-xs text-muted">All {pricingArtistPhotos.length} photograph(s) belonging to {pricingArtistName} are selected. No other Photographer’s pricing will be changed.</p>}
       <div className="mt-4 flex flex-wrap gap-2" role="group" aria-label="Pricing method">
-        <button type="button" className={pricingMode === 'profit' ? 'btn-primary' : 'btn-secondary'} onClick={() => setPricingMode('profit')}>Set Host Profit</button>
-        <button type="button" className={pricingMode === 'retail' ? 'btn-primary' : 'btn-secondary'} onClick={() => setPricingMode('retail')}>Set Final Customer Price</button>
+        <button type="button" className={pricingMode === 'profit' ? 'btn-primary' : 'btn-secondary'} onClick={() => changePricingMode('profit')} disabled={Boolean(collapsedSections.profit)}>Set Host Profit</button>
+        <button type="button" className={pricingMode === 'retail' ? 'btn-primary' : 'btn-secondary'} onClick={() => changePricingMode('retail')} disabled={Boolean(collapsedSections.profit)}>Set Final Customer Price</button>
       </div>
       {pricingTargetIds.length > 0 && displayedGrades.length ? <>
-        <div className="mt-4 overflow-x-auto rounded-xl border border-[#D5C5AA] bg-white/80"><table className="w-full min-w-[900px] text-left text-xs"><thead className="bg-[#EEE5D9] text-[9px] uppercase tracking-[.15em] text-[#72583D]"><tr><th className="p-3">Edition</th><th className="p-3">Production cost · private</th><th className="p-3">Photographer payout · locked</th><th className="p-3">Host profit · private</th><th className="p-3">Customer retail</th><th className="p-3">{pricingMode === 'profit' ? 'Set Host Profit' : 'Set Final Customer Price'}</th></tr></thead><tbody>{displayedGrades.filter((grade) => Number(grade.grade) <= 4).map((grade) => { const index = Number(grade.grade) - 1; const editableValue = pricingMode === 'profit' ? profitValues[index] : retailValues[index]; return <tr key={grade.grade} className="border-t border-[#EEE5D9]"><td className="p-3 font-semibold">{grades[index]}</td><td className="p-3"><span className="font-semibold">{money(grade.fixed_lab_cost)}</span><small className="mt-1 block text-[9px] text-muted">{grade.lab_cost_is_estimate ? 'Bespoke estimate' : 'V26 supplied rate card · GST inclusive'}</small></td><td className="p-3"><span className="inline-flex items-center gap-1 text-[#365B48]"><LockKeyhole size={11}/>{money(grade.artist_payout_locked)}</span></td><td className="p-3 font-semibold">{money(grade.host_profit)}</td><td className="p-3 font-semibold"><span className="flex flex-wrap items-baseline gap-2">{Number(grade.discount_amount) > 0 && <del className="text-[10px] font-normal text-muted">{money(grade.original_retail_price)}</del>}<span>{money(grade.retail_price)}</span></span>{Number(grade.discount_amount) > 0 && <small className="mt-1 block text-[9px] text-[#8B6847]">After active discount</small>}</td><td className="p-3"><label className="sr-only" htmlFor={`host-pricing-${grade.grade}`}>{pricingMode === 'profit' ? 'Host profit' : 'Final customer price'} for {grades[index]}</label><input id={`host-pricing-${grade.grade}`} className="field max-w-36" type="number" min="0" step="1" value={editableValue ?? ''} onChange={(event) => pricingMode === 'profit' ? setProfitValues((current) => current.map((value, i) => i === index ? event.target.value : value)) : setRetailValues((current) => current.map((value, i) => i === index ? event.target.value : value))}/></td></tr>; })}</tbody></table></div>
+        <div className="mt-4 overflow-x-auto rounded-xl border border-[#D5C5AA] bg-white/80">
+          <table className="w-full min-w-[1240px] text-left text-xs">
+            <thead className="bg-[#EEE5D9] text-[9px] uppercase tracking-[.13em] text-[#72583D]"><tr>
+              <th className="p-3">Edition</th><th className="p-3">Lab cost · private</th><th className="p-3">PACKING COST (₹) · PRIVATE</th><th className="p-3">Total production · private</th><th className="p-3">Photographer payout · locked</th><th className="p-3">Host profit · private</th><th className="p-3">Customer retail</th><th className="p-3">{pricingMode === 'profit' ? 'Set Host Profit' : 'Set Final Customer Price'}</th>
+            </tr></thead>
+            <tbody>{displayedGrades.filter((grade) => Number(grade.grade) <= 4).map((grade) => {
+              const index = Number(grade.grade) - 1;
+              const editableValue = pricingMode === 'profit' ? profitValues[index] : retailValues[index];
+              return <tr key={grade.grade} className="border-t border-[#EEE5D9]">
+                <td className="p-3 font-semibold">{grades[index]}<small className="mt-1 block text-[9px] text-muted">Signature size {SIGNATURE_SIZE_KEYS[grade.grade].replace('x', ' × ')} in</small></td>
+                <td className="p-3 font-semibold">{money(grade.fixed_lab_cost)}</td>
+                <td className="p-3"><input aria-label={`Grade ${grade.grade} signature-size private packing cost`} className="field max-w-32" type="number" min="0" step="1" value={grade.packing_cost ?? 0} disabled={Boolean(collapsedSections.profit)} onChange={(event) => updatePackingCost(grade.grade, SIGNATURE_SIZE_KEYS[grade.grade], event.target.value)}/></td>
+                <td className="p-3 font-semibold">{money(grade.production_cost)}</td>
+                <td className="p-3"><span className="inline-flex items-center gap-1 text-[#365B48]"><LockKeyhole size={11}/>{money(grade.artist_payout_locked)}</span></td>
+                <td className="p-3 font-semibold">{money(grade.host_profit)}</td>
+                <td className="p-3 font-semibold"><span className="flex flex-wrap items-baseline gap-2">{Number(grade.discount_amount) > 0 && <del className="text-[10px] font-normal text-muted">{money(grade.original_retail_price)}</del>}<span>{money(grade.retail_price)}</span></span>{Number(grade.discount_amount) > 0 && <small className="mt-1 block text-[9px] text-[#8B6847]">After active discount</small>}</td>
+                <td className="p-3"><label className="sr-only" htmlFor={`host-pricing-${grade.grade}`}>{pricingMode === 'profit' ? 'Host profit' : 'Final customer price'} for {grades[index]}</label><input id={`host-pricing-${grade.grade}`} className="field max-w-36" type="number" min="0" step="1" value={editableValue ?? ''} disabled={Boolean(collapsedSections.profit)} onChange={(event) => pricingMode === 'profit' ? updateProfitValue(index, event.target.value) : updateRetailValue(index, event.target.value)}/></td>
+              </tr>;
+            })}</tbody>
+          </table>
+        </div>
+        <div className="sticky top-2 z-20 mt-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#C69249] bg-[#F9F4EA]/95 p-3 shadow-sm backdrop-blur">
+          <p className="text-[10px] font-semibold text-[#72583D]">Save the Host margin and all 28 size-wise private packing rates together.</p>
+          <button type="button" className="btn-primary" disabled={Boolean(busy) || !pricingTargetIds.length} onClick={saveProfit} aria-busy={busy === 'profit'}>{spin('profit')} {busy === 'profit' ? 'Saving…' : 'SAVE & LOCK HOST PROFIT'}</button>
+        </div>
         <div className="mt-5 rounded-xl border border-[#D5C5AA] bg-white/80 p-3">
           <div className="mb-3"><h4 className="font-display text-xl">Size-wise production &amp; retail schedule</h4><p className="mt-1 text-[10px] leading-5 text-muted">Each rectangular size uses its own V26 lab cost and default Host margin. The Photographer payout is fixed across sizes within a grade. A Host grade-level pricing override, when saved, applies across that grade’s sizes. Grade V is intentionally excluded.</p></div>
-          <div className="overflow-x-auto"><table className="w-full min-w-[920px] text-left text-[11px]"><thead className="bg-[#EEE5D9] text-[9px] uppercase tracking-[.12em] text-[#72583D]"><tr><th className="p-2.5">Grade</th><th className="p-2.5">Rectangular size</th><th className="p-2.5">Production · private</th><th className="p-2.5">Photographer payout · locked</th><th className="p-2.5">Host profit · private</th><th className="p-2.5">Retail before discount</th><th className="p-2.5">Customer price</th></tr></thead><tbody>{(pricingPreview.sizePricing || []).flatMap((group) => (group.sizes || []).map((size) => <tr key={`${group.grade}-${size.key}`} className="border-t border-[#EEE5D9]"><td className="p-2.5 font-semibold">Grade {['I','II','III','IV'][group.grade - 1]}</td><td className="p-2.5 whitespace-nowrap">{size.size}</td><td className="p-2.5">{money(size.production_cost)}{size.lab_cost_is_estimate && <small className="block text-[9px] text-[#9A6A32]">Estimate</small>}</td><td className="p-2.5 text-[#365B48]">{money(size.photographer_payout_locked)}</td><td className="p-2.5">{money(size.host_profit_after_discount)}{Number(size.discount_amount) > 0 && <small className="block text-[9px] text-muted">Before discount: {money(size.host_profit)}</small>}</td><td className="p-2.5">{money(size.base_retail_price)}</td><td className="p-2.5 font-semibold">{money(size.customer_price)}</td></tr>))}</tbody></table></div>
+          <div className="overflow-x-auto"><table className="w-full min-w-[1320px] text-left text-[11px]">
+            <thead className="bg-[#EEE5D9] text-[9px] uppercase tracking-[.11em] text-[#72583D]"><tr><th className="p-2.5">Grade</th><th className="p-2.5">Rectangular size</th><th className="p-2.5">Lab cost · private</th><th className="p-2.5">PACKING COST (₹) · PRIVATE</th><th className="p-2.5">Total production · private</th><th className="p-2.5">Photographer payout · locked</th><th className="p-2.5">Host profit · private</th><th className="p-2.5">Retail before discount</th><th className="p-2.5">Customer price</th></tr></thead>
+            <tbody>{(pricingPreview.sizePricing || []).flatMap((group) => (group.sizes || []).map((size) => <tr key={`${group.grade}-${size.key}`} className="border-t border-[#EEE5D9]">
+              <td className="p-2.5 font-semibold">Grade {['I','II','III','IV'][group.grade - 1]}</td><td className="p-2.5 whitespace-nowrap">{size.size}</td><td className="p-2.5">{money(size.lab_cost)}{size.lab_cost_is_estimate && <small className="block text-[9px] text-[#9A6A32]">Estimate</small>}</td>
+              <td className="p-2.5"><input aria-label={`Grade ${group.grade} ${size.size} private packing cost`} className="field max-w-28" type="number" min="0" step="1" value={size.packing_cost ?? 0} disabled={Boolean(collapsedSections.profit)} onChange={(event) => updatePackingCost(group.grade, size.key, event.target.value)}/></td>
+              <td className="p-2.5 font-semibold">{money(size.production_cost)}</td><td className="p-2.5 text-[#365B48]">{money(size.photographer_payout_locked)}</td><td className="p-2.5">{money(size.host_profit_after_discount)}{Number(size.discount_amount) > 0 && <small className="block text-[9px] text-muted">Before discount: {money(size.host_profit)}</small>}</td><td className="p-2.5">{money(size.base_retail_price)}</td><td className="p-2.5 font-semibold">{money(size.customer_price)}</td>
+            </tr>))}</tbody>
+          </table></div>
         </div>
-        <div className="mt-3 flex flex-wrap items-center justify-between gap-3"><p className="max-w-3xl text-[10px] leading-5 text-muted">The same Grade I–IV pricing values will be applied only to the {pricingTargetIds.length} selected photograph(s) by {pricingArtistName}. Customer-price mode sets the retail price at each grade’s signature size; the resulting Host profit applies across that grade’s rectangular sizes. A timed discount can reduce Host profit only; the Photographer’s guaranteed payout is never reduced. Grade V retains its separate Host quotation.</p><button type="button" className="btn-primary" disabled={Boolean(busy) || !pricingTargetIds.length} onClick={saveProfit} aria-busy={busy === 'profit'}>{spin('profit')} {busy === 'profit' ? 'Saving…' : `Save Pricing for ${pricingTargetIds.length} Photograph(s)`}</button></div>
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-3"><p className="max-w-3xl text-[10px] leading-5 text-muted">The same Grade I–IV pricing values apply only to the {pricingTargetIds.length} selected photograph(s) by {pricingArtistName}. Switching pricing modes preserves the same retail / Host-profit result. Packing costs are private, included in production totals, and never deducted from the Photographer’s guaranteed payout. Grade V retains its separate Host quotation.</p></div>
         <p className="mt-2 text-[9px] leading-5 text-muted">The V26 supplied lab-cost figures already include 18% GST; GST is not added again. Live insured Shiprocket shipping is calculated separately at checkout. Production costs and Host margins remain private. A saved Host pricing override supersedes the default margin matrix for that selected grade.</p>
       </> : <p className="mt-4 rounded-xl border border-dashed border-[#D5C5AA] p-5 text-sm text-muted">{!pricingArtistId ? 'Choose one Photographer to load only that Photographer’s pricing.' : pricingSelectionMode === 'selected' ? 'Choose one or more photographs in the selector above.' : 'This Photographer has no photography listings to price.'}</p>}
 
@@ -394,22 +503,31 @@ export default function OwnerCommerceSettings({ paintings = [], initialView = 'p
     </section>
 
     <section className="rounded-3xl border border-[#D5C5AA] bg-[#F9F4EA] p-5 md:p-6" hidden={view !== 'photography'}>
-{collapsedSections.honeycomb ? savedSummary('honeycomb', 'Private Production Partner Dispatch', `${honeycomb.email || 'No partner email saved'} · ${honeycomb.pincode || 'No hub pincode saved'}`) : <>
-      <div className="flex items-center gap-3"><span className="rounded-full bg-[#ECE2D0] p-2 text-[#C69249]"><ShieldCheck size={18}/></span><div><p className="eyebrow">Private white-label production routing</p><h3 className="font-display text-2xl">Confidential Photo Production Partners</h3></div></div>
-      <div className="mt-4 grid gap-3 md:grid-cols-2"><label className="label">Photo Stop · Grades I–IV Partner Email<input className="field mt-1" type="email" maxLength={254} value={honeycomb.photoStopEmail} onChange={(event) => setHoneycomb((current) => ({ ...current, photoStopEmail: event.target.value }))} placeholder="Photo Stop production email"/></label><label className="label">Grade V Bespoke Partner Email<input className="field mt-1" type="email" maxLength={254} value={honeycomb.sovereignEmail} onChange={(event) => setHoneycomb((current) => ({ ...current, sovereignEmail: event.target.value }))} placeholder="Sovereign bespoke partner email"/></label><label className="label">Legacy / Shared Partner Email<input className="field mt-1" type="email" maxLength={254} value={honeycomb.email} onChange={(event) => setHoneycomb((current) => ({ ...current, email: event.target.value }))} placeholder="Fallback production email"/></label><label className="label">Production Hub Pincode<input className="field mt-1" inputMode="numeric" maxLength={6} value={honeycomb.pincode} onChange={(event) => setHoneycomb((current) => ({ ...current, pincode: event.target.value.replace(/\D/g, '').slice(0, 6) }))} placeholder="6-digit PIN"/></label><label className="label md:col-span-2">Production Hub Warehouse Address<textarea className="field mt-1 min-h-20" maxLength={1000} value={honeycomb.address} onChange={(event) => setHoneycomb((current) => ({ ...current, address: event.target.value }))} placeholder="Full dispatch / warehouse pickup address"/></label></div>
-      <div className="mt-4 flex flex-wrap justify-end gap-2"><button type="button" className="btn-secondary" disabled={Boolean(busy)} onClick={() => sendTestHoneycomb(3)} aria-busy={busy === 'test-email'}>{spin('test-email')} {busy === 'test-email' ? 'Sending test…' : 'Test Photo Stop Dispatch'}</button><button type="button" className="btn-secondary" disabled={Boolean(busy)} onClick={() => sendTestHoneycomb(5)} aria-busy={busy === 'test-email'}>Test Grade V Bespoke Dispatch</button><button type="button" className="btn-primary" disabled={Boolean(busy)} onClick={saveHoneycomb} aria-busy={busy === 'honeycomb'}>{spin('honeycomb')} {busy === 'honeycomb' ? 'Saving…' : 'Save Honeycomb Details'}</button></div>
-
+      {collapsedSections.photoStop ? savedSummary('photoStop', 'Photo Stop · Grades I–IV Production Partner', `${photoStop.name || 'Photo Stop'} · ${photoStop.email || 'No email saved'} · ${photoStop.pincode || 'No pickup PIN saved'}`) : <>
+        <div className="flex items-center gap-3"><span className="rounded-full bg-[#ECE2D0] p-2 text-[#C69249]"><ShieldCheck size={18}/></span><div><p className="eyebrow">Grades I–IV only · Private dispatch routing</p><h3 className="font-display text-2xl">Photo Stop — Grades I to IV Production Partner Only</h3></div></div>
+        <div className="mt-4 grid gap-3 md:grid-cols-2">
+          <label className="label">Partner Name<input className="field mt-1" maxLength={100} value={photoStop.name} onChange={(event) => setPhotoStop((current) => ({ ...current, name: event.target.value }))}/></label>
+          <label className="label">Photo Stop Partner Email / Gmail<input className="field mt-1" type="email" maxLength={254} value={photoStop.email} onChange={(event) => setPhotoStop((current) => ({ ...current, email: event.target.value }))}/></label>
+          <label className="label">Phone Number<input className="field mt-1" inputMode="tel" value={photoStop.phone} onChange={(event) => setPhotoStop((current) => ({ ...current, phone: event.target.value }))} placeholder="10-digit Indian mobile"/></label>
+          <label className="label">WhatsApp Number<input className="field mt-1" inputMode="tel" value={photoStop.whatsapp} onChange={(event) => setPhotoStop((current) => ({ ...current, whatsapp: event.target.value }))} placeholder="10-digit Indian WhatsApp"/></label>
+          <label className="label md:col-span-2">Production Hub Warehouse Address<textarea className="field mt-1 min-h-20" maxLength={1000} value={photoStop.address} onChange={(event) => setPhotoStop((current) => ({ ...current, address: event.target.value }))}/></label>
+          <label className="label">City<input className="field mt-1" maxLength={100} value={photoStop.city} onChange={(event) => setPhotoStop((current) => ({ ...current, city: event.target.value }))}/></label>
+          <label className="label">State<input className="field mt-1" maxLength={100} value={photoStop.state} onChange={(event) => setPhotoStop((current) => ({ ...current, state: event.target.value }))}/></label>
+          <label className="label">Pickup Pincode<input className="field mt-1" inputMode="numeric" maxLength={6} value={photoStop.pincode} onChange={(event) => setPhotoStop((current) => ({ ...current, pincode: event.target.value.replace(/\D/g, '').slice(0, 6) }))}/></label>
+        </div>
+        <div className="mt-4 flex flex-wrap justify-end gap-2"><button type="button" className="btn-secondary" disabled={Boolean(busy)} onClick={() => sendTestHoneycomb(3)} aria-busy={busy === 'test-email'}>{busy === 'test-email' ? 'Sending test…' : 'Test Photo Stop Dispatch'}</button><button type="button" className="btn-primary" disabled={Boolean(busy)} onClick={savePhotoStop} aria-busy={busy === 'photoStop'}>{spin('photoStop')} {busy === 'photoStop' ? 'Saving…' : 'Save Photo Stop Details'}</button></div>
       </>}
     </section>
 
     <section className="rounded-3xl border border-[#D5C5AA] bg-[#F9F4EA] p-5 md:p-6" hidden={view !== 'photography'}>
 {collapsedSections.grade5 ? savedSummary('grade5', 'Sovereign Museum Edition · Grade V', `24 × 36: ${grade5.small || 'Not configured'} · 36 × 54: ${grade5.large || 'Not configured'}`) : <>
-      <div><p className="eyebrow">Host quotation · one shared 1 of 1 edition</p><h3 className="font-display text-2xl">Sovereign Museum Edition · Grade V</h3></div>
+      <div><p className="eyebrow">Host quotation · one shared 1 of 1 edition</p><h3 className="font-display text-2xl">Sovereign Museum Edition — Grade V (1 of 1) Complete Command Center</h3></div>
+      <div className="mt-4 rounded-2xl border border-[#D5C5AA] bg-white/70 p-4"><p className="eyebrow">Bespoke vendor / master framer · Grade V only</p><div className="mt-3 grid gap-3 md:grid-cols-2"><label className="label">Bespoke Vendor / Master Framer Name<input className="field mt-1" maxLength={100} value={grade5Vendor.name} onChange={(event) => setGrade5Vendor((current) => ({ ...current, name: event.target.value }))}/></label><label className="label">Grade V Vendor Email / Gmail<input className="field mt-1" type="email" maxLength={254} value={grade5Vendor.email} onChange={(event) => setGrade5Vendor((current) => ({ ...current, email: event.target.value }))}/></label><label className="label">Phone Number<input className="field mt-1" inputMode="tel" value={grade5Vendor.phone} onChange={(event) => setGrade5Vendor((current) => ({ ...current, phone: event.target.value }))}/></label><label className="label">WhatsApp Number<input className="field mt-1" inputMode="tel" value={grade5Vendor.whatsapp} onChange={(event) => setGrade5Vendor((current) => ({ ...current, whatsapp: event.target.value }))}/></label><label className="label md:col-span-2">Grade V Warehouse / Studio Address<textarea className="field mt-1 min-h-20" maxLength={1000} value={grade5Vendor.address} onChange={(event) => setGrade5Vendor((current) => ({ ...current, address: event.target.value }))}/></label><label className="label">City<input className="field mt-1" maxLength={100} value={grade5Vendor.city} onChange={(event) => setGrade5Vendor((current) => ({ ...current, city: event.target.value }))}/></label><label className="label">State<input className="field mt-1" maxLength={100} value={grade5Vendor.state} onChange={(event) => setGrade5Vendor((current) => ({ ...current, state: event.target.value }))}/></label><label className="label">Pickup Pincode<input className="field mt-1" inputMode="numeric" maxLength={6} value={grade5Vendor.pincode} onChange={(event) => setGrade5Vendor((current) => ({ ...current, pincode: event.target.value.replace(/\D/g, '').slice(0, 6) }))}/></label></div></div>
       <div className="mt-4 rounded-2xl border border-[#D5C5AA] bg-[#F9F4EA] p-4"><div className="flex flex-wrap items-center justify-between gap-3"><div><p className="text-[9px] font-bold uppercase tracking-[.16em] text-[#72583D]">Public price control</p><p className="mt-1 text-xs text-muted">When unpublished, both size prices stay hidden from collectors and checkout is locked.</p></div><label className="inline-flex items-center gap-2 text-xs font-semibold"><input type="checkbox" checked={grade5.pricesPublished} onChange={(event) => setGrade5((current) => ({ ...current, pricesPublished: event.target.checked }))} className="h-4 w-4 accent-[#A6722E]"/> Published Bespoke Prices</label></div><p className="mt-2 text-[10px] font-bold uppercase tracking-wider">{grade5.pricesPublished ? 'Published prices will display publicly' : 'Bespoke edition · Price yet to be announced'}</p></div>
       <div className="mt-4 grid gap-3 md:grid-cols-3"><label className="label">Collector Scale · 24 × 36 in final price<input className="field mt-1" type="number" min="0" step="100" value={grade5.small} onChange={(event) => setGrade5((current) => ({ ...current, small: event.target.value }))}/></label><label className="label">Monumental Scale · 36 × 54 in final price<input className="field mt-1" type="number" min="0" step="100" value={grade5.large} onChange={(event) => setGrade5((current) => ({ ...current, large: event.target.value }))}/></label><label className="label">Private vendor cost override (optional)<input className="field mt-1" type="number" min="0" step="100" value={grade5.cost} onChange={(event) => setGrade5((current) => ({ ...current, cost: event.target.value }))}/><small className="mt-1 block text-[9px] text-muted">Leave blank to retain the current V26 size-specific production estimates.</small></label></div>
       <label className="label mt-3">Material specification note<textarea className="field mt-1 min-h-20" maxLength={1200} value={grade5.note} onChange={(event) => setGrade5((current) => ({ ...current, note: event.target.value }))}/></label>
       <div className="mt-4 rounded-2xl border border-[#D5C5AA] bg-[#F9F4EA] p-4"><div className="flex items-center justify-between gap-3"><div><p className="text-[9px] font-bold uppercase tracking-[.16em] text-[#72583D]">Approved bespoke frame finishes</p><p className="mt-1 text-[10px] text-muted">Add each finish by name and colour. Up to eight finishes.</p></div><span className="pill">{grade5.finishes.length} / 8</span></div><div className="mt-3 grid gap-2">{grade5.finishes.map((finish) => <div key={finish.id} className="flex items-center gap-3 rounded-xl border border-[#D5C5AA] bg-white/80 p-2"><span className="h-9 w-9 shrink-0 rounded-lg border border-black/15 shadow-inner" style={{ background: finish.color }}/><span className="min-w-0 flex-1 text-xs font-semibold">{finish.name}</span><span className="text-[9px] text-muted">{finish.color}</span><button type="button" className="rounded-full p-2 text-[#8B4C39] hover:bg-red-50" aria-label={`Remove ${finish.name}`} onClick={() => setGrade5((current) => ({ ...current, finishes: current.finishes.filter((item) => item.id !== finish.id) }))}><Trash2 size={14}/></button></div>)}{!grade5.finishes.length && <p className="text-xs text-muted">No bespoke finishes added yet.</p>}</div><div className="mt-3 grid gap-2 sm:grid-cols-[1fr_100px_auto]"><label className="label">Finish name<input className="field mt-1" maxLength={80} value={finishDraft.name} onChange={(event) => setFinishDraft((current) => ({ ...current, name: event.target.value }))} placeholder="e.g. Burnished Bronze"/></label><label className="label">Colour<input className="mt-1 h-11 w-full cursor-pointer rounded-lg border border-[#D5C5AA] bg-white p-1" type="color" value={finishDraft.color} onChange={(event) => setFinishDraft((current) => ({ ...current, color: event.target.value }))}/></label><button type="button" className="btn-secondary self-end" disabled={grade5.finishes.length >= 8} onClick={addGrade5Finish}><Plus size={14}/> Add Frame Finish</button></div></div>
-      <div className="mt-3 flex justify-end"><button type="button" className="btn-primary" disabled={Boolean(busy)} onClick={saveGrade5} aria-busy={busy === 'grade5'}>{spin('grade5')} {busy === 'grade5' ? 'Saving…' : 'Save Sovereign Configuration'}</button></div>
+      <div className="mt-3 flex flex-wrap justify-end gap-2"><button type="button" className="btn-secondary" disabled={Boolean(busy)} onClick={() => sendTestHoneycomb(5)} aria-busy={busy === 'test-email'}>{busy === 'test-email' ? 'Sending test…' : 'Test Grade V Bespoke Dispatch'}</button><button type="button" className="btn-primary" disabled={Boolean(busy)} onClick={saveGrade5} aria-busy={busy === 'grade5'}>{spin('grade5')} {busy === 'grade5' ? 'Saving…' : 'Save Sovereign Configuration'}</button></div>
       <p className="mt-2 text-[10px] leading-5 text-muted">The two Sovereign sizes share one edition counter. Vendor cost, material notes and finishes remain private to Host APIs.</p>
 
       </>}
@@ -417,11 +535,11 @@ export default function OwnerCommerceSettings({ paintings = [], initialView = 'p
 
     <section className="rounded-3xl border border-[#D5C5AA] bg-[#F9F4EA] p-5 md:p-6" hidden={view !== 'discounts'}>
       <div><p className="eyebrow">Host-controlled multi-work offers</p><h3 className="font-display text-2xl">Curated Series / Bundle Discounts</h3><p className="mt-1 text-xs leading-5 text-muted">Apply discounts to the Host margin only. Original Artist payouts stay guaranteed and unchanged.</p></div>
-      <div className="mt-4 grid gap-3 md:grid-cols-2"><label className="label">Offer name<input className="field mt-1" maxLength={100} value={bundleDraft.name} onChange={(event) => setBundleDraft((current) => ({ ...current, name: event.target.value }))} placeholder="e.g. The Bengal Monsoon Series"/></label><label className="label">Works category<select className="field mt-1" value={bundleDraft.category} onChange={(event) => setBundleDraft((current) => ({ ...current, category: event.target.value, artwork_ids: [] }))}><option value="Photography">Fine-Art Photography</option><option value="Painting">Original Paintings</option></select></label><label className="label">Bundle type<select className="field mt-1" value={bundleDraft.mode} onChange={(event) => setBundleDraft((current) => ({ ...current, mode: event.target.value, artwork_ids: [] }))}><option value="series">Selected curated series</option><option value="any">Buy any works together</option></select></label><label className="label">Minimum works required<select className="field mt-1" value={bundleDraft.minimum_quantity} onChange={(event) => setBundleDraft((current) => ({ ...current, minimum_quantity: event.target.value }))}><option value="2">Buy any 2+ works together</option><option value="3">Buy any 3+ works together</option><option value="4">Buy any 4+ works together</option><option value="5">Buy any 5+ works together</option></select></label><label className="label">Series / Bundle Discount (%)<input className="field mt-1" type="number" min="0.01" max="100" step="0.5" value={bundleDraft.discount_percent} onChange={(event) => setBundleDraft((current) => ({ ...current, discount_percent: event.target.value }))}/></label><label className="inline-flex items-center gap-3 self-end rounded-xl border border-[#D5C5AA] bg-[#F9F4EA] p-3 text-xs font-semibold"><input type="checkbox" checked={bundleDraft.enabled} onChange={(event) => setBundleDraft((current) => ({ ...current, enabled: event.target.checked }))} className="h-4 w-4 accent-[#A6722E]"/> Offer ON</label></div>
+      <div className="mt-4 grid gap-3 md:grid-cols-2"><label className="label">Offer name<input className="field mt-1" maxLength={100} value={bundleDraft.name} onChange={(event) => setBundleDraft((current) => ({ ...current, name: event.target.value }))} placeholder="e.g. The Bengal Monsoon Series"/></label><label className="label">Works category<select className="field mt-1" value={bundleDraft.category} onChange={(event) => setBundleDraft((current) => ({ ...current, category: event.target.value, artwork_ids: [] }))}><option value="Photography">Fine-Art Photography</option><option value="Painting">Original Paintings</option></select></label><label className="label">Bundle type<select className="field mt-1" value={bundleDraft.mode} onChange={(event) => setBundleDraft((current) => ({ ...current, mode: event.target.value, artwork_ids: [] }))}><option value="series">Selected curated series</option><option value="any">Buy any works together</option></select></label><label className="label">Minimum works required<select className="field mt-1" value={bundleDraft.minimum_quantity} onChange={(event) => setBundleDraft((current) => ({ ...current, minimum_quantity: event.target.value }))}><option value="2">Buy any 2+ works together</option><option value="3">Buy any 3+ works together</option><option value="4">Buy any 4+ works together</option><option value="5">Buy any 5+ works together</option></select></label><label className="label">Series / Bundle Discount (%)<input className="field mt-1" type="number" min="0.01" max="100" step="0.5" value={bundleDraft.discount_percent} onChange={(event) => setBundleDraft((current) => ({ ...current, discount_percent: event.target.value }))}/></label><label className="label">Availability<select className="field mt-1" value={bundleDraft.availability_mode} onChange={(event) => setBundleDraft((current) => ({ ...current, availability_mode: event.target.value }))}><option value="individual_and_bundle">Individual + bundled</option><option value="bundle_only">Bundle only · cannot buy alone</option></select></label><label className="inline-flex items-center gap-3 self-end rounded-xl border border-[#D5C5AA] bg-[#F9F4EA] p-3 text-xs font-semibold"><input type="checkbox" checked={bundleDraft.enabled} onChange={(event) => setBundleDraft((current) => ({ ...current, enabled: event.target.checked }))} className="h-4 w-4 accent-[#A6722E]"/> Offer ON</label></div>
       {bundleDraft.mode === 'series' && <div className="mt-3 rounded-xl border border-[#D5C5AA] bg-[#F9F4EA] p-3"><p className="text-[9px] font-bold uppercase tracking-wider text-[#72583D]">Select the works in this series</p><div className="mt-2 max-h-56 overflow-y-auto">{snapshot.artworks.filter((item) => item.category === bundleDraft.category).map((item) => <label key={item.id} className="flex cursor-pointer items-center gap-3 border-b border-[#E6DACA] py-2 text-xs"><input type="checkbox" checked={bundleDraft.artwork_ids.includes(item.id)} onChange={(event) => setBundleDraft((current) => ({ ...current, artwork_ids: event.target.checked ? [...new Set([...current.artwork_ids, item.id])] : current.artwork_ids.filter((id) => id !== item.id) }))} className="h-4 w-4 accent-[#A6722E]"/><span className="min-w-0 flex-1">{item.title}</span><small className="text-muted">{item.artist_name}</small></label>)}</div><p className="mt-2 text-[10px] text-muted">{bundleDraft.artwork_ids.length} selected · choose at least two works.</p></div>}
       <div className="mt-3 grid gap-3 md:grid-cols-2"><label className="label">Start date &amp; time (optional)<input className="field mt-1" type="datetime-local" value={bundleDraft.starts} onChange={(event) => setBundleDraft((current) => ({ ...current, starts: event.target.value }))}/></label><label className="label">End date &amp; time (optional)<input className="field mt-1" type="datetime-local" value={bundleDraft.ends} onChange={(event) => setBundleDraft((current) => ({ ...current, ends: event.target.value }))}/></label></div>
-      <div className="mt-4 flex flex-wrap justify-end gap-2"><button type="button" className="btn-secondary" onClick={() => { setEditingBundle(''); setBundleDraft({ id: '', name: '', category: 'Photography', mode: 'series', minimum_quantity: '2', discount_percent: '10', enabled: true, starts: '', ends: '', artwork_ids: [] }); }}>Clear</button><button type="button" className="btn-primary" disabled={Boolean(busy)} onClick={saveBundle} aria-busy={busy === 'bundle'}>{spin('bundle')} {editingBundle ? 'Update Bundle Offer' : 'Save Bundle Offer'}</button></div>
-      <div className="mt-4 grid gap-2">{snapshot.bundle_discounts.map((rule) => <article key={rule.id} className="flex flex-wrap items-center gap-3 rounded-xl border border-[#D5C5AA] bg-[#F9F4EA] p-3"><div className="min-w-0 flex-1"><p className="text-xs font-semibold">{rule.name || 'Curated bundle'} · {rule.discount_percent}% DISCOUNT</p><p className="mt-1 text-[10px] text-muted">{rule.category} · {rule.artwork_ids?.length ? `${rule.artwork_ids.length} selected works` : 'Any works'} · Buy {rule.minimum_quantity}+ · {rule.enabled ? 'ON' : 'OFF'}</p></div><button type="button" className="btn-secondary" onClick={() => editBundle(rule)}>Edit</button><button type="button" className="rounded-full p-2 text-[#8B4C39] hover:bg-red-50" aria-label={`Delete ${rule.name || 'bundle'}`} onClick={() => deleteBundle(rule.id)}><Trash2 size={14}/></button></article>)}{!snapshot.bundle_discounts.length && <p className="text-xs text-muted">No series or bundle offers have been saved.</p>}</div>
+      <div className="mt-4 flex flex-wrap justify-end gap-2"><button type="button" className="btn-secondary" onClick={() => { setEditingBundle(''); setBundleDraft({ id: '', name: '', category: 'Photography', mode: 'series', minimum_quantity: '2', discount_percent: '10', availability_mode: 'individual_and_bundle', enabled: true, starts: '', ends: '', artwork_ids: [] }); }}>Clear</button><button type="button" className="btn-primary" disabled={Boolean(busy)} onClick={saveBundle} aria-busy={busy === 'bundle'}>{spin('bundle')} {editingBundle ? 'Update Bundle Offer' : 'Save Bundle Offer'}</button></div>
+      <div className="mt-4 grid gap-2">{snapshot.bundle_discounts.map((rule) => <article key={rule.id} className="flex flex-wrap items-center gap-3 rounded-xl border border-[#D5C5AA] bg-[#F9F4EA] p-3"><div className="min-w-0 flex-1"><p className="text-xs font-semibold">{rule.name || 'Curated bundle'} · {rule.discount_percent}% DISCOUNT</p><p className="mt-1 text-[10px] text-muted">{rule.category} · {rule.artwork_ids?.length ? `${rule.artwork_ids.length} selected works` : 'Any works'} · Buy {rule.minimum_quantity}+ · {rule.availability_mode === 'bundle_only' ? 'Bundle only' : 'Individual + bundled'} · {rule.enabled ? 'ON' : 'OFF'}</p></div><button type="button" className="btn-secondary" onClick={() => editBundle(rule)}>Edit</button><button type="button" className="rounded-full p-2 text-[#8B4C39] hover:bg-red-50" aria-label={`Delete ${rule.name || 'bundle'}`} onClick={() => deleteBundle(rule.id)}><Trash2 size={14}/></button></article>)}{!snapshot.bundle_discounts.length && <p className="text-xs text-muted">No series or bundle offers have been saved.</p>}</div>
     </section>
 
     <section className="rounded-3xl border border-[#D5C5AA] bg-[#F9F4EA] p-5 md:p-6" hidden={view !== 'discounts'}>
@@ -434,5 +552,12 @@ export default function OwnerCommerceSettings({ paintings = [], initialView = 'p
 
       </>}
     </section>
+    </div>
+    {(!workspaceVisible || view !== 'photography' || collapsedSections.profit) && (
+      <div className="fixed bottom-4 left-1/2 z-[80] flex w-[min(94vw,720px)] -translate-x-1/2 flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#C69249] bg-[#18221D] px-4 py-3 text-[#FAF3E3] shadow-[0_14px_42px_rgba(20,25,20,.28)]">
+        <span className="text-[10px] font-semibold uppercase tracking-[.12em]">Private Host pricing · Photographer payout remains locked</span>
+        <button type="button" className="inline-flex items-center gap-2 rounded-full bg-[#C69249] px-4 py-2 text-[10px] font-bold uppercase tracking-wider text-[#231F1E] disabled:cursor-not-allowed disabled:opacity-50" disabled={Boolean(busy) || !pricingTargetIds.length} onClick={saveProfit} aria-busy={busy === 'profit'}>{spin('profit')} {busy === 'profit' ? 'Saving…' : 'SAVE & LOCK HOST PROFIT'}</button>
+      </div>
+    )}
   </section>;
 }

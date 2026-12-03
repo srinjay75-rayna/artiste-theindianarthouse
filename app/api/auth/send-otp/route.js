@@ -477,7 +477,7 @@ Artiste™ Support`,
 <html>
 <body style="margin:0;background:#ECE2D0;font-family:Arial,sans-serif;color:#2e2924;padding:28px 12px">
 <div style="max-width:520px;margin:0 auto;background:#F9F4EA;border:1px solid #D5C5AA;border-radius:18px;padding:32px">
-<div style="font-family:Georgia,serif;font-size:26px;letter-spacing:.08em">Artiste™</div><div style="margin-top:4px;font-size:9px;letter-spacing:2px;text-transform:uppercase;color:#8B7354">The Indian Art House™</div>
+<div style="font-family:Georgia,serif;font-size:26px;letter-spacing:.08em">Artiste™</div><div style="margin-top:4px;font-size:9px;letter-spacing:2px;text-transform:uppercase;color:#8B7354">The Indian Art House</div>
 <p style="color:#756b60;font-size:13px;margin:22px 0 8px">
 ${safeName === 'there' ? 'Your secure verification code' : `Hello ${safeName},`}
 </p>

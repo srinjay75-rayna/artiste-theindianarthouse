@@ -1,7 +1,8 @@
 import { NextResponse } from 'next/server';
 import crypto from 'node:crypto';
 import { requireServiceRole } from '@/lib/supabase';
-import { getCourierRatesByPickup, groupPaintingsByPickup } from '@/lib/shiprocket';
+import { ensureShiprocketPickupLocation, getCourierRatesByPickup, groupPaintingsByPickup } from '@/lib/shiprocket';
+import { photographyPartnerForGrade, validatePhotographyPartner } from '@/lib/photography-partners';
 import { getUserFromRequest } from '@/lib/auth-server';
 import { normaliseIndianPhone } from '@/lib/india-address';
 import { calculatePartnerPackingCharge } from '@/lib/packing';
@@ -51,7 +52,7 @@ export async function POST(request) {
     const archivalPrintById = new Map(requestedItems.map((item) => [String(item.paintingId || item.id || '').trim(), Boolean(item.archival_print_requested)]));
     const photographyGradeById = new Map(requestedItems.map((item) => [String(item.paintingId || item.id || '').trim(), Number(item.edition_grade || 1)]));
     const photographySizeById = new Map(requestedItems.map((item) => [String(item.paintingId || item.id || '').trim(), String(item.edition_size_option || '')]));
-    const photographyFrameById = new Map(requestedItems.map((item) => [String(item.paintingId || item.id || '').trim(), { name: String(item.frame_finish_name || '').trim(), color: String(item.frame_finish_color || '').trim() }]));
+    const photographyFrameById = new Map(requestedItems.map((item) => [String(item.paintingId || item.id || '').trim(), { name: String(item.frame_finish_name || '').trim(), color: String(item.frame_finish_color || '').trim(), innerLip: String(item.frame_finish_inner_lip || '').trim(), profile: String(item.frame_finish_profile || '').trim() }]));
     if (!ids.length || ids.length > 20 || ids.some((id) => !/^[0-9a-f-]{20,40}$/i.test(id))) {
       return NextResponse.json({ error: 'Your cart is empty or contains an invalid artwork.' }, { status: 400 });
     }
@@ -108,7 +109,7 @@ export async function POST(request) {
     const payoutMap = new Map((payoutAccounts || []).map((account) => [account.artist_id, account]));
     const originMap = new Map((legacyOrigins || []).map((origin) => [origin.painting_id, origin]));
 
-    const enrichedPaintings = paintings.map((painting) => {
+    const enrichedPaintings = await Promise.all(paintings.map(async (painting) => {
       if (painting.artist_id) {
         const artist = artistMap.get(painting.artist_id);
         if (!artist || !artist.is_approved) throw new Error(`The Artist “${painting.title}” is not currently approved.`);
@@ -131,7 +132,7 @@ export async function POST(request) {
           }
           const pricing = grade.grade === 5
             ? calculateSovereignPhotographyPricing(gradeOneFee, sizeOption === 'large' ? 'large' : 'smaller', globalCommerce || {}, { discountPercent: discountActive ? discountSettings.percent : 0 })
-            : calculatePhotographySizePricing(grade.grade, sizeOption, gradeOneFee, { hostProfitOverrides: effectiveHostProfitOverrides(commerceSettings), discountPercent: discountActive ? discountSettings.percent : 0 });
+            : calculatePhotographySizePricing(grade.grade, sizeOption, gradeOneFee, { hostProfitOverrides: effectiveHostProfitOverrides(commerceSettings), discountPercent: discountActive ? discountSettings.percent : 0, packingCostsByGradeSize: globalCommerce?.photography_packing_costs_by_grade_size || {} });
           if (!pricing) throw new Error(grade.grade === 5 ? 'The Sovereign Edition has not yet been configured by the Host.' : 'The selected photography edition price is unavailable.');
           let selectedWidth = null; let selectedHeight = null;
           if (grade.grade <= 4) {
@@ -154,23 +155,32 @@ export async function POST(request) {
           if (grade.grade === 4 && !selectedFrame) throw new Error('Choose an approved Grade IV floating-frame finish before checkout.');
           const selectedGrade = grade.grade === 5 ? { ...grade, size: sizeOption === 'large' ? '36 × 54 Inches' : '24 × 36 Inches' } : { ...grade, size: `${selectedWidth} × ${selectedHeight} Inches` };
           const selectedPackage = grade.grade <= 4 ? { ...grade.package, weight: Math.max(1, money(grade.package.weight * Math.sqrt((selectedWidth * selectedHeight) / (({ 1: 12*18, 2: 16*24, 3: 24*36, 4: 36*48 })[grade.grade])))), length_cm: Math.ceil(Math.max(selectedWidth, selectedHeight) * 2.54 + (grade.grade === 2 || grade.grade === 4 ? 18 : 8)), breadth_cm: Math.ceil(Math.min(selectedWidth, selectedHeight) * 2.54 + (grade.grade === 2 || grade.grade === 4 ? 18 : 8)) } : grade.package;
-          const printPin = String(globalCommerce?.honeycomb_hub_pincode || process.env.PRINT_LAB_PICKUP_PIN || '').trim();
-          if (!/^\d{6}$/.test(printPin)) throw new Error('PRINT_LAB_PICKUP_PIN must be configured as a valid 6-digit PIN code before photography checkout can continue.');
+          const partner = validatePhotographyPartner(photographyPartnerForGrade(globalCommerce || {}, grade.grade));
+          const shiprocketPickup = await ensureShiprocketPickupLocation(partner);
+          const printPin = partner.pincode;
+          const pickupSnapshot = {
+            pickup_contact_name: partner.name,
+            pickup_phone: partner.phone,
+            pickup_address: partner.address,
+            pickup_landmark: '',
+            pickup_locality: '',
+            pickup_city: partner.city,
+            pickup_state: partner.state,
+            pickup_pincode: partner.pincode,
+            pickup_location: shiprocketPickup.pickupLocation,
+            partner_type: partner.type,
+          };
           return {
             ...painting, price: pricing.collector_price, weight_kg: selectedPackage.weight,
             length_cm: selectedPackage.length_cm, breadth_cm: selectedPackage.breadth_cm, height_cm: selectedPackage.height_cm,
             artist_name: artist.artist_name, creator_role: 'Photographer', is_founding_artist: false,
             commission_rate: 0, print_lab_managed: true, packing_mode: 'self', photographyPricing: pricing, selectedPhotographyGrade: selectedGrade,
             photographySizeOption: sizeOption, photographyWidth: selectedWidth, photographyHeight: selectedHeight, photographyFrameFinish: selectedFrame || null,
-            pickup_pincode: printPin, pickup_location: process.env.PRINT_LAB_PICKUP_LOCATION || 'Primary',
-            pickup_city: process.env.PRINT_LAB_PICKUP_CITY || '', pickup_state: process.env.PRINT_LAB_PICKUP_STATE || '',
+            pickup_pincode: printPin, pickup_location: shiprocketPickup.pickupLocation,
+            pickup_city: partner.city, pickup_state: partner.state,
             dispatchSnapshot: {
-              dispatch_type: 'print_lab', artist_id: null, artist_name: 'Artiste™ Print Lab', creator_role: 'Photographer',
-              pickup_contact_name: process.env.PRINT_LAB_PICKUP_CONTACT || 'Artiste™ Print Lab',
-              pickup_phone: process.env.PRINT_LAB_PICKUP_PHONE || '', pickup_address: globalCommerce?.honeycomb_hub_warehouse_address || process.env.PRINT_LAB_PICKUP_ADDRESS || '',
-              pickup_landmark: process.env.PRINT_LAB_PICKUP_LANDMARK || '', pickup_locality: process.env.PRINT_LAB_PICKUP_LOCALITY || '',
-              pickup_city: process.env.PRINT_LAB_PICKUP_CITY || '', pickup_state: process.env.PRINT_LAB_PICKUP_STATE || '',
-              pickup_pincode: printPin, pickup_location: process.env.PRINT_LAB_PICKUP_LOCATION || 'Primary', payout_info: {},
+              dispatch_type: 'print_lab', artist_id: null, artist_name: partner.name || 'Artiste™ Print Partner', creator_role: 'Photographer',
+              ...pickupSnapshot, payout_info: {},
             },
           };
         }
@@ -204,7 +214,7 @@ export async function POST(request) {
       const pickupLocation = legacy?.pickup_location || process.env.SHIPROCKET_PICKUP_LOCATION || 'Primary';
       if (!/^\d{6}$/.test(String(pickupPincode))) throw new Error(`No valid pickup PIN code is configured for “${painting.title}”.`);
       return { ...painting, creator_role: 'Painter', artist_name: painting.artist_name || 'Artiste™ Studio', pickup_pincode: pickupPincode, pickup_location: pickupLocation, dispatchSnapshot: { artist_id: null, artist_name: 'Artiste™ Studio', pickup_contact_name: 'Artiste™ Studio', pickup_phone: process.env.PICKUP_PHONE || '', pickup_address: process.env.PICKUP_ADDRESS || '', pickup_landmark: '', pickup_locality: process.env.PICKUP_LOCALITY || '', pickup_city: process.env.PICKUP_CITY || '', pickup_state: process.env.PICKUP_STATE || '', pickup_pincode: pickupPincode, pickup_location: pickupLocation, payout_info: null } };
-    });
+    }));
     const bundleAdjusted = applyCuratedBundleDiscounts(enrichedPaintings, bundleRules || []);
     enrichedPaintings.splice(0, enrichedPaintings.length, ...bundleAdjusted);
     for (const painting of enrichedPaintings) {
@@ -300,7 +310,7 @@ export async function POST(request) {
         delivery_format_other: painting.delivery_format_other || '',
         packing_mode: isPhotographerPrint ? 'print_lab' : (painting.packing_mode || 'self'),
         partner_packing_amount: money(painting.partner_packing_amount),
-        pickup_snapshot: { pickup_contact_name: painting.dispatchSnapshot?.pickup_contact_name || painting.artist_name || 'Artiste™ Studio', artist_name: painting.artist_name || 'Artiste™ Studio', pickup_phone: painting.dispatchSnapshot?.pickup_phone || '', pickup_address: painting.dispatchSnapshot?.pickup_address || '', pickup_landmark: painting.dispatchSnapshot?.pickup_landmark || '', pickup_locality: painting.dispatchSnapshot?.pickup_locality || '', pickup_city: painting.dispatchSnapshot?.pickup_city || '', pickup_state: painting.dispatchSnapshot?.pickup_state || '', pickup_pincode: painting.pickup_pincode },
+        pickup_snapshot: { pickup_contact_name: painting.dispatchSnapshot?.pickup_contact_name || painting.artist_name || 'Artiste™ Studio', artist_name: painting.artist_name || 'Artiste™ Studio', pickup_phone: painting.dispatchSnapshot?.pickup_phone || '', pickup_address: painting.dispatchSnapshot?.pickup_address || '', pickup_landmark: painting.dispatchSnapshot?.pickup_landmark || '', pickup_locality: painting.dispatchSnapshot?.pickup_locality || '', pickup_city: painting.dispatchSnapshot?.pickup_city || '', pickup_state: painting.dispatchSnapshot?.pickup_state || '', pickup_pincode: painting.pickup_pincode, pickup_location: painting.pickup_location || '', partner_type: painting.dispatchSnapshot?.partner_type || '' },
         certificate_id: painting.certificate_id || '',
         price,
         platform_fee: platformFee,
@@ -329,6 +339,8 @@ export async function POST(request) {
         edition_height_inches: isPhotographerPrint ? (painting.photographyHeight || null) : null,
         frame_finish_name: isPhotographerPrint ? (painting.photographyFrameFinish?.name || '') : '',
         frame_finish_color: isPhotographerPrint ? (painting.photographyFrameFinish?.color || '') : '',
+        frame_finish_inner_lip: isPhotographerPrint ? (painting.photographyFrameFinish?.innerLip || '') : '',
+        frame_finish_profile: isPhotographerPrint ? (painting.photographyFrameFinish?.profile || '') : '',
         edition_limit: isPhotographerPrint ? painting.selectedPhotographyGrade.edition : null,
         edition_number: null,
         substrate_specs: isPhotographerPrint ? painting.selectedPhotographyGrade.substrate : '',
@@ -338,7 +350,7 @@ export async function POST(request) {
         high_res_image_url: (Array.isArray(painting.gallery_images) && painting.gallery_images[0]) || painting.image_url || '',
         high_res_storage_path: painting.high_res_storage_path || (Array.isArray(painting.master_storage_paths) ? painting.master_storage_paths[0] : '') || '',
         photography_grade_one_artist_fee: isPhotographerPrint ? money(painting.artist_fee_grade_1) : null,
-        print_lab_pickup_pincode: isPhotographerPrint ? String(process.env.PRINT_LAB_PICKUP_PIN || '') : '',
+        print_lab_pickup_pincode: isPhotographerPrint ? String(painting.pickup_pincode || '') : '',
         artist_id: painting.artist_id,
         artist_name: painting.artist_name || 'Artiste™ Studio',
         creator_role: creatorRole,

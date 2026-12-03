@@ -11,6 +11,8 @@ export const dynamic = 'force-dynamic';
 
 const money = (value) => Math.round(Number(value || 0) * 100) / 100;
 const settingFields = [1, 2, 3, 4, 5].map((grade) => `host_profit_grade_${grade}`);
+const signatureSizeKeys = { 1: '12x18', 2: '16x24', 3: '24x36', 4: '36x48' };
+const packingCostKeys = [1, 2, 3, 4].flatMap((grade) => PHOTOGRAPHY_SIZE_OPTIONS.map((size) => `${grade}_${size.key}`));
 
 function sovereignSummary(artist, size, global) {
   if (!artist || !global?.grade_5_prices_published) return null;
@@ -113,6 +115,8 @@ export async function GET(request) {
       grade: row.grade,
       fixed_lab_cost: money(row.lab_cost),
       artist_payout_locked: money(row.artist_payout),
+      packing_cost: money(row.packing_cost),
+      production_cost: money(row.production_cost ?? (Number(row.lab_cost || 0) + Number(row.packing_cost || 0))),
       host_profit: money(row.host_profit_before_discount),
       host_profit_after_discount: money(row.host_profit),
       retail_price: money(row.collector_price),
@@ -124,6 +128,7 @@ export async function GET(request) {
     const globalGrades = toHostRows(calculatePhotographyPricing(1000, {
       hostProfitOverrides: effectiveHostProfitOverrides({ global, artwork: {} }),
       discountPercent: isDiscountCurrentlyActive(globalDiscount) ? globalDiscount.percent : 0,
+      packingCostsByGradeSize: global.photography_packing_costs_by_grade_size || {},
     }));
     const artworks = (paintingsResult.data || []).map((painting) => {
       const artist = artistMap.get(String(painting.artist_id));
@@ -146,10 +151,12 @@ export async function GET(request) {
         const pricing = calculatePhotographyPricing(fee, {
           hostProfitOverrides: effectiveHostProfitOverrides(artworkSettingsBundle),
           discountPercent: isDiscountCurrentlyActive(artworkDiscount) ? artworkDiscount.percent : 0,
+          packingCostsByGradeSize: global.photography_packing_costs_by_grade_size || {},
         });
         const globalPricing = calculatePhotographyPricing(fee, {
           hostProfitOverrides: effectiveHostProfitOverrides({ global, artwork: {} }),
           discountPercent: isDiscountCurrentlyActive(globalDiscount) ? globalDiscount.percent : 0,
+          packingCostsByGradeSize: global.photography_packing_costs_by_grade_size || {},
         });
         const discountPercent = isDiscountCurrentlyActive(artworkDiscount) ? artworkDiscount.percent : 0;
         const globalDiscountPercent = isDiscountCurrentlyActive(globalDiscount) ? globalDiscount.percent : 0;
@@ -161,11 +168,14 @@ export async function GET(request) {
             const row = calculatePhotographySizePricing(gradeNumber, size.key, fee, {
               hostProfitOverrides: effectiveHostProfitOverrides(artworkSettingsBundle),
               discountPercent,
+              packingCostsByGradeSize: global.photography_packing_costs_by_grade_size || {},
             });
             return {
               key: size.key,
               size: size.size,
-              production_cost: money(row.lab_cost),
+              lab_cost: money(row.lab_cost),
+              packing_cost: money(row.packing_cost),
+              production_cost: money(row.production_cost),
               photographer_payout_locked: money(row.artist_payout),
               host_profit: money(row.host_profit_before_discount),
               host_profit_after_discount: money(row.host_profit),
@@ -223,8 +233,10 @@ export async function POST(request) {
       const category = String(source.category || '');
       const minimum = Number(source.minimum_quantity);
       const percent = Number(source.discount_percent);
+      const availabilityMode = String(source.availability_mode || 'individual_and_bundle');
       const artworkIds = Array.isArray(source.artwork_ids) ? [...new Set(source.artwork_ids.map((id) => String(id).trim()))] : [];
       if (!name || name.length > 100) throw new Error('Enter a bundle offer name of 1–100 characters.');
+      if (!['individual_and_bundle', 'bundle_only'].includes(availabilityMode)) throw new Error('Choose whether works are available individually and in bundles, or bundles only.');
       if (!['Photography', 'Painting'].includes(category)) throw new Error('Choose Fine-Art Photography or Original Paintings for this bundle.');
       if (!Number.isInteger(minimum) || minimum < 2 || minimum > 20) throw new Error('Bundle minimum quantity must be between 2 and 20 works.');
       if (!Number.isFinite(percent) || percent <= 0 || percent > 100) throw new Error('Bundle discount must be greater than 0% and no more than 100%.');
@@ -239,7 +251,7 @@ export async function POST(request) {
       }
       const id = String(source.id || '').trim();
       if (id && !/^[0-9a-f-]{20,40}$/i.test(id)) throw new Error('Invalid bundle offer identifier.');
-      const row = { ...(id ? { id } : {}), name, category, minimum_quantity: minimum, discount_percent: percent, enabled: Boolean(source.enabled), starts_at: startsAt, ends_at: endsAt, artwork_ids: artworkIds, updated_at: new Date().toISOString() };
+      const row = { ...(id ? { id } : {}), name, category, minimum_quantity: minimum, discount_percent: percent, enabled: Boolean(source.enabled), starts_at: startsAt, ends_at: endsAt, artwork_ids: artworkIds, availability_mode: availabilityMode, updated_at: new Date().toISOString() };
       const { data, error } = await supabase.from('curated_bundle_discounts').upsert(row, { onConflict: 'id' }).select('*').single();
       if (error) throw error;
       return NextResponse.json({ ok: true, bundle: data, message: 'Curated series / bundle discount saved.' });
@@ -260,12 +272,24 @@ export async function POST(request) {
         await saveSettingsRow(supabase, 'photography_global_settings', 'id', 1, patch);
         return NextResponse.json({ ok: true, message: 'Painting discount settings saved successfully.', saved_at: patch.painting_discount_saved_at });
       }
-      for (const [key, max] of [['honeycomb_partner_email', 254], ['photo_stop_partner_email', 254], ['grade_5_bespoke_partner_email', 254], ['honeycomb_hub_warehouse_address', 1000], ['honeycomb_hub_pincode', 6]]) {
+      const partnerTextFields = [
+        ['photo_stop_partner_name', 100], ['photo_stop_partner_email', 254], ['photo_stop_partner_phone', 20], ['photo_stop_partner_whatsapp', 20],
+        ['photo_stop_partner_warehouse_address', 1000], ['photo_stop_partner_city', 100], ['photo_stop_partner_state', 100], ['photo_stop_partner_pincode', 6],
+        ['grade_5_vendor_name', 100], ['grade_5_bespoke_partner_email', 254], ['grade_5_vendor_phone', 20], ['grade_5_vendor_whatsapp', 20],
+        ['grade_5_vendor_warehouse_address', 1000], ['grade_5_vendor_city', 100], ['grade_5_vendor_state', 100], ['grade_5_vendor_pincode', 6],
+      ];
+      for (const [key, max] of partnerTextFields) {
         if (body[key] === undefined) continue;
-        const value = String(body[key] || '').trim();
+        let value = String(body[key] || '').trim();
         if (value.length > max) throw new Error(`${key.replaceAll('_', ' ')} is too long.`);
         if (key.endsWith('_email') && value && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) throw new Error(`Enter a valid ${key.replaceAll('_', ' ')}.`);
-        if (key === 'honeycomb_hub_pincode' && value && !/^\d{6}$/.test(value)) throw new Error('Honeycomb Hub Pincode must contain six digits.');
+        if (key.endsWith('_phone') || key.endsWith('_whatsapp')) {
+          const digits = value.replace(/\D/g, '');
+          const local = digits.startsWith('91') && digits.length === 12 ? digits.slice(2) : digits;
+          if (value && !/^[6-9]\d{9}$/.test(local)) throw new Error(`${key.replaceAll('_', ' ')} must be a valid 10-digit Indian mobile number.`);
+          value = value ? `91${local}` : '';
+        }
+        if (key.endsWith('_pincode') && value && !/^\d{6}$/.test(value)) throw new Error(`${key.replaceAll('_', ' ')} must contain six digits.`);
         patch[key] = value;
       }
       if (body.occasion_banner_message !== undefined) {
@@ -334,7 +358,13 @@ export async function POST(request) {
         throw new Error('One or more selected photographs do not belong to this Photographer. Refresh the list and try again.');
       }
       const fee = validateGradeOneArtistFee(artist.grade_1_artist_fee ?? 1000, Boolean(artist.experience_years_15_plus));
-      const baseline = calculatePhotographyPricing(fee);
+      const packingCostsByGradeSize = body.packing_costs_by_grade_size && typeof body.packing_costs_by_grade_size === 'object' && !Array.isArray(body.packing_costs_by_grade_size) ? body.packing_costs_by_grade_size : {};
+      for (const key of packingCostKeys) {
+        const value = Number(packingCostsByGradeSize[key] ?? 0);
+        if (!Number.isFinite(value) || value < 0 || value > 500000) throw new Error(`Packing cost for ${key.replace('_', ' · ').replace('x', ' × ')} must be between ₹0 and ₹5,00,000.`);
+        packingCostsByGradeSize[key] = money(value);
+      }
+      const baseline = calculatePhotographyPricing(fee, { packingCostsByGradeSize });
       const priceValues = body.pricing_values && typeof body.pricing_values === 'object' ? body.pricing_values : {};
       const hostProfit = {};
       for (let grade = 1; grade <= 4; grade += 1) {
@@ -344,16 +374,19 @@ export async function POST(request) {
           throw new Error(`Enter a valid ${body.pricing_mode === 'retail' ? 'customer price' : 'Host profit'} for Grade ${grade}.`);
         }
         const base = baseline.find((row) => row.grade === grade);
+        const signatureSizeKey = signatureSizeKeys[grade];
+        const signaturePacking = Number(packingCostsByGradeSize[`${grade}_${signatureSizeKey}`] || 0);
         const profit = body.pricing_mode === 'retail'
-          ? money(value - Number(base.lab_cost) - Number(base.artist_payout))
+          ? money(value - Number(base.lab_cost) - signaturePacking - Number(base.artist_payout))
           : money(value);
         if (profit < 0) throw new Error(`Grade ${grade} customer price must cover the production cost and the Photographer's guaranteed payout.`);
         hostProfit[String(grade)] = profit;
       }
-      const { data: updatedCount, error: pricingError } = await supabase.rpc('artiste_apply_photography_host_profit', {
+      const { data: updatedCount, error: pricingError } = await supabase.rpc('artiste_save_photography_pricing_v28', {
         p_artist_id: artistId,
         p_painting_ids: paintingIds,
         p_host_profit: hostProfit,
+        p_packing_costs_by_grade_size: packingCostsByGradeSize,
       });
       if (pricingError) throw pricingError;
       return NextResponse.json({ ok: true, updated_count: Number(updatedCount || paintingIds.length), message: `Pricing saved for ${paintingIds.length} photograph(s).` });
