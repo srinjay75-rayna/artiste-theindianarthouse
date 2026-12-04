@@ -32,7 +32,7 @@ export default function OccasionPrivilegeBanner() {
         if (!response.ok) return; // Preserve the last known good banner on failed refresh.
         const data = await response.json();
         if (!active || !data || typeof data.enabled !== 'boolean') return;
-        setBanner({ enabled: data.enabled, message: String(data.message || '').trim(), start_at: data.start_at || null, end_at: data.end_at || null });
+        setBanner({ enabled: data.enabled, message: String(data.message || '').trim(), start_at: data.start_at || null, end_at: data.end_at || null, scroll_duration_seconds: [24, 14, 11, 7].includes(Number(data.scroll_duration_seconds)) ? Number(data.scroll_duration_seconds) : 14 });
       } catch {
         // A network failure must never clear an already-visible banner.
       }
@@ -59,12 +59,12 @@ export default function OccasionPrivilegeBanner() {
   };
 
   return (
-    <aside className="occasion-privilege-banner" role="status" aria-label="Artiste™ announcement">
+    <aside className="occasion-privilege-banner" style={{ "--artiste-banner-duration": `${banner?.scroll_duration_seconds || 14}s` }} role="status" aria-label="Artiste™ announcement">
       <div className="occasion-privilege-track" aria-live="polite">
         <span>{message}</span>
         <span aria-hidden="true">{message}</span>
       </div>
-      <button type="button" onClick={dismiss} className="absolute right-2 top-1/2 z-10 -translate-y-1/2 rounded-full p-1 text-[#FAF3E3] hover:bg-white/10" aria-label="Dismiss announcement"><X size={13}/></button>
+      <button type="button" onClick={dismiss} className="absolute right-2 top-1/2 z-10 -translate-y-1/2 rounded-full p-1 text-[#1F1B18] hover:bg-black/5" aria-label="Dismiss announcement"><X size={13}/></button>
     </aside>
   );
 }

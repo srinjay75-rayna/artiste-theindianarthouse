@@ -134,7 +134,7 @@ export default function ArtistPage() {
   const [photos, setPhotos] = useState([]);
   const [materialCost, setMaterialCost] = useState('0');
   const [hoursWorked, setHoursWorked] = useState('0');
-  const [hourlyRate, setHourlyRate] = useState('0');
+  const [hourlyRate, setHourlyRate] = useState('250');
   const [additionalOverheads, setAdditionalOverheads] = useState('0');
   const [profitMarginPct, setProfitMarginPct] = useState('20');
   const [packingCost, setPackingCost] = useState('0');
@@ -1121,7 +1121,7 @@ export default function ArtistPage() {
 
         <p className="eyebrow flex items-center gap-2">
           <Palette size={14} />
-          {artist?.creator_role === 'Photographer' ? 'ARTIST STUDIO • FOUNDING PHOTOGRAPHER' : 'For Artists — Painters & Photographers'}
+          {!session ? 'FOR CREATORS · PAINTERS, PHOTOGRAPHERS & VISUAL ARTISTS' : ((artist?.creator_role || sessionCreatorRole) === 'Photographer' ? 'ARTIST STUDIO • FOUNDING PHOTOGRAPHER' : 'For Artists — Painters & Photographers')}
         </p>
 
         <div className="mt-3 flex flex-wrap items-center gap-4">
@@ -1144,18 +1144,29 @@ export default function ArtistPage() {
 
           <div>
             <h1 className="max-w-4xl font-display text-5xl leading-tight md:text-6xl">
-              {artist?.creator_role === 'Photographer' ? 'You Frame the Moment. We Honor Every Edition—And Only Earn When You Do.' : 'You Paint the Story. We Value Every Brushstroke—And Only Earn When You Do.'}
+              {!session ? "Your Art Deserves a Collector's Wall—Not an Algorithm." : ((artist?.creator_role || sessionCreatorRole) === 'Photographer' ? 'You Frame the Moment. We Honor Every Edition—And Only Earn When You Do.' : 'You Paint the Story. We Value Every Brushstroke—And Only Earn When You Do.')}
             </h1>
 
             <p className="mt-3 max-w-3xl text-sm leading-7 text-muted">
-              {artist?.creator_role === 'Photographer' ? 'Present your fine-art photography as strictly numbered collector editions. Artiste™ coordinates museum-grade archival production, bespoke framing, provenance and insured dispatch, with no upfront listing fee.' : 'Stop underpricing your hours of effort or paying upfront gallery fees. Tell us the exact amount you want in your bank account—we honor your craft, tell the emotional story behind your canvas, and handle buyer trust, insured doorstep shipping, and marketing at ₹0 upfront cost.'}
+              {!session ? "Join Artiste™ — The Indian Art House, India's curated sanctuary for original painters, fine-art photographers, and independent visual artists. You define what your craft is worth—we honor every brushstroke and every captured frame with museum-grade presentation, gold-sealed provenance, and insured doorstep delivery at ₹0 upfront cost." : ((artist?.creator_role || sessionCreatorRole) === 'Photographer' ? 'Present your fine-art photography as strictly numbered collector editions. Artiste™ coordinates museum-grade archival production, bespoke framing, provenance and insured dispatch, with no upfront listing fee.' : 'Stop underpricing your hours of effort or paying upfront gallery fees. Tell us the exact amount you want in your bank account—we honor your craft, tell the emotional story behind your canvas, and handle buyer trust, insured doorstep shipping, and marketing at ₹0 upfront cost.')}
             </p>
 
             <div className="mt-4 grid max-w-4xl gap-2 text-xs leading-5 text-[#53615A] sm:grid-cols-2">
-              <p>✓ Aligned Success (You Earn, We Earn — ₹0 Listing Fees)</p>
-              <p>✓ Your Effort &amp; Story Properly Valued</p>
-              <p>✓ Instant Collector Trust &amp; Official Certificate of Authenticity</p>
-              <p>{artist?.creator_role === 'Photographer' ? '✓ Archival Print Lab & Shiprocket Fulfilment' : '✓ Doorstep Courier Pickup Straight From Your Studio'}</p>
+              {!session ? (
+                <>
+                  <p>✓ Aligned Success (You Earn, We Earn — ₹0 Listing Fees)</p>
+                  <p>✓ Your Craft &amp; Story Properly Valued</p>
+                  <p>✓ Museum-Grade Presentation &amp; Gold-Sealed COA</p>
+                  <p>✓ Insured Doorstep Pickup &amp; Delivery Across India</p>
+                </>
+              ) : (
+                <>
+                  <p>✓ Aligned Success (You Earn, We Earn — ₹0 Listing Fees)</p>
+                  <p>✓ Your Effort &amp; Story Properly Valued</p>
+                  <p>✓ Instant Collector Trust &amp; Official Certificate of Authenticity</p>
+                  <p>{(artist?.creator_role || sessionCreatorRole) === 'Photographer' ? '✓ Archival Print Lab & Shiprocket Fulfilment' : '✓ Doorstep Courier Pickup Straight From Your Studio'}</p>
+                </>
+              )}
             </div>
           </div>
         </div>
@@ -1414,9 +1425,9 @@ export default function ArtistPage() {
                         <div className="mt-6 grid gap-x-5 gap-y-5 sm:grid-cols-2">
                           <label className="label">Material Costs (₹)<input className="field mt-2" type="number" min="0" step="1" value={materialCost} onChange={(e) => setMaterialCost(e.target.value)} /><small className="mt-1 block text-muted">Canvas, paints, paper, brushes, or framing</small></label>
                           <label className="label">Hours Worked<input className="field mt-2" type="number" min="0" step="0.5" value={hoursWorked} onChange={(e) => setHoursWorked(e.target.value)} /></label>
-                          <label className="label">Hourly Rate (₹/hr)<input className="field mt-2" type="number" min="0" step="1" value={hourlyRate} onChange={(e) => setHourlyRate(e.target.value)} /><small className="mt-1 block text-muted">Guide (with profit margin on top): ₹200–₹350/hr new artists · ₹350–₹650/hr established · ₹650–₹1,200+/hr mature.</small></label>
+                          <label className="label">Hourly Rate (₹/hr)<input className="field mt-2" type="number" min="0" step="1" value={hourlyRate} onChange={(e) => setHourlyRate(e.target.value)} /><small className="mt-1 block text-muted">Recommended starting hourly rate: ₹250/hr (editable).</small></label>
                           <label className="label">Studio Overheads (₹)<input className="field mt-2" type="number" min="0" step="1" value={additionalOverheads} onChange={(e) => setAdditionalOverheads(e.target.value)} /><small className="mt-1 block text-muted">Optional: Share of electricity, studio lighting, or workspace upkeep (enter ₹0 if none).</small></label>
-                          <label className="label">Profit Margin (%)<input className="field mt-2" type="number" min="0" max="80" step="1" value={profitMarginPct} onChange={(e) => setProfitMarginPct(e.target.value === '' ? '' : String(Math.min(80, Math.max(0, Number(e.target.value) || 0))))} /><small className="mt-1 block text-muted">Guide: 12%–18% very new artists · 18%–25% established · 25%–40% mature / high-profile.</small></label>
+                          <label className="label">Profit Margin (%)<input className="field mt-2" type="number" min="0" max="80" step="1" value={profitMarginPct} onChange={(e) => setProfitMarginPct(e.target.value === '' ? '' : String(Math.min(80, Math.max(0, Number(e.target.value) || 0))))} /></label>
                           <label className="label">Packing Cost (₹)<input className="field mt-2" type="number" min="0" step="1" value={packingCost} onChange={(e) => setPackingCost(e.target.value)} /><small className="mt-1 block text-muted">Optional: Enter ₹0 if none, your box/wrap cost if self-packing, or Ganesh Packers and Movers fee (100% recovered).</small></label>
                         </div>
                         <div className="mt-6 grid gap-4 md:grid-cols-[1fr_.9fr]">

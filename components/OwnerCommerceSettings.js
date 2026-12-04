@@ -37,7 +37,7 @@ export default function OwnerCommerceSettings({ paintings = [], initialView = 'p
   const [finishDraft, setFinishDraft] = useState({ name: '', color: '#A6722E' });
   const [bundleDraft, setBundleDraft] = useState({ id: '', name: '', category: 'Photography', mode: 'series', minimum_quantity: '2', discount_percent: '10', availability_mode: 'individual_and_bundle', enabled: true, starts: '', ends: '', artwork_ids: [] });
   const [editingBundle, setEditingBundle] = useState('');
-  const [occasion, setOccasion] = useState({ enabled: false, message: '', starts: '', ends: '' });
+  const [occasion, setOccasion] = useState({ enabled: false, message: '', starts: '', ends: '', scrollDuration: '14' });
   const [photoStop, setPhotoStop] = useState({ name: 'Photo Stop', email: '', phone: '', whatsapp: '', address: '', city: '', state: '', pincode: '' });
   const [grade5Vendor, setGrade5Vendor] = useState({ name: '', email: '', phone: '', whatsapp: '', address: '', city: '', state: '', pincode: '' });
   const [loading, setLoading] = useState(true);
@@ -77,6 +77,7 @@ export default function OwnerCommerceSettings({ paintings = [], initialView = 'p
       message: data.global?.occasion_banner_message || '',
       starts: dateInput(data.global?.occasion_banner_starts_at),
       ends: dateInput(data.global?.occasion_banner_ends_at),
+      scrollDuration: String(data.global?.occasion_banner_scroll_duration_seconds ?? 14),
     });
   }, []);
 
@@ -387,6 +388,7 @@ export default function OwnerCommerceSettings({ paintings = [], initialView = 'p
       occasion_banner_message: occasion.message,
       occasion_banner_starts_at: dateIso(occasion.starts),
       occasion_banner_ends_at: dateIso(occasion.ends),
+      occasion_banner_scroll_duration_seconds: Number(occasion.scrollDuration || 14),
     }, 'occasion', 'Floating Occasion Announcement Banner settings saved.');
   }
 
@@ -546,7 +548,7 @@ export default function OwnerCommerceSettings({ paintings = [], initialView = 'p
 {collapsedSections.occasion ? savedSummary('occasion', 'Floating Occasion Announcement Banner', `${occasion.enabled ? 'ON' : 'OFF'} · ${occasion.message || 'No message saved'}`) : <>
       <div className="flex items-center gap-3"><span className="rounded-full bg-[#ECE2D0] p-2 text-[#C69249]"><Sparkles size={18}/></span><div><p className="eyebrow">Invisible unless active</p><h3 className="font-display text-2xl">Floating Occasion Announcement Banner</h3></div></div>
       <label className="label mt-4">Floating occasion announcement<input className="field mt-1" maxLength={220} value={occasion.message} onChange={(event) => setOccasion((current) => ({ ...current, message: event.target.value }))} placeholder="Museum Season — a private collector offer"/></label>
-      <div className="mt-3 grid gap-3 md:grid-cols-2"><label className="label">Start date &amp; time (optional)<input className="field mt-1" type="datetime-local" value={occasion.starts} onChange={(event) => setOccasion((current) => ({ ...current, starts: event.target.value }))}/></label><label className="label">End date &amp; time (optional)<input className="field mt-1" type="datetime-local" value={occasion.ends} onChange={(event) => setOccasion((current) => ({ ...current, ends: event.target.value }))}/></label></div>
+      <div className="mt-3 grid gap-3 md:grid-cols-2"><label className="label">Start date &amp; time (optional)<input className="field mt-1" type="datetime-local" value={occasion.starts} onChange={(event) => setOccasion((current) => ({ ...current, starts: event.target.value }))}/></label><label className="label">End date &amp; time (optional)<input className="field mt-1" type="datetime-local" value={occasion.ends} onChange={(event) => setOccasion((current) => ({ ...current, ends: event.target.value }))}/></label><label className="label md:col-span-2">Scroll Speed Controller<select className="field mt-1" value={String(occasion.scrollDuration || 14)} onChange={(event) => setOccasion((current) => ({ ...current, scrollDuration: event.target.value }))}><option value="24">Slow · 24s</option><option value="14">Normal (Fast) · 14s</option><option value="11">Brisk · 11s</option><option value="7">Express · 7s</option></select><small className="mt-1 block text-muted">Choose how quickly the champagne-brass announcement ribbon glides across the storefront.</small></label></div>
       <div className="mt-4 flex flex-wrap items-center justify-between gap-3"><label className="inline-flex items-center gap-3 text-xs font-semibold"><input type="checkbox" checked={occasion.enabled} onChange={(event) => setOccasion((current) => ({ ...current, enabled: event.target.checked }))} className="h-4 w-4 accent-[#C69249]"/> Floating Occasion Announcement Banner ON</label><button type="button" className="btn-primary" disabled={Boolean(busy)} onClick={saveOccasion} aria-busy={busy === 'occasion'}>{spin('occasion')} {busy === 'occasion' ? 'Saving…' : 'Save Occasion Banner'}</button></div>
       <p className="mt-3 text-[10px] leading-5 text-muted">When OFF, outside its time window, or without a message, no public banner element is rendered.</p>
 

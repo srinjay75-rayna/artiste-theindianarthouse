@@ -367,6 +367,19 @@ export default function EmailOtpAuth({ accountType = 'customer', onSent }) {
 
   return (
     <section className="overflow-hidden rounded-3xl border border-[#D5C5AA] bg-[#F9F4EA] shadow-soft">
+      {!isArtist && (
+        <div className="border-b border-[#D5C5AA] bg-[#ECE2D0]/55 p-6 md:p-7">
+          <p className="eyebrow">FOR COLLECTORS · ORIGINAL PAINTINGS &amp; LIMITED-EDITION PHOTOGRAPHY</p>
+          <h2 className="mt-2 max-w-2xl font-display text-3xl leading-tight md:text-4xl">Collect One-of-a-Kind Canvases &amp; Museum-Grade Photographic Editions.</h2>
+          <p className="mt-3 max-w-2xl text-xs leading-6 text-muted">Sign in to track your insured deliveries, verify gold-sealed Certificates of Authenticity, and curate original hand-painted works alongside limited-edition archival photographs from India&apos;s finest independent artists.</p>
+          <div className="mt-4 grid gap-2 text-xs leading-5 text-[#53615A] sm:grid-cols-2">
+            <p>✓ Handcrafted Original Paintings</p>
+            <p>✓ Numbered Museum Photographic Editions</p>
+            <p>✓ Gold-Sealed Certificates of Authenticity</p>
+            <p>✓ Live Insured Delivery Tracking</p>
+          </div>
+        </div>
+      )}
       <div className="grid grid-cols-2 border-b border-[#e9e0d5] p-2">
         <button
           type="button"

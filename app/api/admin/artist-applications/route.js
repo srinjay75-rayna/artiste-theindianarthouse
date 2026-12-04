@@ -38,7 +38,7 @@ function createEmailTransport() {
 }
 
 function artistPortalUrl() {
-  return 'https://my-art-gallery-theta.vercel.app/artist';
+  return 'https://artiste-theindianarthouse.vercel.app/artist';
 }
 
 async function sendFoundingArtistWelcomeEmail({ email, fullName, studioName, approvalTier, creatorRole }) {

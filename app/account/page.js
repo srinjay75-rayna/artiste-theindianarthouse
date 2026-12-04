@@ -283,15 +283,18 @@ export default function AccountPage() {
           </a>
         </div>
 
-        <p className="eyebrow flex items-center gap-2">
-          <UserRound size={14} />
-          For Customers
-        </p>
-
-        <h1 className="mt-2 font-display text-5xl">
-          A home for your{' '}
-          <em className="font-normal text-clay">art stories.</em>
-        </h1>
+        {session && (
+          <>
+            <p className="eyebrow flex items-center gap-2">
+              <UserRound size={14} />
+              For Customers
+            </p>
+            <h1 className="mt-2 font-display text-5xl">
+              A home for your{' '}
+              <em className="font-normal text-clay">art stories.</em>
+            </h1>
+          </>
+        )}
 
         {error && (
           <p

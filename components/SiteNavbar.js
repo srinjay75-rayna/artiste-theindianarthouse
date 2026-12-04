@@ -440,13 +440,13 @@ export default function SiteNavbar() {
   ========================================== */
 
   return (
-    <header className="site-navbar sticky top-0 z-50 border-b border-[#D5C5AA]/70 shadow-[0_5px_22px_rgba(38,56,50,.045)]">
+    <header className="site-navbar sticky top-0 z-50 border-b border-[#D5C5AA] shadow-[0_5px_22px_rgba(38,56,50,.045)]">
 
       <div className="mx-auto flex min-h-[76px] max-w-7xl items-center justify-between gap-3 px-4 sm:px-5 md:px-10">
 
         <ArtisteLogo
           size={48}
-          subtitle="THE INDIAN ART HOUSE · MY ART GALLERY"
+          subtitle="THE INDIAN ART HOUSE"
         />
 
         <nav

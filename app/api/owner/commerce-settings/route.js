@@ -301,6 +301,11 @@ export async function POST(request) {
         if (typeof body.occasion_banner_enabled !== 'boolean') throw new Error('Choose whether the Floating Occasion Announcement Banner is ON or OFF.');
         patch.occasion_banner_enabled = body.occasion_banner_enabled;
       }
+      if (body.occasion_banner_scroll_duration_seconds !== undefined) {
+        const duration = Number(body.occasion_banner_scroll_duration_seconds);
+        if (![24, 14, 11, 7].includes(duration)) throw new Error('Choose a supported announcement banner scroll speed.');
+        patch.occasion_banner_scroll_duration_seconds = duration;
+      }
       if (body.occasion_banner_starts_at !== undefined) patch.occasion_banner_starts_at = parseNullableDate(body.occasion_banner_starts_at, 'Banner start date');
       if (body.occasion_banner_ends_at !== undefined) patch.occasion_banner_ends_at = parseNullableDate(body.occasion_banner_ends_at, 'Banner end date');
       if (body.occasion_banner_starts_at !== undefined || body.occasion_banner_ends_at !== undefined) {
