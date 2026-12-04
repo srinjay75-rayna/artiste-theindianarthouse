@@ -9,9 +9,11 @@ export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 const clean = (value) => String(value ?? '').trim();
-const FALLBACK_MASTER_URL = 'https://artiste-theindianarthouse.vercel.app/sample-master-test.tif';
 const TEST_ORDER_ID = 'ART-TEST-0001';
-const TEST_COA_FILENAME = 'COA_ART-TEST-0001.pdf';
+const TEST_COA_SERIAL = 'ART-SAMPLE-COA-G1-01';
+const TEST_COA_FILENAME = 'COA_ART-SAMPLE-COA-G1-01.pdf';
+const SIGNED_MASTER_EXPIRY_SECONDS = 604800;
+const MAX_ARTWORK_ATTACHMENT_BYTES = 30 * 1024 * 1024;
 
 function normaliseArtistMasterPath(value) {
   let path = clean(value).replace(/^\/+/, '');
@@ -22,6 +24,44 @@ function normaliseArtistMasterPath(value) {
     return '';
   }
   return path;
+}
+
+function storageReferenceFromImageUrl(value) {
+  const source = clean(value);
+  if (!source) return null;
+
+  try {
+    const parsed = new URL(source);
+    if (parsed.protocol !== 'https:') return null;
+
+    const configuredSupabaseUrl = clean(
+      process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.SUPABASE_URL,
+    );
+
+    if (configuredSupabaseUrl) {
+      const configuredOrigin = new URL(configuredSupabaseUrl).origin;
+      if (parsed.origin !== configuredOrigin) return null;
+    } else if (!/\.supabase\.(co|in)$/i.test(parsed.hostname)) {
+      return null;
+    }
+
+    const match = parsed.pathname.match(
+      /^\/storage\/v1\/object\/public\/(artworks|paintings)\/(.+)$/i,
+    );
+    if (!match) return null;
+
+    const path = decodeURIComponent(match[2]).replace(/^\/+/, '');
+    if (!path || path.split('/').some((segment) => !segment || segment === '.' || segment === '..')) {
+      return null;
+    }
+
+    return {
+      bucket: match[1].toLowerCase(),
+      path,
+    };
+  } catch {
+    return null;
+  }
 }
 
 function smtpTransport() {
@@ -50,6 +90,7 @@ function smtpTransport() {
 function formatDispatchTimestamp(value) {
   const date = value ? new Date(value) : null;
   if (!date || Number.isNaN(date.getTime())) return 'Not recorded';
+
   return `${date.toLocaleString('en-IN', {
     timeZone: 'Asia/Kolkata',
     dateStyle: 'medium',
@@ -63,62 +104,130 @@ function gradeLabelForDispatch(grade, name) {
   return `Grade ${roman}${gradeName ? ` — ${gradeName}` : ''}`;
 }
 
-async function findSampleMasterLink(supabase) {
-  let sampleArtwork = null;
-
-  try {
-    const { data: sampleArtworks, error: artworkError } = await supabase
-      .from('paintings')
-      .select('id,title,artist_name,high_res_storage_path,master_storage_paths')
-      .eq('category', 'Photography')
-      .eq('is_approved', true)
-      .limit(30);
-
-    if (artworkError) throw artworkError;
-
-    sampleArtwork = (sampleArtworks || []).find((artwork) => (
-      artwork.high_res_storage_path
-      || (Array.isArray(artwork.master_storage_paths) && artwork.master_storage_paths[0])
-    )) || (sampleArtworks || [])[0] || null;
-  } catch (artworkLookupError) {
-    console.warn(
-      'No approved sample artwork master was found for the test dispatch; using the public sample master:',
-      artworkLookupError?.message || artworkLookupError,
-    );
-  }
-
-  const masterPath = normaliseArtistMasterPath(
-    sampleArtwork?.high_res_storage_path
-      || (Array.isArray(sampleArtwork?.master_storage_paths) ? sampleArtwork.master_storage_paths[0] : '')
-      || '',
-  );
-
-  if (!masterPath) return { sampleArtwork, masterUrl: FALLBACK_MASTER_URL };
-
+async function createSignedStorageDownload(supabase, bucket, path) {
   try {
     const { data, error } = await supabase.storage
-      .from('artist-masters')
-      .createSignedUrl(masterPath, 7 * 24 * 60 * 60);
+      .from(bucket)
+      .createSignedUrl(path, SIGNED_MASTER_EXPIRY_SECONDS, { download: true });
 
     if (!error && data?.signedUrl) {
-      return { sampleArtwork, masterUrl: data.signedUrl };
+      return {
+        signedUrl: data.signedUrl,
+        bucket,
+        path,
+      };
     }
 
     console.warn(
-      'Sample master signed URL unavailable; using the public test master:',
+      `Could not create a 7-day signed URL for ${bucket}/${path}:`,
       error?.message || 'Signed URL unavailable',
     );
-  } catch (masterSigningError) {
+  } catch (error) {
     console.warn(
-      'Sample master signing failed; using the public test master:',
-      masterSigningError?.message || masterSigningError,
+      `Could not create a 7-day signed URL for ${bucket}/${path}:`,
+      error?.message || error,
     );
   }
 
-  return { sampleArtwork, masterUrl: FALLBACK_MASTER_URL };
+  return null;
 }
 
-async function fetchArtworkAttachment(url) {
+function artworkMasterPaths(artwork) {
+  const paths = [
+    artwork?.high_res_storage_path,
+    ...(Array.isArray(artwork?.master_storage_paths) ? artwork.master_storage_paths : []),
+  ];
+
+  return [...new Set(paths.map(normaliseArtistMasterPath).filter(Boolean))];
+}
+
+async function findSignedArtworkMaster(supabase, artwork) {
+  for (const path of artworkMasterPaths(artwork)) {
+    const signed = await createSignedStorageDownload(supabase, 'artist-masters', path);
+
+    if (signed) {
+      return {
+        ...signed,
+        artwork,
+        source: 'artist-masters',
+      };
+    }
+  }
+
+  return null;
+}
+
+async function findSignedArtworkImage(supabase, artwork) {
+  const imageReference = storageReferenceFromImageUrl(artwork?.image_url);
+  if (!imageReference) return null;
+
+  const signed = await createSignedStorageDownload(
+    supabase,
+    imageReference.bucket,
+    imageReference.path,
+  );
+
+  if (!signed) return null;
+
+  return {
+    ...signed,
+    artwork,
+    source: 'uploaded-artwork-image',
+  };
+}
+
+async function queryRecentArtworkRows(supabase, photographyOnly) {
+  let query = supabase
+    .from('paintings')
+    .select('id,title,artist_name,medium,category,high_res_storage_path,master_storage_paths,image_url,created_at')
+    .order('created_at', { ascending: false })
+    .limit(100);
+
+  if (photographyOnly) {
+    query = query.eq('category', 'Photography');
+  }
+
+  const { data, error } = await query;
+  if (error) throw error;
+
+  return Array.isArray(data) ? data : [];
+}
+
+async function findSampleMasterLink(supabase) {
+  // This repository stores gallery records in public.paintings (not public.artworks).
+  // Prefer the newest Fine-Art Photography original master across all photo records.
+  const photographyRows = await queryRecentArtworkRows(supabase, true);
+
+  for (const artwork of photographyRows) {
+    const signed = await findSignedArtworkMaster(supabase, artwork);
+    if (signed) return signed;
+  }
+
+  // If no photography master can be signed, use an uploaded photography image
+  // only after checking every photography master path.
+  for (const artwork of photographyRows) {
+    const signed = await findSignedArtworkImage(supabase, artwork);
+    if (signed) return signed;
+  }
+
+  // Last-resort fallback: another real uploaded artwork in this gallery. Check
+  // its original artist-masters object before considering its gallery image.
+  const allArtworkRows = await queryRecentArtworkRows(supabase, false);
+
+  for (const artwork of allArtworkRows) {
+    const signed = await findSignedArtworkMaster(supabase, artwork);
+    if (signed) return signed;
+  }
+
+  for (const artwork of allArtworkRows) {
+    const signed = await findSignedArtworkImage(supabase, artwork);
+    if (signed) return signed;
+  }
+
+  return null;
+}
+
+async function fetchArtworkAttachment(url, artworkTitle) {
   const source = clean(url);
   if (!source) return null;
 
@@ -136,18 +245,21 @@ async function fetchArtworkAttachment(url) {
     }
 
     const contentType = clean(response.headers.get('content-type')).split(';')[0].toLowerCase();
+
     if (!contentType.startsWith('image/')) {
-      throw new Error('The high-resolution artwork URL did not return an image.');
+      throw new Error('The signed artwork URL did not return an image.');
     }
 
     const declaredSize = Number(response.headers.get('content-length') || 0);
-    if (declaredSize > 30 * 1024 * 1024) {
-      throw new Error('The high-resolution artwork file exceeds the 30 MB email attachment limit.');
+
+    if (declaredSize > MAX_ARTWORK_ATTACHMENT_BYTES) {
+      throw new Error('The original artwork exceeds the 30 MB email attachment limit. The 7-day signed download link remains available.');
     }
 
     const bytes = Buffer.from(await response.arrayBuffer());
-    if (!bytes.length || bytes.length > 30 * 1024 * 1024) {
-      throw new Error('The high-resolution artwork file is empty or exceeds the 30 MB limit.');
+
+    if (!bytes.length || bytes.length > MAX_ARTWORK_ATTACHMENT_BYTES) {
+      throw new Error('The original artwork file is empty or exceeds the 30 MB email attachment limit.');
     }
 
     const extensionByType = {
@@ -157,18 +269,25 @@ async function fetchArtworkAttachment(url) {
       'image/avif': 'avif',
       'image/tiff': 'tif',
     };
+
     const extension = extensionByType[contentType] || 'img';
 
+    const safeTitle = clean(artworkTitle)
+      .replace(/[^a-z0-9-]+/gi, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 70) || 'Fine-Art-Photograph';
+
     return {
-      filename: `High-Resolution-Artwork-${TEST_ORDER_ID}.${extension}`,
+      filename: `${safeTitle}-Original-Master-${TEST_ORDER_ID}.${extension}`,
       content: bytes,
       contentType,
     };
   } catch (error) {
     console.warn(
-      'Sample master could not be attached; the original-master link remains in the test email:',
+      'The original artwork could not be attached; its 7-day signed download link remains in the test email:',
       error?.message || error,
     );
+
     return null;
   }
 }
@@ -183,19 +302,14 @@ function buildTestDispatchEmail({
   artworkTitle,
   masterUrl,
   artworkAttachment,
+  masterSource,
   partner,
   recipient,
   packageDimensions,
   issuedAt,
 }) {
-  const order = {
-    id: TEST_ORDER_ID,
-    merchant_order_ref: TEST_ORDER_ID,
-    created_at: issuedAt,
-    paid_at: issuedAt,
-  };
-
   const gradeName = gradeLabelForDispatch(grade, gradeDetails.name);
+
   const editionText = grade === 5
     ? 'Edition 1 of 1'
     : `Edition 1 of ${Number(gradeDetails.edition || 1)}`;
@@ -205,11 +319,16 @@ function buildTestDispatchEmail({
     : (grade === 5 ? 'Host-selected bespoke test finish · Antique gold' : 'Not recorded on the order');
 
   const masterAttachmentStatus = artworkAttachment
-    ? 'Attached to this email.'
-    : 'Not attached; download using the original-master link above.';
+    ? 'The real uploaded artwork file is attached to this email.'
+    : 'The real uploaded artwork is available through the 7-day signed download link above.';
 
   const printDimensions = size || 'Not recorded';
-  const partnerAddress = [clean(partner.address), clean(partner.city), clean(partner.state)].filter(Boolean).join(', ');
+
+  const partnerAddress = [
+    clean(partner.address),
+    clean(partner.city),
+    clean(partner.state),
+  ].filter(Boolean).join(', ');
 
   const lines = [
     'ARTISTE™ — THE INDIAN ART HOUSE',
@@ -217,8 +336,8 @@ function buildTestDispatchEmail({
     '',
     '1. ORDER & EDITION SUMMARY',
     '',
-    `- Order ID: #${order.id}`,
-    `- Order Date & Timestamp: ${formatDispatchTimestamp(order.paid_at)}`,
+    `- Test Order ID: #${TEST_ORDER_ID}`,
+    `- Dispatch Test Timestamp: ${formatDispatchTimestamp(issuedAt)}`,
     `- Edition Grade: ${gradeName}`,
     `- Artwork Title: ${clean(artworkTitle)}`,
     `- Artist Name: ${clean(artistName)}`,
@@ -230,19 +349,20 @@ function buildTestDispatchEmail({
     `- Archival Media & Print: ${clean(substrate)}`,
     `- Margin / Mounting: ${clean(framing)}`,
     `- Frame Finish: ${frameFinish}`,
-    '- Master Print File: Original uncompressed, full-resolution artist master file.',
-    `  DOWNLOAD ORIGINAL FULL-RESOLUTION MASTER FILE: ${clean(masterUrl) || 'MASTER FILE LINK UNAVAILABLE — contact ARTISTE™ before production.'}`,
-    `  Original full-resolution master attachment: ${masterAttachmentStatus}`,
+    '- Master Print File: Real uploaded artwork file selected from the Artiste™ vault.',
+    `- Master File Source: ${clean(masterSource)}`,
+    `- DOWNLOAD REAL UPLOADED MASTER FILE (7-DAY SIGNED LINK): ${clean(masterUrl)}`,
+    `- Original artwork attachment: ${masterAttachmentStatus}`,
     '',
     '3. MANDATORY COA, SEAL & WHITE-GLOVE PROTOCOL (ALL GRADES I–V)',
     'Every order across Grades I, II, III, IV and V must strictly follow this 3-step white-glove assembly checklist without exception:',
     '',
-    `- STEP 1 — A5 ARCHIVAL COA PRINTING: Print the attached buyer COA PDF (${TEST_COA_FILENAME}) single-sided in A5 Portrait (148 × 210 mm) on heavy 300–350 GSM 100% Cotton Rag or Acid-Free Warm Ivory / Off-White Textured Matte Cardstock (minimum 300 GSM archival cardstock — never standard office paper).`,
+    `- STEP 1 — A5 ARCHIVAL COA PRINTING: Print the attached sample COA PDF (${TEST_COA_FILENAME}) single-sided in A5 Portrait (148 × 210 mm) on heavy 300–350 GSM 100% Cotton Rag or Acid-Free Warm Ivory / Off-White Textured Matte Cardstock (minimum 300 GSM archival cardstock — never standard office paper).`,
+    `  COA PREVIEW ARCHIVE SERIAL: ${TEST_COA_SERIAL}`,
     '',
     '- STEP 2 — CENTER METALLIC FOIL SEAL PLACEMENT: Peel and affix one pre-stocked ARTISTE™ metallic foil seal sticker strictly in the BLANK CENTER SEAL ZONE directly in the middle between the Artist Signature (left) and the Curatorial Authority Signature (right) at the bottom of the A5 COA. Ensure zero overlap with either signature, the QR code, or edition text.',
     '',
     '- STEP 3 — UNIVERSAL WHITE ART-HANDLING GLOVES (NO EXCEPTIONS): Enclose the sealed A5 COA together with ONE pre-stocked, sealed pair of lint-free 100% white cotton art-handling gloves placed neatly inside the collector package. This applies to ALL grades (Grades I, II, III, IV and V) without exclusion.',
-    '',
     '',
     'TEST DISPATCH ONLY — THIS EMAIL DOES NOT CREATE A CUSTOMER ORDER, BOOK A PICKUP OR AUTHORISE PRODUCTION.',
     `- Production Partner: ${clean(partner.name || (grade === 5 ? 'Grade V Bespoke Vendor' : 'Photo Stop'))}`,
@@ -277,11 +397,13 @@ export async function POST(request) {
   try {
     const body = await request.json().catch(() => ({}));
     const requestedGrade = Number(body.grade);
+
     const grade = Number.isInteger(requestedGrade) && requestedGrade >= 1 && requestedGrade <= 5
       ? requestedGrade
       : 3;
 
     const supabase = requireServiceRole();
+
     const { data: settings, error: settingsError } = await supabase
       .from('photography_global_settings')
       .select('photo_stop_partner_name,photo_stop_partner_email,photo_stop_partner_phone,photo_stop_partner_warehouse_address,photo_stop_partner_city,photo_stop_partner_state,photo_stop_partner_pincode,grade_5_vendor_name,grade_5_bespoke_partner_email,grade_5_vendor_phone,grade_5_vendor_warehouse_address,grade_5_vendor_city,grade_5_vendor_state,grade_5_vendor_pincode')
@@ -333,12 +455,33 @@ export async function POST(request) {
 
     const gradeDetails = photographyGrade(grade);
     const issuedAt = new Date().toISOString();
+
     const size = grade === 5
       ? '24 × 36 Inches'
       : clean(gradeDetails.size || '12 × 18 Inches');
 
-    const { masterUrl } = await findSampleMasterLink(supabase);
+    const realMaster = await findSampleMasterLink(supabase);
 
+    if (!realMaster?.signedUrl) {
+      return NextResponse.json({
+        error: 'No real uploaded artwork master or gallery image could be signed. Upload an artwork photograph before sending a test dispatch.',
+      }, { status: 409 });
+    }
+
+    const sampleArtwork = realMaster.artwork;
+    const artistName = clean(sampleArtwork?.artist_name || 'Artiste™ Artist');
+    const artworkTitle = clean(sampleArtwork?.title || 'Fine-Art Photograph');
+
+    const substrate = grade === 5
+      ? '325 GSM German Hahnemühle Photo Rag Baryta · 3 mm Aluminum Dibond'
+      : clean(gradeDetails.substrate);
+
+    const framing = grade === 5
+      ? '325 GSM Photo Rag Baryta, 3 mm Aluminum Dibond 3D float-mounted in bespoke solid hardwood shadow box with Tru Vue Optium Museum Acrylic.'
+      : clean(gradeDetails.framing);
+
+    // Exact payload and artist lookup used by app/api/owner/coa-preview/route.js.
+    // The resulting file is the original Artiste sample COA, not a test-layout PDF.
     const { data: sampleCoaArtist, error: sampleCoaArtistError } = await supabase.from('artists')
       .select('id,artist_name,signature_storage_path')
       .eq('is_approved', true)
@@ -349,21 +492,6 @@ export async function POST(request) {
 
     if (sampleCoaArtistError) throw sampleCoaArtistError;
 
-    const artistName = clean(sampleCoaArtist?.artist_name || 'Artiste™ Sample Artist');
-    const artworkTitle = 'The Stillness of Monsoon Light';
-
-    const substrate = grade === 5
-      ? '325 GSM German Hahnemühle Photo Rag Baryta · 3 mm Aluminum Dibond'
-      : clean(gradeDetails.substrate);
-
-    const framing = grade === 5
-      ? '325 GSM Photo Rag Baryta, 3 mm Aluminum Dibond 3D float-mounted in bespoke solid hardwood shadow box with Tru Vue Optium Museum Acrylic.'
-      : clean(gradeDetails.framing);
-
-    // Match /api/owner/coa-preview exactly: use its original sample data,
-    // approved-artist signature lookup, and the untouched COA generator.
-    // ART-TEST-0001 remains the dispatch reference and attachment filename;
-    // the printed COA archive serial intentionally remains ART-SAMPLE-COA-G1-01.
     const sampleCoaDate = new Date();
 
     const sampleCoaPayload = {
@@ -388,7 +516,9 @@ export async function POST(request) {
       throw new Error('The original COA generator did not return a valid sample preview PDF attachment.');
     }
 
-    const artworkAttachment = await fetchArtworkAttachment(masterUrl);
+    const masterUrl = realMaster.signedUrl;
+    const artworkAttachment = await fetchArtworkAttachment(masterUrl, artworkTitle);
+
     const packageDetails = gradeDetails.package || {};
 
     const packageDimensions = {
@@ -408,6 +538,7 @@ export async function POST(request) {
       artworkTitle,
       masterUrl,
       artworkAttachment,
+      masterSource: `${realMaster.bucket}/${realMaster.path}`,
       partner,
       recipient,
       packageDimensions,
@@ -437,11 +568,16 @@ export async function POST(request) {
       message: `Test dispatch email sent to ${label} (${recipient}).`,
       recipient,
       coa_filename: TEST_COA_FILENAME,
+      coa_sample_serial: TEST_COA_SERIAL,
       coa_generated_in_memory: true,
       coa_generator: 'lib/coaGenerator.js:buildCoaPdf',
-      coa_sample_serial: 'ART-SAMPLE-COA-G1-01',
       original_master_link: masterUrl,
+      original_master_bucket: realMaster.bucket,
+      original_master_path: realMaster.path,
+      original_master_expires_in_seconds: SIGNED_MASTER_EXPIRY_SECONDS,
       original_master_attached: Boolean(artworkAttachment),
+      artwork_title: artworkTitle,
+      artist_name: artistName,
       grade,
     });
   } catch (error) {
