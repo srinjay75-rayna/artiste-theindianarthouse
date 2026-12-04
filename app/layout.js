@@ -1,10 +1,6 @@
 import './globals.css';
 import Script from 'next/script';
-import ContactBar from '@/components/ContactBar';
-import EditorialFooter from '@/components/EditorialFooter';
-import ChatWidget from '@/components/ChatWidget';
-import SiteNavbar from '@/components/SiteNavbar';
-import StorefrontRibbon from '@/components/StorefrontRibbon';
+import PortalLayoutChrome from '@/components/PortalLayoutChrome';
 
 export const metadata = {
   title: 'Artiste™ — The Indian Art House · Original Paintings & Fine-Art Photography',
@@ -15,14 +11,7 @@ export default function RootLayout({ children }) {
   return (
     <html lang="en">
       <body>
-        <div className="flex min-h-screen flex-col">
-          <ContactBar />
-          <SiteNavbar />
-          <StorefrontRibbon />
-          <div className="flex-1">{children}</div>
-          <EditorialFooter />
-        </div>
-        <ChatWidget />
+        <PortalLayoutChrome>{children}</PortalLayoutChrome>
         <Script src="https://checkout.razorpay.com/v1/checkout.js" strategy="afterInteractive" />
       </body>
     </html>

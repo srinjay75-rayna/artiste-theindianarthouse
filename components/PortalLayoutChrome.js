@@ -1,0 +1,121 @@
+"use client";
+
+import { useEffect, useState } from 'react';
+import { usePathname, useRouter } from 'next/navigation';
+import { LogOut } from 'lucide-react';
+import ContactBar from '@/components/ContactBar';
+import EditorialFooter from '@/components/EditorialFooter';
+import ChatWidget from '@/components/ChatWidget';
+import SiteNavbar from '@/components/SiteNavbar';
+import StorefrontRibbon from '@/components/StorefrontRibbon';
+import ArtisteLogo from '@/components/ArtisteLogo';
+import { clearPortalSession, getPortalSession, subscribePortalSession } from '@/lib/client-auth';
+
+function initials(value) {
+  const parts = String(value || '').trim().split(/\s+/).filter(Boolean);
+  if (parts.length > 1) return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
+  return (parts[0] || 'A').slice(0, 2).toUpperCase();
+}
+
+function artistAllowedPath(pathname) {
+  return pathname === '/artist'
+    || pathname.startsWith('/artist/')
+    || pathname.startsWith('/packing-slip/');
+}
+
+export default function PortalLayoutChrome({ children }) {
+  const pathname = usePathname() || '/';
+  const router = useRouter();
+  const [sessionResolved, setSessionResolved] = useState(false);
+  const [artistSession, setArtistSession] = useState(null);
+  const [signingOut, setSigningOut] = useState(false);
+
+  useEffect(() => {
+    const syncSession = () => {
+      const session = getPortalSession();
+      const accountType = session?.accountType || session?.user?.user_metadata?.account_type || '';
+      setArtistSession(accountType === 'artist' ? session : null);
+      setSessionResolved(true);
+    };
+
+    syncSession();
+    const unsubscribe = subscribePortalSession(syncSession);
+    return unsubscribe;
+  }, []);
+
+  useEffect(() => {
+    if (!sessionResolved || !artistSession || artistAllowedPath(pathname)) return;
+    router.replace('/artist');
+  }, [artistSession, pathname, router, sessionResolved]);
+
+  async function signOutArtist() {
+    if (signingOut) return;
+    setSigningOut(true);
+    try {
+      await fetch('/api/auth/logout', {
+        method: 'POST',
+        credentials: 'include',
+        cache: 'no-store',
+      });
+    } catch {
+      // The signed browser session is still cleared locally below.
+    } finally {
+      clearPortalSession();
+      setArtistSession(null);
+      setSigningOut(false);
+      router.replace('/artist');
+      router.refresh();
+    }
+  }
+
+  if (!sessionResolved) {
+    return <div className="min-h-screen bg-[#ECE2D0]" aria-busy="true" />;
+  }
+
+  if (artistSession) {
+    if (!artistAllowedPath(pathname)) {
+      return <div className="min-h-screen bg-[#ECE2D0]" aria-busy="true" />;
+    }
+
+    const metadata = artistSession.user?.user_metadata || {};
+    const artistName = metadata.artist_name || metadata.full_name || artistSession.user?.email || 'Artist';
+
+    return (
+      <div className="flex min-h-screen flex-col bg-[#ECE2D0] text-[#18221D]">
+        <header className="sticky top-0 z-50 border-b border-[#D5C5AA] bg-[rgba(236,226,208,.98)] shadow-[0_5px_22px_rgba(38,56,50,.045)]">
+          <div className="mx-auto flex min-h-[76px] max-w-7xl flex-wrap items-center justify-between gap-2 px-3 py-2 sm:gap-3 sm:px-5 md:px-10">
+            <ArtisteLogo size={46} subtitle="THE INDIAN ART HOUSE" href="/artist" />
+            <div className="ml-auto flex items-center gap-3">
+              <span className="inline-flex rounded-full border border-[#C69249] bg-[#F9F4EA] px-2.5 py-2 text-[8px] font-bold uppercase tracking-[.12em] text-[#53615A] sm:px-3 sm:text-[9px] sm:tracking-[.16em]">
+                ARTIST STUDIO PORTAL
+              </span>
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full border border-[#C69249] bg-[#F9F4EA] font-serif text-sm font-semibold text-[#18221D]" aria-label={`${artistName} initials`} title={artistName}>
+                {initials(artistName)}
+              </span>
+              <button
+                type="button"
+                onClick={signOutArtist}
+                disabled={signingOut}
+                className="inline-flex items-center gap-2 rounded-full border border-[#C69249] bg-[#F9F4EA] px-4 py-2.5 text-[9px] font-bold uppercase tracking-[.13em] text-[#18221D] transition-colors hover:bg-[#ECE2D0] disabled:opacity-60"
+              >
+                <LogOut size={14} /> {signingOut ? 'Signing Out…' : 'Sign Out'}
+              </button>
+            </div>
+          </div>
+        </header>
+        <div className="flex-1">{children}</div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex min-h-screen flex-col">
+      <ContactBar />
+      <SiteNavbar />
+      <StorefrontRibbon />
+      <div className="flex-1">{children}</div>
+      <EditorialFooter />
+      <ChatWidget />
+    </div>
+  );
+}

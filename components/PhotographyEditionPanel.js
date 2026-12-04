@@ -7,7 +7,7 @@ import FrameVisualizer from '@/components/FrameVisualizer';
 const money = (value) => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }).format(Number(value || 0));
 const DEFAULT_GRADE_ORDER = [2, 4, 5, 1, 3];
 
-export default function PhotographyEditionPanel({ painting, onAdd, onBuy }) {
+export default function PhotographyEditionPanel({ painting, onAdd, onBuy, showPurchaseActions = true }) {
   const [selectedGrade, setSelectedGrade] = useState(2);
   const [grade5Size, setGrade5Size] = useState('smaller');
   const [sizePrices, setSizePrices] = useState({});
@@ -204,7 +204,7 @@ export default function PhotographyEditionPanel({ painting, onAdd, onBuy }) {
         </div>
       </section>
 
-      <button type="button" disabled={loading || !allowedGrades.includes(selectedGrade) || soldOut || !selectedPrice} onClick={() => onAdd(acquireItem())} className="btn-primary mt-4 inline-flex w-full items-center justify-center gap-2 rounded-full"><ShoppingBag size={16}/> ARTISTE<sup className="text-[8px]">™</sup> CART</button>
+      {showPurchaseActions && <button type="button" disabled={loading || !allowedGrades.includes(selectedGrade) || soldOut || !selectedPrice} onClick={() => onAdd(acquireItem())} className="btn-primary mt-4 inline-flex w-full items-center justify-center gap-2 rounded-full"><ShoppingBag size={16}/> ARTISTE<sup className="text-[8px]">™</sup> CART</button>}
       {selectedGrade === 5 && !prices[5]?.published && <p className="mt-2 text-center text-[9px] font-bold uppercase tracking-[.14em] text-[#8B6847]">BESPOKE EDITION · PRICE YET TO BE ANNOUNCED</p>}
     </div>
 

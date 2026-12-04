@@ -40,6 +40,7 @@ export default function OwnerCommerceSettings({ paintings = [], initialView = 'p
   const [occasion, setOccasion] = useState({ enabled: false, message: '', starts: '', ends: '', scrollDuration: '14' });
   const [photoStop, setPhotoStop] = useState({ name: 'Photo Stop', email: '', phone: '', whatsapp: '', address: '', city: '', state: '', pincode: '' });
   const [grade5Vendor, setGrade5Vendor] = useState({ name: '', email: '', phone: '', whatsapp: '', address: '', city: '', state: '', pincode: '' });
+  const [supportPhone, setSupportPhone] = useState('+91 97481 72985');
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
@@ -51,6 +52,7 @@ export default function OwnerCommerceSettings({ paintings = [], initialView = 'p
     const data = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(data.error || 'Could not load private pricing settings.');
     setSnapshot({ global: data.global || {}, global_grades: data.global_grades || [], artworks: data.artworks || [], pricing_artists: data.pricing_artists || [], bundle_discounts: data.bundle_discounts || [] });
+    setSupportPhone(data.global?.support_phone || '+91 97481 72985');
     setPricingArtistId((current) => current || data.pricing_artists?.[0]?.id || '');
     setReleaseArtworkId((current) => current || data.artworks?.find((item) => item.category === 'Photography')?.id || '');
     setDiscountArtworkId((current) => current || data.artworks?.find((item) => item.category === 'Photography')?.id || '');
@@ -377,7 +379,7 @@ export default function OwnerCommerceSettings({ paintings = [], initialView = 'p
       const response = await hostFetch('/api/owner/honeycomb-dispatch-test', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ grade }) });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error || 'Could not send the Honeycomb test email.');
-      setNotice(data.message || 'Test production partner dispatch email sent.');
+      setNotice('Test dispatch email sent successfully');
     } catch (err) { setError(err.message); } finally { setBusy(''); }
   }
 
@@ -401,6 +403,18 @@ export default function OwnerCommerceSettings({ paintings = [], initialView = 'p
     {loading && <p className="rounded-xl border border-[#D5C5AA] bg-white/70 p-4 text-xs text-muted">Loading private host settings…</p>}
     {error && <p role="alert" className="rounded-xl bg-red-50 p-3 text-sm text-red-800">{error}</p>}
     {notice && <p role="status" className="rounded-xl bg-green-50 p-3 text-sm text-green-800">{notice}</p>}
+
+    <section className="rounded-3xl border border-[#D5C5AA] bg-[#F9F4EA] p-5 md:p-6">
+      {collapsedSections.supportPhone ? savedSummary('supportPhone', 'Official Host Support Phone', supportPhone || '+91 97481 72985') : <>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div><p className="eyebrow">Printed on official customer Bills of Supply</p><h3 className="mt-1 font-display text-2xl">Host Support Contact</h3><p className="mt-1 text-xs leading-5 text-muted">This number appears in the bottom-left invoice footer. The default is +91 97481 72985.</p></div>
+        </div>
+        <div className="mt-4 grid gap-3 sm:grid-cols-[1fr_auto] sm:items-end">
+          <label className="label">Official Support Phone<input className="field mt-1" type="tel" inputMode="tel" autoComplete="tel" maxLength={24} value={supportPhone} onChange={(event) => setSupportPhone(event.target.value)} placeholder="+91 97481 72985" /></label>
+          <button type="button" className="btn-primary" disabled={Boolean(busy)} onClick={() => save({ scope: 'global', support_phone: supportPhone }, 'supportPhone', 'Host support phone saved successfully.')}>{spin('supportPhone')} {busy === 'supportPhone' ? 'Saving…' : 'Save Support Phone'}</button>
+        </div>
+      </>}
+    </section>
 
     <section className="rounded-3xl border border-[#D5C5AA] bg-[#F9F4EA] p-5 md:p-6" hidden={view !== 'photography'}>
 {collapsedSections.profit ? savedSummary('profit', 'Pricing & Host Profit Engine', `${pricingArtistName || 'Selected Photographer'} · ${pricingTargetIds.length} photograph(s) · ${pricingMode === 'profit' ? 'Host profit' : 'final customer price'} updated`) : <>

@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { requireServiceRole } from '@/lib/supabase';
 import { getUserFromRequest } from '@/lib/auth-server';
 import { isAdminRequest } from '@/lib/admin-auth';
+import siteConfig from '@/lib/siteConfig';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -157,6 +158,20 @@ export async function GET(request, { params }) {
       : Number(order.shipping_amount || order.shipping_price || 0) || shipmentsForDisplay.reduce((sum, row) => sum + Number(row.shipping_amount || 0), 0);
     const computedTotalAmount = Number(order.total_amount || 0) || Number(order.amount_paise || 0) / 100 || (computedArtworkAmount + computedShippingAmount + Number(order.insured_packing_amount || 0));
 
+    let supportPhone = siteConfig.phoneNumber || '+91 97481 72985';
+    try {
+      const { data: globalSupportSettings, error: supportSettingsError } = await supabase
+        .from('photography_global_settings')
+        .select('support_phone')
+        .eq('id', 1)
+        .maybeSingle();
+      if (!supportSettingsError && String(globalSupportSettings?.support_phone || '').trim()) {
+        supportPhone = String(globalSupportSettings.support_phone).trim();
+      }
+    } catch (supportSettingsReadError) {
+      console.warn('Host support phone unavailable; using the configured Artiste™ fallback:', supportSettingsReadError?.message || supportSettingsReadError);
+    }
+
     const safeOrder = {
       id: order.id,
       merchant_order_ref: order.merchant_order_ref,
@@ -214,7 +229,7 @@ export async function GET(request, { params }) {
     const displayItems = role === 'artist'
       ? safeItems.filter((item) => String(item.artist_id || '') === String(artistId || '') || (!item.artist_id && String(item.artist_name || '').trim().toLowerCase() === artistNameForRequest))
       : safeItems;
-    return NextResponse.json({ order: safeOrder, items: displayItems, shipments: safeOrder.shipments, role });
+    return NextResponse.json({ order: safeOrder, items: displayItems, shipments: safeOrder.shipments, role, support_phone: supportPhone });
   } catch (error) {
     return NextResponse.json({ error: error.message || 'Could not load this order document.' }, { status: 401 });
   }

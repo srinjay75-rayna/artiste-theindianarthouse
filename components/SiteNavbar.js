@@ -10,8 +10,6 @@ import {
   X,
   LogOut,
   UserRound,
-  Store,
-  Wallet,
   MapPin,
   FileText,
   ShieldCheck,
@@ -45,7 +43,10 @@ export default function SiteNavbar() {
   const router = useRouter();
 
   const [identity, setIdentity] = useState(null);
+  const [portalAccountType, setPortalAccountType] = useState('guest');
+  const [portalSessionReady, setPortalSessionReady] = useState(false);
   const [isHostAuthenticated, setIsHostAuthenticated] = useState(false);
+  const [hostSessionReady, setHostSessionReady] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [cartCount, setCartCount] = useState(0);
@@ -106,9 +107,9 @@ export default function SiteNavbar() {
       try {
         const response = await fetch('/api/admin/session', { cache: 'no-store', credentials: 'include' });
         const data = await response.json().catch(() => ({}));
-        if (active) setIsHostAuthenticated(Boolean(response.ok && data.authenticated));
+        if (active) { setIsHostAuthenticated(Boolean(response.ok && data.authenticated)); setHostSessionReady(true); }
       } catch {
-        if (active) setIsHostAuthenticated(false);
+        if (active) { setIsHostAuthenticated(false); setHostSessionReady(true); }
       }
     };
     refreshHostSession();
@@ -262,6 +263,8 @@ export default function SiteNavbar() {
 
       const session = getPortalSession();
       const metadata = session?.user?.user_metadata || {};
+      setPortalAccountType(session ? (session.accountType || metadata.account_type || 'unknown') : 'guest');
+      setPortalSessionReady(true);
 
       const sessionKey = session?.access_token
         ? JSON.stringify([
@@ -391,7 +394,6 @@ export default function SiteNavbar() {
     { label: 'Collection', href: '/#gallery' },
     { label: 'Our Artists', href: '/artists' },
     { label: 'Journal', href: '/#journal' },
-    { label: 'Sell Art', href: '/sell-art' },
   ];
 
   const customerLinks = [
@@ -412,28 +414,7 @@ export default function SiteNavbar() {
     },
   ];
 
-  const creatorLinks = [
-    {
-      label: 'Creator Studio',
-      href: '/artist',
-      icon: Store,
-    },
-    {
-      label: 'Edit Details',
-      href: '/artist#profile',
-      icon: UserRound,
-    },
-    {
-      label: 'My Profile',
-      href: '/artist#profile',
-      icon: MapPin,
-    },
-    {
-      label: 'Sales & Payouts',
-      href: '/artist#earnings',
-      icon: Wallet,
-    },
-  ];
+
 
   /* ==========================================
      NAVBAR UI
@@ -483,15 +464,17 @@ export default function SiteNavbar() {
             }
           </button>
 
-          <button
-            type="button"
-            onClick={openCart}
-            className="inline-flex items-center gap-2 rounded-full border border-[#C69249]/70 bg-[#F9F4EA] px-3.5 py-2.5 text-[9px] font-bold uppercase tracking-[.13em] text-[#18221D] transition-colors duration-200 hover:border-[#C69249] hover:text-[#C69249] sm:px-4"
-          >
-            <ShoppingBag size={15} strokeWidth={1.8} />
-            <span>Cart</span>
-            {cartCount > 0 && <span className="inline-flex min-w-5 h-5 items-center justify-center rounded-full bg-[#18221D] px-1.5 text-[10px] font-bold text-white">{cartCount}</span>}
-          </button>
+          {portalSessionReady && hostSessionReady && (portalAccountType === 'guest' || portalAccountType === 'customer') && !isHostAuthenticated && (
+            <button
+              type="button"
+              onClick={openCart}
+              className="inline-flex items-center gap-2 rounded-full border border-[#C69249]/70 bg-[#F9F4EA] px-3.5 py-2.5 text-[9px] font-bold uppercase tracking-[.13em] text-[#18221D] transition-colors duration-200 hover:border-[#C69249] hover:text-[#C69249] sm:px-4"
+            >
+              <ShoppingBag size={15} strokeWidth={1.8} />
+              <span>Cart</span>
+              {cartCount > 0 && <span className="inline-flex min-w-5 h-5 items-center justify-center rounded-full bg-[#18221D] px-1.5 text-[10px] font-bold text-white">{cartCount}</span>}
+            </button>
+          )}
 
           {/* PROFILE MENU */}
 
@@ -590,13 +573,7 @@ export default function SiteNavbar() {
                         </b>
 
                         <small className="mt-1 block text-[9px] uppercase tracking-[.15em] text-[#8A7864]">
-                          {identity.kind === 'creator'
-                            ? (
-                              identity.creatorRole === 'Photographer'
-                                ? 'Photographer'
-                                : 'Painter'
-                            )
-                            : 'Customer account'}
+                          Customer account
                         </small>
 
                       </span>
@@ -605,10 +582,7 @@ export default function SiteNavbar() {
 
                     <div className="py-1">
 
-                      {(identity.kind === 'creator'
-                        ? creatorLinks
-                        : customerLinks
-                      ).map(({ label, href, icon: Icon }) => (
+                      {customerLinks.map(({ label, href, icon: Icon }) => (
                         <Link
                           key={label}
                           href={href}
@@ -649,7 +623,7 @@ export default function SiteNavbar() {
                       ))}
 
                     </div>
-                    <Link href={identity.kind === 'creator' ? '/artist#settings' : '/account#settings'} role="menuitem" onClick={() => { setProfileOpen(false); setMobileOpen(false); }} className="flex items-center gap-3 border-t border-[#D5C5AA]/70 px-4 py-3 text-xs font-medium text-[#45534B] transition hover:bg-[#F9F4EA] hover:text-[#A6722E]">
+                    <Link href='/account#settings' role="menuitem" onClick={() => { setProfileOpen(false); setMobileOpen(false); }} className="flex items-center gap-3 border-t border-[#D5C5AA]/70 px-4 py-3 text-xs font-medium text-[#45534B] transition hover:bg-[#F9F4EA] hover:text-[#A6722E]">
                       <Settings size={15} strokeWidth={1.7}/> Settings
                     </Link>
 
@@ -681,15 +655,6 @@ export default function SiteNavbar() {
                       Customer Sign In / Sign Up
                     </Link>
 
-                    <Link
-                      href="/artist"
-                      role="menuitem"
-                      onClick={() => setProfileOpen(false)}
-                      className="flex items-center gap-3 px-4 py-3 text-xs font-semibold text-[#45534B] transition hover:bg-[#F9F4EA] hover:text-[#A6722E]"
-                    >
-                      <Store size={15} />
-                      Painter &amp; Photographer Portal
-                    </Link>
 
                   </>
                 )}

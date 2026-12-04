@@ -1,16 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from 'react';
-import { X } from 'lucide-react';
-
-function messageHash(value) {
-  let hash = 2166136261;
-  for (let index = 0; index < value.length; index += 1) {
-    hash ^= value.charCodeAt(index);
-    hash = Math.imul(hash, 16777619);
-  }
-  return (hash >>> 0).toString(16);
-}
+import { useEffect, useState } from 'react';
 
 function isWithinWindow(banner, now = Date.now()) {
   if (!banner?.enabled || !String(banner.message || '').trim()) return false;
@@ -43,28 +33,15 @@ export default function OccasionPrivilegeBanner() {
     return () => { active = false; window.clearInterval(refreshTimer); window.clearInterval(clockTimer); };
   }, []);
 
-  const message = useMemo(() => String(banner?.message || '').trim(), [banner]);
-  const dismissKey = message ? `artiste_banner_dismissed_${messageHash(message)}` : '';
-  const [dismissedKey, setDismissedKey] = useState('');
-  useEffect(() => {
-    if (!dismissKey) { setDismissedKey(''); return; }
-    try { setDismissedKey(window.localStorage.getItem(dismissKey) === '1' ? dismissKey : ''); }
-    catch { setDismissedKey(''); }
-  }, [dismissKey]);
-
-  if (!isWithinWindow(banner, now) || !message || dismissedKey === dismissKey) return null;
-  const dismiss = () => {
-    try { window.localStorage.setItem(dismissKey, '1'); } catch { /* Dismissal is optional when storage is unavailable. */ }
-    setDismissedKey(dismissKey);
-  };
+  const message = String(banner?.message || '').trim();
+  if (!isWithinWindow(banner, now) || !message) return null;
 
   return (
     <aside className="occasion-privilege-banner" style={{ "--artiste-banner-duration": `${banner?.scroll_duration_seconds || 14}s` }} role="status" aria-label="Artiste™ announcement">
       <div className="occasion-privilege-track" aria-live="polite">
-        <span>{message}</span>
-        <span aria-hidden="true">{message}</span>
+        <span>✦ {message} ✦</span>
+        <span aria-hidden="true">✦ {message} ✦</span>
       </div>
-      <button type="button" onClick={dismiss} className="absolute right-2 top-1/2 z-10 -translate-y-1/2 rounded-full p-1 text-[#1F1B18] hover:bg-black/5" aria-label="Dismiss announcement"><X size={13}/></button>
     </aside>
   );
 }
