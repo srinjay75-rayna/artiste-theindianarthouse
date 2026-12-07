@@ -4,6 +4,8 @@ import { isAdminRequest } from '@/lib/admin-auth';
 import { requireServiceRole } from '@/lib/supabase';
 import { buildCoaPdf } from '@/lib/coaGenerator';
 import { photographyGrade } from '@/lib/photography-pricing';
+import { photographyPartnerForGrade } from '@/lib/photography-partners';
+import { sendPrintLabPartnerWhatsAppTest } from '@/lib/print-lab-dispatch';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -326,8 +328,11 @@ function buildTestDispatchEmail({
 
   const partnerAddress = [
     clean(partner.address),
+    clean(partner.landmark),
+    clean(partner.locality),
     clean(partner.city),
     clean(partner.state),
+    clean(partner.pincode) ? `PIN ${clean(partner.pincode)}` : '',
   ].filter(Boolean).join(', ');
 
   const lines = [
@@ -366,10 +371,12 @@ function buildTestDispatchEmail({
     '',
     'TEST DISPATCH ONLY — THIS EMAIL DOES NOT CREATE A CUSTOMER ORDER, BOOK A PICKUP OR AUTHORISE PRODUCTION.',
     `- Production Partner: ${clean(partner.name || (grade === 5 ? 'Grade V Bespoke Vendor' : 'Photo Stop'))}`,
-    `- Partner Email: ${clean(recipient)}`,
+    `- Primary Contact Person: ${clean(partner.contactName || partner.name || 'Not configured')}`,
     `- Partner Phone: ${clean(partner.phone || 'Not configured')}`,
+    `- Partner WhatsApp: ${clean(partner.whatsapp || partner.phone || 'Not configured')}`,
+    `- Partner Email: ${clean(recipient)}`,
     `- Partner Warehouse / Pickup Address: ${partnerAddress || 'Not configured'}`,
-    `- Partner Pickup PIN: ${clean(partner.pincode || 'Not configured')}`,
+    `- Partner Pickup / Production Instructions: ${clean(partner.pickupInstructions || 'No additional instructions saved.')}`,
     '',
     '4. TEST PACKAGING & BLIND WHITE-LABEL DISPATCH CHECKLIST PREVIEW',
     '',
@@ -384,7 +391,7 @@ function buildTestDispatchEmail({
   ];
 
   return {
-    subject: `[TEST DISPATCH] ${clean(partner.name || (grade === 5 ? 'Grade V Bespoke Vendor' : 'Photo Stop'))} — ${gradeName} | ARTISTE™ Photo Stop Protocol`,
+    subject: `[TEST DISPATCH] ${clean(partner.name || (grade === 5 ? 'Grade V Bespoke Vendor' : 'Photo Stop'))} — ${gradeName} | ARTISTE™ Production Partner Protocol`,
     text: lines.join('\n'),
   };
 }
@@ -406,38 +413,23 @@ export async function POST(request) {
 
     const { data: settings, error: settingsError } = await supabase
       .from('photography_global_settings')
-      .select('photo_stop_partner_name,photo_stop_partner_email,photo_stop_partner_phone,photo_stop_partner_warehouse_address,photo_stop_partner_city,photo_stop_partner_state,photo_stop_partner_pincode,grade_5_vendor_name,grade_5_bespoke_partner_email,grade_5_vendor_phone,grade_5_vendor_warehouse_address,grade_5_vendor_city,grade_5_vendor_state,grade_5_vendor_pincode')
+      .select('*')
       .eq('id', 1)
       .maybeSingle();
 
     if (settingsError) throw settingsError;
 
-    const partner = grade === 5
-      ? {
-        name: settings?.grade_5_vendor_name || 'Grade V Bespoke Vendor',
-        email: settings?.grade_5_bespoke_partner_email || process.env.GRADE5_BESPOKE_PARTNER_EMAIL || '',
-        phone: settings?.grade_5_vendor_phone || '',
-        address: settings?.grade_5_vendor_warehouse_address || '',
-        city: settings?.grade_5_vendor_city || '',
-        state: settings?.grade_5_vendor_state || '',
-        pincode: settings?.grade_5_vendor_pincode || '',
-      }
-      : {
-        name: settings?.photo_stop_partner_name || 'Photo Stop',
-        email: settings?.photo_stop_partner_email || process.env.PHOTO_STOP_PARTNER_EMAIL || '',
-        phone: settings?.photo_stop_partner_phone || process.env.PHOTO_STOP_PARTNER_PHONE || '',
-        address: settings?.photo_stop_partner_warehouse_address || '',
-        city: settings?.photo_stop_partner_city || '',
-        state: settings?.photo_stop_partner_state || '',
-        pincode: settings?.photo_stop_partner_pincode || '',
-      };
+    // Host Vault is the single source of truth for both production partners.
+    // Environment variables are deliberately not used as recipient fallbacks:
+    // saving a new Host contact must immediately control the next test/dispatch.
+    const partner = photographyPartnerForGrade(settings || {}, grade);
 
     const recipient = clean(partner.email);
     const partnerLabel = grade === 5 ? 'Grade V bespoke vendor' : 'Photo Stop Grades I–IV';
 
     if (!recipient) {
       return NextResponse.json({
-        error: `Save the ${partnerLabel} email before sending a test.`,
+        error: `Save the ${partnerLabel} email in the Host Vault before sending a test.`,
       }, { status: 400 });
     }
 
@@ -553,20 +545,77 @@ export async function POST(request) {
 
     if (artworkAttachment) attachments.push(artworkAttachment);
 
-    await smtpTransport().sendMail({
-      from: process.env.SMTP_FROM || `Artiste™ <${process.env.SMTP_USER}>`,
-      to: recipient,
-      subject: emailContent.subject,
-      text: emailContent.text,
-      attachments,
+    const samplePickup = {
+      address: partner.address,
+      landmark: partner.landmark,
+      locality: partner.locality,
+      city: partner.city,
+      state: partner.state,
+      pincode: partner.pincode,
+      contact_name: partner.contactName || partner.name,
+      phone: partner.phone,
+      location: [partner.city, partner.state].filter(Boolean).join(', '),
+    };
+    const samplePayload = {
+      order_reference: TEST_ORDER_ID,
+      order_item_id: 'ART-TEST-ITEM-0001',
+      photograph_title: artworkTitle,
+      grade,
+      grade_name: gradeDetails.name,
+      size,
+      package_dimensions_cm: packageDimensions,
+      pickup: samplePickup,
+      collector: {
+        name: 'Artiste™ Internal Test Only',
+        phone: 'TEST ONLY — no collector phone',
+        address: 'TEST ONLY — no collector address',
+        city: 'Not applicable',
+        state: 'Not applicable',
+        pincode: '',
+      },
+    };
+    const sampleOrder = {
+      id: TEST_ORDER_ID,
+      merchant_order_ref: TEST_ORDER_ID,
+      customer_phone: 'TEST ONLY — no collector phone',
+    };
+
+    // Test the two existing channels independently. A failure in one must not
+    // suppress the other, and neither test creates an order or books pickup.
+    const emailResult = { sent: false, reason: '' };
+    try {
+      await smtpTransport().sendMail({
+        from: process.env.SMTP_FROM || `Artiste™ <${process.env.SMTP_USER}>`,
+        to: recipient,
+        subject: emailContent.subject,
+        text: emailContent.text,
+        attachments,
+      });
+      emailResult.sent = true;
+    } catch (emailError) {
+      emailResult.reason = emailError.message || 'Email test failed.';
+    }
+
+    const whatsappResult = await sendPrintLabPartnerWhatsAppTest({
+      order: sampleOrder,
+      payload: samplePayload,
+      partner,
     });
 
     const label = grade === 5 ? 'Grade V bespoke partner' : 'Photo Stop';
+    const successful = emailResult.sent || whatsappResult.sent;
+    const failureDetails = [
+      !emailResult.sent && emailResult.reason ? `Email detail: ${emailResult.reason}` : '',
+      !whatsappResult.sent && whatsappResult.reason ? `WhatsApp detail: ${whatsappResult.reason}` : '',
+    ].filter(Boolean).join(' ');
+    const message = `${label} Host Vault test — Email: ${emailResult.sent ? 'sent' : 'not sent'}; WhatsApp: ${whatsappResult.sent ? 'sent' : 'not sent'}. ${failureDetails} This test does not create an order or book a pickup.`;
 
     return NextResponse.json({
-      ok: true,
-      message: `Test dispatch email sent to ${label} (${recipient}).`,
+      ok: successful,
+      message,
       recipient,
+      email: emailResult,
+      whatsapp: whatsappResult,
       coa_filename: TEST_COA_FILENAME,
       coa_sample_serial: TEST_COA_SERIAL,
       coa_generated_in_memory: true,
@@ -579,7 +628,7 @@ export async function POST(request) {
       artwork_title: artworkTitle,
       artist_name: artistName,
       grade,
-    });
+    }, { status: successful ? 200 : 502 });
   } catch (error) {
     console.error('Photography production partner test dispatch failed:', error?.message || error);
 

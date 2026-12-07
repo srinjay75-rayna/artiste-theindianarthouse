@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import crypto from 'node:crypto';
 import { requireServiceRole } from '@/lib/supabase';
-import { ensureShiprocketPickupLocation, getCourierRatesByPickup, groupPaintingsByPickup } from '@/lib/shiprocket';
+import { getCourierRatesByPickup, groupPaintingsByPickup } from '@/lib/shiprocket';
 import { photographyPartnerForGrade, validatePhotographyPartner } from '@/lib/photography-partners';
 import { getUserFromRequest } from '@/lib/auth-server';
 import { normaliseIndianPhone } from '@/lib/india-address';
@@ -164,8 +164,11 @@ export async function POST(request) {
           const selectedGrade = { ...grade, ...(gradeConfig || {}), copy: gradeConfig?.description || grade.copy, substrate: gradeConfig?.substrate || grade.substrate, framing: gradeConfig?.framing || grade.framing, name: gradeConfig?.name || grade.name, size: configuredSize?.size || (grade.grade === 5 ? (sizeOption === 'large' ? '36 × 54 Inches' : '24 × 36 Inches') : `${selectedWidth} × ${selectedHeight} Inches`) };
           const selectedPackage = grade.grade <= 4 ? { ...grade.package, weight: Math.max(1, money(grade.package.weight * Math.sqrt((selectedWidth * selectedHeight) / (({ 1: 12*18, 2: 16*24, 3: 24*36, 4: 36*48 })[grade.grade])))), length_cm: Math.ceil(Math.max(selectedWidth, selectedHeight) * 2.54 + (grade.grade === 2 || grade.grade === 4 ? 18 : 8)), breadth_cm: Math.ceil(Math.min(selectedWidth, selectedHeight) * 2.54 + (grade.grade === 2 || grade.grade === 4 ? 18 : 8)) } : grade.package;
           const partner = validatePhotographyPartner(photographyPartnerForGrade(globalCommerce || {}, grade.grade));
-          const shiprocketPickup = await ensureShiprocketPickupLocation(partner);
+          // Resolve the live Photo Stop / Grade V host settings for the quote,
+          // but register the final pickup location only after payment is
+          // confirmed so its contact details are current at dispatch time.
           const printPin = partner.pincode;
+          const pickupLocationName = partner.name || (grade.grade === 5 ? 'Grade V Bespoke Vendor' : 'Photo Stop');
           const pickupSnapshot = {
             pickup_contact_name: partner.name,
             pickup_phone: partner.phone,
@@ -175,7 +178,7 @@ export async function POST(request) {
             pickup_city: partner.city,
             pickup_state: partner.state,
             pickup_pincode: partner.pincode,
-            pickup_location: shiprocketPickup.pickupLocation,
+            pickup_location: pickupLocationName,
             partner_type: partner.type,
           };
           return {
@@ -184,7 +187,7 @@ export async function POST(request) {
             artist_name: artist.artist_name, creator_role: 'Photographer', is_founding_artist: false,
             commission_rate: 0, print_lab_managed: true, packing_mode: 'self', photographyPricing: pricing, selectedPhotographyGrade: selectedGrade,
             photographySizeOption: sizeOption, photographyWidth: selectedWidth, photographyHeight: selectedHeight, photographyFrameFinish: selectedFrame || null,
-            pickup_pincode: printPin, pickup_location: shiprocketPickup.pickupLocation,
+            pickup_pincode: printPin, pickup_location: pickupLocationName,
             pickup_city: partner.city, pickup_state: partner.state,
             dispatchSnapshot: {
               dispatch_type: 'print_lab', artist_id: null, artist_name: partner.name || 'Artiste™ Print Partner', creator_role: 'Photographer',

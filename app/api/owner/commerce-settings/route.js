@@ -274,10 +274,10 @@ export async function POST(request) {
       }
       const partnerTextFields = [
         ['support_phone', 24],
-        ['photo_stop_partner_name', 100], ['photo_stop_partner_email', 254], ['photo_stop_partner_phone', 20], ['photo_stop_partner_whatsapp', 20],
-        ['photo_stop_partner_warehouse_address', 1000], ['photo_stop_partner_city', 100], ['photo_stop_partner_state', 100], ['photo_stop_partner_pincode', 6],
-        ['grade_5_vendor_name', 100], ['grade_5_bespoke_partner_email', 254], ['grade_5_vendor_phone', 20], ['grade_5_vendor_whatsapp', 20],
-        ['grade_5_vendor_warehouse_address', 1000], ['grade_5_vendor_city', 100], ['grade_5_vendor_state', 100], ['grade_5_vendor_pincode', 6],
+        ['photo_stop_partner_name', 100], ['photo_stop_partner_contact_name', 120], ['photo_stop_partner_email', 254], ['photo_stop_partner_phone', 20], ['photo_stop_partner_whatsapp', 20],
+        ['photo_stop_partner_warehouse_address', 1000], ['photo_stop_partner_landmark', 120], ['photo_stop_partner_locality', 120], ['photo_stop_partner_city', 100], ['photo_stop_partner_state', 100], ['photo_stop_partner_pincode', 6], ['photo_stop_partner_pickup_instructions', 1500],
+        ['grade_5_vendor_name', 100], ['grade_5_vendor_contact_name', 120], ['grade_5_bespoke_partner_email', 254], ['grade_5_vendor_phone', 20], ['grade_5_vendor_whatsapp', 20],
+        ['grade_5_vendor_warehouse_address', 1000], ['grade_5_vendor_landmark', 120], ['grade_5_vendor_locality', 120], ['grade_5_vendor_city', 100], ['grade_5_vendor_state', 100], ['grade_5_vendor_pincode', 6], ['grade_5_vendor_pickup_instructions', 1500],
       ];
       for (const [key, max] of partnerTextFields) {
         if (body[key] === undefined) continue;
