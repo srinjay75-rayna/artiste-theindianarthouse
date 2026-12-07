@@ -20,6 +20,17 @@ async function getArtistForPortal(supabase, user) {
   return data;
 }
 
+function normalisePhotoAspectRatio(value) {
+  const raw = String(value || '').trim().replace(/\s/g, '');
+  const match = raw.match(/^(\d+(?:\.\d+)?):(\d+(?:\.\d+)?)$/);
+  if (!match) throw new Error('Enter the photograph aspect ratio as width:height, for example 2:3, 3:2, 4:3 or 1:1.');
+  const width = Number(match[1]);
+  const height = Number(match[2]);
+  const ratio = width / height;
+  if (!Number.isFinite(ratio) || width <= 0 || height <= 0 || width > 10000 || height > 10000 || ratio < 0.1 || ratio > 10) throw new Error('The photograph aspect ratio is outside the supported range.');
+  return `${match[1]}:${match[2]}`;
+}
+
 function storagePathFromUrl(url) {
   const marker = '/storage/v1/object/public/artworks/';
   const position = String(url || '').indexOf(marker);
@@ -53,9 +64,13 @@ export async function PATCH(request, { params }) {
     if (artist.creator_role === 'Photographer' && body.price !== undefined) {
       return NextResponse.json({ error: 'Photography edition retail prices are calculated from your Grade I Artist Fee and cannot be edited directly.' }, { status: 400 });
     }
-    const allowed = ['title', 'medium', 'dimensions', 'description', 'framed_status', ...(artist.creator_role === 'Photographer' ? [] : ['price', 'artwork_width_cm', 'artwork_height_cm']), 'weight_kg', 'length_cm', 'breadth_cm', 'height_cm', 'category', 'edition_details', 'print_details', 'delivery_format', 'delivery_format_other', 'packing_mode'];
+    const allowed = ['title', 'medium', 'dimensions', 'description', 'framed_status', ...(artist.creator_role === 'Photographer' ? ['photo_aspect_ratio'] : ['price', 'artwork_width_cm', 'artwork_height_cm']), 'weight_kg', 'length_cm', 'breadth_cm', 'height_cm', 'category', 'edition_details', 'print_details', 'delivery_format', 'delivery_format_other', 'packing_mode'];
     const update = {};
     for (const key of allowed) if (body[key] !== undefined) update[key] = body[key];
+    if (update.photo_aspect_ratio !== undefined) {
+      try { update.photo_aspect_ratio = normalisePhotoAspectRatio(update.photo_aspect_ratio); }
+      catch (ratioError) { return NextResponse.json({ error: ratioError.message }, { status: 400 }); }
+    }
     if (update.framed_status !== undefined && !['Framed', 'Unframed'].includes(update.framed_status)) return NextResponse.json({ error: 'Choose Framed or Unframed.' }, { status: 400 });
     if (update.delivery_format !== undefined && !['Stretched Canvas (Gallery-Wrapped, Unframed)', 'Framed Artwork (Canvas or Paper, Ready to Hang)', 'Rolled Canvas (Unstretched, Shipped in Protective Tube)', 'Unframed Fine-Art Paper / Print (Flat or Tube)', 'Rigid Panel / Canvas Board / Wood / Metal', 'Other (Specify exact format)'].includes(update.delivery_format)) return NextResponse.json({ error: 'Choose a supported artwork presentation format.' }, { status: 400 });
     if (update.delivery_format_other !== undefined) update.delivery_format_other = String(update.delivery_format_other).trim().slice(0, 160);

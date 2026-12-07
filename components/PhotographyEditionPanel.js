@@ -1,11 +1,39 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ShoppingBag, ShieldCheck } from 'lucide-react';
-import FrameVisualizer from '@/components/FrameVisualizer';
 
 const money = (value) => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }).format(Number(value || 0));
 const DIMENSION = (value) => { const match = String(value || '').match(/(\d+(?:\.\d+)?)\s*[×x]\s*(\d+(?:\.\d+)?)/i); return match ? { width:Number(match[1]), height:Number(match[2]) } : { width:0, height:0 }; };
+
+function ratioValue(value) {
+  const match = String(value || '').trim().match(/^(\d+(?:\.\d+)?):(\d+(?:\.\d+)?)$/);
+  if (!match) return null;
+  const width = Number(match[1]);
+  const height = Number(match[2]);
+  return width > 0 && height > 0 ? width / height : null;
+}
+
+function findRatioRecommendation(ratioText, catalogue) {
+  const ratio = ratioValue(ratioText);
+  if (!ratio || !Array.isArray(catalogue)) return null;
+  const matches = [];
+  for (const group of catalogue) {
+    for (const variant of group.variants || []) {
+      const dimensions = DIMENSION(variant);
+      if (!dimensions.width || !dimensions.height) continue;
+      const candidate = dimensions.width / dimensions.height;
+      const directDifference = Math.abs(Math.log(candidate / ratio));
+      const rotatedDifference = Math.abs(Math.log((1 / candidate) / ratio));
+      const difference = Math.min(directDifference, rotatedDifference);
+      if (difference <= 0.025) {
+        matches.push({ group, variant, rotated: rotatedDifference < directDifference, difference });
+      }
+    }
+  }
+  matches.sort((a, b) => a.difference - b.difference);
+  return matches[0] || null;
+}
 
 export default function PhotographyEditionPanel({ painting, onAdd, onBuy, showPurchaseActions = true }) {
   const [catalogue, setCatalogue] = useState([]);
@@ -17,6 +45,8 @@ export default function PhotographyEditionPanel({ painting, onAdd, onBuy, showPu
   const [selectedFormat, setSelectedFormat] = useState('only_print');
   const [selectedFrameId, setSelectedFrameId] = useState('');
   const [sourceImageUrl, setSourceImageUrl] = useState('');
+  const [photoAspectRatio, setPhotoAspectRatio] = useState(String(painting.photo_aspect_ratio || ''));
+  const recommendationAppliedForRef = useRef('');
   const [grade5Unlocked, setGrade5Unlocked] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -38,6 +68,7 @@ export default function PhotographyEditionPanel({ painting, onAdd, onBuy, showPu
       setGrade5Unlocked(Boolean(priceData.grade5_unlocked && priceData.grade5_prices_published));
       setEditionCounts(Object.fromEntries((editionData.editions || []).map((row) => [Number(row.grade), { limit:Number(row.edition_limit), sold:Number(row.sold_count) }])));
       setSourceImageUrl(priceData.original_image_url || painting.image_url || '');
+      setPhotoAspectRatio(String(priceData.photo_aspect_ratio || painting.photo_aspect_ratio || ''));
       setSelectedSubstrate((current) => nextCatalogue.some((row) => row.key === current) ? current : (nextCatalogue.find((row) => row.key === 'grade_2')?.key || nextCatalogue[0]?.key || ''));
       setError('');
     } catch (loadError) {
@@ -68,6 +99,15 @@ export default function PhotographyEditionPanel({ painting, onAdd, onBuy, showPu
   const soldCount = Number(edition.sold || 0);
   const remaining = editionLimit > 0 ? Math.max(0, editionLimit - soldCount) : null;
   const gradeLabel = substrate?.label || '';
+  const ratioRecommendation = useMemo(() => findRatioRecommendation(photoAspectRatio, catalogue), [photoAspectRatio, catalogue]);
+
+  useEffect(() => {
+    const recommendationKey = `${painting.id}:${photoAspectRatio}`;
+    if (!photoAspectRatio || !catalogue.length || !ratioRecommendation || recommendationAppliedForRef.current === recommendationKey) return;
+    setSelectedSizeKey(ratioRecommendation.group.key);
+    setSelectedVariant(ratioRecommendation.variant);
+    recommendationAppliedForRef.current = recommendationKey;
+  }, [painting.id, photoAspectRatio, catalogue, ratioRecommendation]);
 
   useEffect(() => {
     if (!substrate) return;
@@ -107,6 +147,7 @@ export default function PhotographyEditionPanel({ painting, onAdd, onBuy, showPu
     edition_size:selectedVariant, edition_size_option:selectedSizeKey,
     edition_width_inches:dimension.width, edition_height_inches:dimension.height,
     edition_limit:editionLimit || undefined,
+    photo_aspect_ratio:photoAspectRatio,
     substrate_specs:substrate.specs,
     framing_specs:framingText,
     photography_substrate_key:substrate.key,
@@ -122,7 +163,25 @@ export default function PhotographyEditionPanel({ painting, onAdd, onBuy, showPu
   return <section className="mt-5 space-y-4" aria-label="Fine-Art Photography portfolio selector">
     <div className="rounded-2xl border border-[#D5C5AA] bg-[#ECE2D0] p-4 md:p-5">
       <div className="flex flex-wrap items-end justify-between gap-3"><div><p className="text-[9px] font-bold uppercase tracking-[.2em] text-[#8B6847]">The Artiste™ Collector Editions</p><h3 className="mt-1 font-display text-2xl">Build Your Photography Edition</h3></div><span className="pill">Five archival substrates · seven size groups</span></div>
-      {sourceImageUrl && <div className="mt-4 overflow-hidden rounded-xl bg-[#E8DDCA] p-3"><FrameVisualizer image={sourceImageUrl} title={painting.title} grade={Number(substrate?.grade || 2)} customWidth={dimension.width} customHeight={dimension.height} sizeLabel={selectedVariant} substrateLabel={substrate?.label || ''} presentationFormat={selectedFormat} frameFinish={selectedFrame} /></div>}
+      {sourceImageUrl && <div className="mt-4 overflow-hidden rounded-xl bg-[#F7F1E8] p-3">
+        <div className="flex min-h-[220px] max-h-[440px] items-center justify-center rounded-lg bg-[#E8DDCA] p-3 sm:min-h-[280px]">
+          <img src={sourceImageUrl} alt={`${painting.title} — original photograph selected for this edition`} className="block max-h-[400px] max-w-full object-contain" loading="eager" decoding="async" />
+        </div>
+        <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+          <p className="text-[9px] font-bold uppercase tracking-[.16em] text-[#80643F]">Your original photograph · unchanged</p>
+          {photoAspectRatio && <span className="rounded-full bg-white/80 px-3 py-1 text-[10px] font-semibold text-[#2F4239]">Original ratio {photoAspectRatio}</span>}
+        </div>
+      </div>}
+      {photoAspectRatio && <div className="mt-3 rounded-xl border border-[#B88746]/45 bg-[#FBF7EF] p-3" role="note" aria-label="Print size recommendation based on original photograph ratio">
+        <p className="text-[9px] font-bold uppercase tracking-[.17em] text-[#8B6847]">Artiste™ proportion recommendation</p>
+        {ratioRecommendation ? <>
+          <p className="mt-1 text-sm font-semibold text-[#24332C]">Your photograph is {photoAspectRatio}. We recommend {ratioRecommendation.variant} to preserve its original proportions.</p>
+          <p className="mt-1 text-[10px] leading-5 text-muted">{ratioRecommendation.rotated ? 'This print size can be oriented to match the photograph’s landscape or portrait direction. ' : ''}We have highlighted this size for you. You remain free to choose any other available size.</p>
+        </> : <>
+          <p className="mt-1 text-sm font-semibold text-[#24332C]">Your photograph’s original ratio is {photoAspectRatio}.</p>
+          <p className="mt-1 text-[10px] leading-5 text-muted">There is no exact matching size in the current standard size list. To preserve the complete photograph without cropping, choose a larger size with the 2&quot; Margin + 1&quot; Frame option; its white archival mat provides the additional space around the image. You may choose whichever presentation you prefer.</p>
+        </>}
+      </div>}
       {loading && <p className="mt-3 text-xs text-muted">Loading the current Host-approved portfolio and prices…</p>}
       {error && <p role="alert" className="mt-3 rounded-lg bg-red-50 p-3 text-xs text-red-800">{error}</p>}
 

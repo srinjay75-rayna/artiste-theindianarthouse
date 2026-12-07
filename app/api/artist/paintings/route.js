@@ -23,6 +23,19 @@ async function getArtistForPortal(supabase, user) {
 
 function imageLimit(category) { return category === 'Photography' ? 1 : 4; }
 
+function normalisePhotoAspectRatio(value) {
+  const raw = String(value || '').trim().replace(/\s/g, '');
+  const match = raw.match(/^(\d+(?:\.\d+)?):(\d+(?:\.\d+)?)$/);
+  if (!match) throw new Error('Enter the photograph aspect ratio as width:height, for example 2:3, 3:2, 4:3 or 1:1.');
+  const width = Number(match[1]);
+  const height = Number(match[2]);
+  const ratio = width / height;
+  if (!Number.isFinite(ratio) || width <= 0 || height <= 0 || width > 10000 || height > 10000 || ratio < 0.1 || ratio > 10) {
+    throw new Error('The photograph aspect ratio is outside the supported range.');
+  }
+  return `${match[1]}:${match[2]}`;
+}
+
 export async function GET(request) {
   try {
     const user = await getUserFromRequest(request, { accountType: 'artist' });
@@ -115,6 +128,7 @@ export async function POST(request) {
 
     const numeric = {};
     let artistFeeGrade1 = null;
+    let photoAspectRatio = null;
     let artworkWidthCm = null;
     let artworkHeightCm = null;
     let dimensions = '';
@@ -124,8 +138,10 @@ export async function POST(request) {
     if (!Number.isInteger(stockQuantity) || stockQuantity < 1 || stockQuantity > 10000) return NextResponse.json({ error: 'Stock quantity must be a whole number from 1 to 10,000.' }, { status: 400 });
 
     if (photographerStudio) {
-      try { artistFeeGrade1 = validateGradeOneArtistFee(body.artist_fee_grade_1, Boolean(artist.experience_years_15_plus)); }
-      catch (feeError) { return NextResponse.json({ error: feeError.message }, { status: 400 }); }
+      try {
+        artistFeeGrade1 = validateGradeOneArtistFee(body.artist_fee_grade_1, Boolean(artist.experience_years_15_plus));
+        photoAspectRatio = normalisePhotoAspectRatio(body.photo_aspect_ratio);
+      } catch (feeError) { return NextResponse.json({ error: feeError.message }, { status: 400 }); }
       const gradeOne = calculatePhotographyGrade(artistFeeGrade1, 1);
       numeric.price = gradeOne.collector_price;
       numeric.weight_kg = 1; numeric.length_cm = 48; numeric.breadth_cm = 36; numeric.height_cm = 6;
@@ -157,7 +173,7 @@ export async function POST(request) {
       high_res_storage_path: masterPaths[0], master_storage_paths: masterPaths,
       edition_details: photographerStudio ? 'Limited edition · 30 / 20 / 10 / 5 / 1 copy by grade' : editionDetails,
       print_details: photographerStudio ? 'Honeycomb archival fine-art production and museum framing by collector grade' : printDetails,
-      artist_fee_grade_1: artistFeeGrade1, grade_1_artist_fee: artistFeeGrade1, print_lab_managed: photographerStudio, is_sold: false,
+      artist_fee_grade_1: artistFeeGrade1, grade_1_artist_fee: artistFeeGrade1, photo_aspect_ratio: photoAspectRatio, print_lab_managed: photographerStudio, is_sold: false,
       artist_id: artist.id, artist_name: artist.artist_name, avatar_url: artist.avatar_url || artist.profile_photo_url || '',
       is_approved: true, pickup_pincode: null, pickup_location: 'Primary',
     }).select('*').single();

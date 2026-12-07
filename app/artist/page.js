@@ -75,6 +75,7 @@ const artworkBlank = {
   delivery_format_other: '',
   packing_mode: 'self',
   artist_fee_grade_1: '',
+  photo_aspect_ratio: '',
 };
 
 const payoutBlank = {
@@ -84,6 +85,43 @@ const payoutBlank = {
   ifsc_code: '',
   upi_id: '',
 };
+
+function photoAspectRatioLabel(width, height) {
+  const w = Number(width);
+  const h = Number(height);
+  if (!Number.isFinite(w) || !Number.isFinite(h) || w <= 0 || h <= 0) return '';
+  const ratio = w / h;
+  const known = [
+    [2 / 3, '2:3'], [3 / 2, '3:2'], [3 / 4, '3:4'],
+    [4 / 3, '4:3'], [1, '1:1'], [16 / 9, '16:9'], [9 / 16, '9:16'],
+    [5 / 4, '5:4'], [4 / 5, '4:5'],
+  ];
+  const match = known.find(([value]) => Math.abs(Math.log(ratio / value)) <= 0.018);
+  if (match) return match[1];
+  return ratio >= 1 ? `${ratio.toFixed(2)}:1` : `1:${(1 / ratio).toFixed(2)}`;
+}
+
+async function readPhotoDimensions(file) {
+  if (typeof createImageBitmap === 'function') {
+    try {
+      const bitmap = await createImageBitmap(file);
+      const dimensions = { width: bitmap.width, height: bitmap.height };
+      bitmap.close?.();
+      if (dimensions.width > 0 && dimensions.height > 0) return dimensions;
+    } catch {}
+  }
+  const objectUrl = URL.createObjectURL(file);
+  try {
+    return await new Promise((resolve, reject) => {
+      const image = new Image();
+      image.onload = () => resolve({ width: image.naturalWidth, height: image.naturalHeight });
+      image.onerror = () => reject(new Error('The browser could not read this image’s pixel dimensions. Enter its aspect ratio manually.'));
+      image.src = objectUrl;
+    });
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
+}
 
 export default function ArtistPage() {
   const router = useRouter();
@@ -791,6 +829,10 @@ export default function ArtistPage() {
         setError(`Your Grade I Artist Fee must be between ₹1,000 and ₹${maximumFee.toLocaleString('en-IN')} for the selected experience band.`);
         return;
       }
+      if (!/^\d+(?:\.\d+)?:\d+(?:\.\d+)?$/.test(String(form.photo_aspect_ratio || '').trim())) {
+        setError('Confirm the original photograph aspect ratio (for example 2:3, 3:2, 4:3 or 1:1) before publishing.');
+        return;
+      }
     }
     if (photos.length < minimumPhotos || photos.length > photoLimit) {
       setError(photographerStudio ? 'Choose exactly 1 master photograph for Fine-Art Photography.' : form.framed_status === 'Framed' ? 'A framed painting requires two photos: first the clean artwork, then the actual framed painting.' : 'Choose between 1 and 4 master images for Original Painting.');
@@ -985,6 +1027,7 @@ export default function ArtistPage() {
       dimensions: painting.dimensions || '',
       artwork_width_cm: painting.artwork_width_cm == null ? '' : String(painting.artwork_width_cm),
       artwork_height_cm: painting.artwork_height_cm == null ? '' : String(painting.artwork_height_cm),
+      photo_aspect_ratio: painting.photo_aspect_ratio || '',
       framed_status: painting.framed_status || 'Unframed',
       delivery_format: painting.delivery_format || 'Stretched Canvas (Gallery-Wrapped, Unframed)',
       delivery_format_other: painting.delivery_format_other || '',
@@ -1270,8 +1313,24 @@ export default function ArtistPage() {
                           <textarea className="field mt-1 min-h-28" maxLength={3000} required value={form.description} onChange={(e) => setForm((current) => ({ ...current, description: e.target.value }))} placeholder="Share the story, intention and creative process behind this photograph." />
                         </label>
                         <label className="label">High-Resolution / Preview Photos
-                          <input id="artist-painting-photo" type="file" accept="image/jpeg,image/png,image/webp,image/avif,image/tiff" required onChange={(e) => setPhotos(Array.from(e.target.files || []).slice(0, 1))} className="mt-2 block w-full text-xs" />
+                          <input id="artist-painting-photo" type="file" accept="image/jpeg,image/png,image/webp,image/avif,image/tiff" required onChange={async (event) => {
+                            const selected = Array.from(event.target.files || []).slice(0, 1);
+                            setPhotos(selected);
+                            setForm((current) => ({ ...current, photo_aspect_ratio: '' }));
+                            if (!selected[0]) return;
+                            try {
+                              const dimensions = await readPhotoDimensions(selected[0]);
+                              const ratio = photoAspectRatioLabel(dimensions.width, dimensions.height);
+                              setForm((current) => ({ ...current, photo_aspect_ratio: ratio }));
+                            } catch (ratioError) {
+                              setError(ratioError.message || 'Could not detect the photograph ratio. Enter it below.');
+                            }
+                          }} className="mt-2 block w-full text-xs" />
                           <small className="mt-1 block text-muted">Upload exactly 1 JPG, PNG, WEBP, AVIF or TIFF master photograph · up to 50 MB. Full-resolution master uploads directly with resumable progress; a compressed preview is created automatically. {photos.length} selected.</small>
+                        </label>
+                        <label className="label">Original Photograph Aspect Ratio (Width : Height)
+                          <input className="field mt-1" type="text" required inputMode="decimal" pattern="\d+(?:\.\d+)?:\d+(?:\.\d+)?" value={form.photo_aspect_ratio || ''} onChange={(event) => setForm((current) => ({ ...current, photo_aspect_ratio: event.target.value.replace(/\s/g, '') }))} placeholder="Auto-detected · e.g. 2:3, 3:2, 4:3 or 1:1" />
+                          <small className="mt-1 block text-muted">Detected automatically from the uploaded photograph’s original pixel dimensions. Please confirm the ratio shown. If your browser cannot read a TIFF, enter the ratio manually. This helps collectors choose a print size that preserves the photograph’s natural proportions.</small>
                         </label>
                         <label className="label">Your Desired Artist Fee for Grade I (12 × 18 in · Edition of 30) in ₹
                           <input className="field mt-1" type="number" min="1000" max={artist?.experience_years_15_plus ? 1000000 : 1500} step="1" required value={form.artist_fee_grade_1} onChange={(e) => setForm((current) => ({ ...current, artist_fee_grade_1: e.target.value }))} placeholder="₹1,000 minimum" />
@@ -1764,6 +1823,11 @@ export default function ArtistPage() {
                                       }))}
                                     />
                                   </label>
+
+                                  {artist?.creator_role === 'Photographer' && <label className="label">Original Photograph Aspect Ratio (Width : Height)
+                                    <input className="field mt-1" type="text" required inputMode="decimal" pattern="\d+(?:\.\d+)?:\d+(?:\.\d+)?" value={paintingEditForm.photo_aspect_ratio || ''} onChange={(event) => setPaintingEditForm((current) => ({ ...current, photo_aspect_ratio: event.target.value.replace(/\s/g, '') }))} placeholder="e.g. 2:3, 3:2, 4:3 or 1:1" />
+                                    <small className="mt-1 block text-muted">Enter the original photograph ratio. This is shown to collectors as a size recommendation; it does not restrict their choice.</small>
+                                  </label>}
 
                                   <div className="grid gap-2 sm:grid-cols-2">
 

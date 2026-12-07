@@ -23,7 +23,7 @@ export async function GET(request) {
     }
     const supabase = requireServiceRole();
     const { data: painting, error } = await supabase.from('paintings')
-      .select('id,artist_id,category,is_approved,artist_fee_grade_1,grade_1_artist_fee,high_res_storage_path,master_storage_paths,host_profit_markup_pct')
+      .select('id,artist_id,category,is_approved,artist_fee_grade_1,grade_1_artist_fee,photo_aspect_ratio,high_res_storage_path,master_storage_paths,host_profit_markup_pct')
       .eq('id', paintingId)
       .eq('category', 'Photography')
       .eq('is_approved', true)
@@ -104,6 +104,7 @@ export async function GET(request) {
     return NextResponse.json({
       prices,
       original_image_url: originalImageUrl,
+      photo_aspect_ratio: String(painting.photo_aspect_ratio || ''),
       size_prices: sizePrices,
       size_options: PHOTOGRAPHY_SIZE_OPTIONS,
       grade5_prices: { smaller: sovereignPrice('smaller'), large: sovereignPrice('large') },
