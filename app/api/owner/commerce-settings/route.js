@@ -89,7 +89,7 @@ export async function GET(request) {
     const supabase = requireServiceRole();
     const [globalResult, paintingsResult, artistsResult, settingsResult, paintingSettingsResult, bundleResult] = await Promise.all([
       supabase.from('photography_global_settings').select('*').eq('id', 1).maybeSingle(),
-      supabase.from('paintings').select('id,title,artist_id,category,is_approved,price').order('created_at', { ascending: false }),
+      supabase.from('paintings').select('id,title,artist_id,category,is_approved,price,host_profit_markup_pct').order('created_at', { ascending: false }),
       supabase.from('artists').select('id,artist_name,creator_role,experience_years_15_plus,grade_1_artist_fee,commission_rate,is_founding_artist'),
       supabase.from('photography_artwork_settings').select('*'),
       supabase.from('painting_discount_settings').select('*'),
@@ -139,8 +139,8 @@ export async function GET(request) {
       let globalGrades = [];
       let sizePricing = [];
       if (!isPhotography) {
-        const pricing = artist && Number(painting.price) > 0 ? calculatePaintingDiscountedPrice(painting.price, Number(artist.commission_rate ?? (artist.is_founding_artist ? 0.20 : 0.25)), effectivePaintingDiscountSettings(global, artworkSettings)) : null;
-        return { id: painting.id, title: painting.title, category: 'Painting', artist_name: artist?.artist_name || 'Painter', is_approved: Boolean(painting.is_approved), settings: artworkSettings, grades: [], global_grades: [], painting_pricing: pricing ? { original_price: pricing.original_price, retail_price: pricing.collector_price, artist_payout_locked: pricing.artist_payout, platform_margin: pricing.platform_fee, discount_amount: pricing.discount_amount } : null };
+        const pricing = artist && Number(painting.price) > 0 ? calculatePaintingDiscountedPrice(painting.price, Number(artist.commission_rate ?? (artist.is_founding_artist ? 0.20 : 0.25)), effectivePaintingDiscountSettings(global, artworkSettings), new Date(), painting.host_profit_markup_pct) : null;
+        return { id: painting.id, title: painting.title, category: 'Painting', artist_name: artist?.artist_name || 'Painter', is_approved: Boolean(painting.is_approved), host_profit_markup_pct: painting.host_profit_markup_pct ?? null, settings: artworkSettings, grades: [], global_grades: [], painting_pricing: pricing ? { original_price: pricing.original_price, retail_price: pricing.collector_price, artist_payout_locked: pricing.artist_payout, platform_margin: pricing.platform_fee, discount_amount: pricing.discount_amount } : null };
       }
       if (artist) {
         const fee = validateGradeOneArtistFee(
@@ -193,6 +193,7 @@ export async function GET(request) {
         artist_id: painting.artist_id,
         title: painting.title,
         category: 'Photography',
+        host_profit_markup_pct: painting.host_profit_markup_pct ?? null,
         artist_name: artist?.artist_name || 'Photographer',
         is_approved: Boolean(painting.is_approved),
         settings: artworkSettings,
@@ -219,6 +220,18 @@ export async function POST(request) {
   try {
     const body = await request.json();
     const supabase = requireServiceRole();
+    if (body.action === 'profit_markup') {
+      const paintingId = String(body.painting_id || '').trim();
+      if (!/^[0-9a-f-]{20,40}$/i.test(paintingId)) throw new Error('Choose a valid artwork.');
+      let markup = null;
+      if (body.host_profit_markup_pct !== null && body.host_profit_markup_pct !== undefined && body.host_profit_markup_pct !== '') {
+        markup = Number(body.host_profit_markup_pct);
+        if (!Number.isFinite(markup) || markup < 0 || markup > 300) throw new Error('Host Profit (%) must be between 0% and 300%, or blank to use the standard grade setting.');
+      }
+      const { error } = await supabase.from('paintings').update({ host_profit_markup_pct: markup }).eq('id', paintingId);
+      if (error) throw error;
+      return NextResponse.json({ ok: true, host_profit_markup_pct: markup, message: 'Artwork Host Profit saved and locked. The customer retail price will recalculate while the artist payout remains unchanged.' });
+    }
     const scope = body.scope === 'global' || body.scope === 'bundle' ? body.scope : 'artwork';
     if (scope === 'bundle') {
       if (body.action === 'delete') {

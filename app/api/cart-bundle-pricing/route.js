@@ -23,7 +23,7 @@ export async function POST(request) {
     const requestMap = new Map(requested.map((item) => [String(item.paintingId || item.id || '').trim(), item]));
     const supabase = requireServiceRole();
     const [{ data: paintings, error: paintingsError }, { data: global, error: globalError }, { data: bundles, error: bundlesError }] = await Promise.all([
-      supabase.from('paintings').select('id,title,price,is_approved,is_sold,stock_quantity,artist_id,category,artist_fee_grade_1,grade_1_artist_fee').in('id', ids),
+      supabase.from('paintings').select('id,title,price,is_approved,is_sold,stock_quantity,artist_id,category,artist_fee_grade_1,grade_1_artist_fee,host_profit_markup_pct').in('id', ids),
       supabase.from('photography_global_settings').select('*').eq('id', 1).maybeSingle(),
       supabase.from('curated_bundle_discounts').select('*').eq('enabled', true),
     ]);
@@ -68,7 +68,7 @@ export async function POST(request) {
           const matrix = sanitiseMasterGradationMatrix(global?.photography_master_gradation_matrix);
           const sizeGroup = matrix.find((row) => row.key === substrateKey)?.sizes?.find((row) => row.key === sizeKey);
           if (!sizeGroup) throw new Error('Choose an available photography size.');
-          const pricing = calculateMasterGradationPrice({ matrix, profit:global?.photography_profit_engine, artistBaseFee:fee, substrateKey, sizeKey, formatKey:presentationFormat, discountPercent:active ? discount.percent : 0, experienceYears15Plus:Boolean(artist.experience_years_15_plus) });
+          const pricing = calculateMasterGradationPrice({ matrix, profit:global?.photography_profit_engine, artistBaseFee:fee, substrateKey, sizeKey, formatKey:presentationFormat, discountPercent:active ? discount.percent : 0, experienceYears15Plus:Boolean(artist.experience_years_15_plus), hostProfitMarkupPercent:painting.host_profit_markup_pct });
           return { ...painting, category:'Photography', creator_role:'Photographer', price:pricing.collector_price, photographyPricing:pricing };
         }
         if (grade.grade === 5) {
@@ -84,7 +84,7 @@ export async function POST(request) {
       }
       const rate = Number(artist.commission_rate ?? (artist.is_founding_artist ? 0.20 : 0.25));
       const settings = effectivePaintingDiscountSettings(global || {}, paintingMap.get(String(painting.id)) || {});
-      const pricing = calculatePaintingDiscountedPrice(painting.price, rate, settings);
+      const pricing = calculatePaintingDiscountedPrice(painting.price, rate, settings, new Date(), painting.host_profit_markup_pct);
       return { ...painting, category: painting.category || 'Painting', creator_role: artist.creator_role || 'Painter', price: pricing.collector_price, paintingPricing: { ...pricing, platform_fee: pricing.platform_fee } };
     });
 

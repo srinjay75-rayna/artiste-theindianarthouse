@@ -13,7 +13,7 @@ export async function GET(request) {
     const supabase = requireServiceRole();
     const [{ data: settings, error: settingsError }, { data: artworks, error: artworksError }] = await Promise.all([
       supabase.from('photography_global_settings').select('*').eq('id', 1).maybeSingle(),
-      supabase.from('paintings').select('id,title,artist_name,is_approved').eq('category', 'Photography').eq('is_approved', true).order('title'),
+      supabase.from('paintings').select('id,title,artist_name,is_approved,host_profit_markup_pct').eq('category', 'Photography').order('title'),
     ]);
     if (settingsError) throw settingsError;
     if (artworksError) throw artworksError;
@@ -44,6 +44,78 @@ export async function POST(request) {
   try {
     const body = await request.json().catch(() => ({}));
     const supabase = requireServiceRole();
+    if (body.action === 'save_grade' || body.action === 'save_flat_buffer' || body.action === 'save_frame' || body.action === 'save_frame_catalogue' || body.action === 'save_vendor_costs') {
+      const { data: current, error: currentError } = await supabase.from('photography_global_settings').select('photography_master_gradation_matrix,photography_profit_engine,photography_frame_catalogue').eq('id', 1).maybeSingle();
+      if (currentError) throw currentError;
+      const matrix = sanitiseMasterGradationMatrix(current?.photography_master_gradation_matrix);
+      const profit = sanitisePhotographyProfitEngine(current?.photography_profit_engine);
+      const frames = sanitisePhotographyFrameCatalogue(current?.photography_frame_catalogue);
+      const updatedAt = new Date().toISOString();
+      if (body.action === 'save_grade') {
+        const key = String(body.key || '');
+        if (!['grade_1','grade_2','grade_2_canvas','grade_3','grade_4'].includes(key)) throw new Error('Choose a valid photography grade.');
+        const markup = Number(body.markupPercent);
+        if (!Number.isFinite(markup) || markup < 0 || markup > 300) throw new Error('Host Profit Markup must be between 0% and 300%.');
+        if (typeof body.active !== 'boolean') throw new Error('Choose whether this grade is active.');
+        profit.markups[key] = markup;
+        const nextMatrix = matrix.map((row) => row.key === key ? { ...row, active: body.active, grade_locked: true } : row);
+        const { error } = await supabase.from('photography_global_settings').update({ photography_master_gradation_matrix: nextMatrix, photography_profit_engine: profit, updated_at: updatedAt }).eq('id', 1);
+        if (error) throw error;
+        return NextResponse.json({ ok: true, key, markupPercent: markup, active: body.active, profitEngine: profit, masterMatrix: nextMatrix, message: `${key.replaceAll('_',' ').toUpperCase()} saved and locked. Storefront pricing has been recalculated.` });
+      }
+      if (body.action === 'save_flat_buffer') {
+        const buffer = Number(body.buffer);
+        if (!Number.isFinite(buffer) || buffer < 0 || buffer > 100000) throw new Error('Flat Packaging / COA / Gloves Buffer must be between ₹0 and ₹1,00,000.');
+        profit.flat_buffer = Math.round(buffer);
+        const { error } = await supabase.from('photography_global_settings').update({ photography_profit_engine: profit, updated_at: updatedAt }).eq('id', 1);
+        if (error) throw error;
+        return NextResponse.json({ ok: true, profitEngine: profit, message: 'Flat Packaging / COA / Gloves Buffer saved and locked.' });
+      }
+      if (body.action === 'save_frame' || body.action === 'save_frame_catalogue') {
+        const category = String(body.category || '');
+        if (!['standard','floating_canvas'].includes(category)) throw new Error('Choose a valid frame catalogue.');
+        if (body.action === 'save_frame') {
+          const id = String(body.frame?.id || '');
+          const name = String(body.frame?.name || '').trim();
+          const imageUrl = String(body.frame?.image_url || '').trim();
+          if (!/^[a-z0-9_-]{1,60}$/i.test(id) || !name || name.length > 100) throw new Error('Enter a valid frame title.');
+          if (imageUrl && (!/^https:\/\//i.test(imageUrl) || imageUrl.length > 2000)) throw new Error('Upload a valid HTTPS frame reference photo.');
+          if (typeof body.frame?.active !== 'boolean') throw new Error('Choose whether this frame finish is active.');
+          const nextCategory = frames[category].map((row) => row.id === id ? { ...row, name, image_url: imageUrl, active: body.frame.active, color: '' } : row);
+          if (!nextCategory.some((row) => row.id === id)) throw new Error('The selected frame finish was not found.');
+          frames[category] = nextCategory;
+        } else {
+          if (!Array.isArray(body.frames) || body.frames.length > 30) throw new Error('The frame catalogue payload is invalid.');
+          const next = sanitisePhotographyFrameCatalogue({ ...frames, [category]: body.frames });
+          frames[category] = next[category];
+        }
+        const { error } = await supabase.from('photography_global_settings').update({ photography_frame_catalogue: frames, updated_at: updatedAt }).eq('id', 1);
+        if (error) throw error;
+        return NextResponse.json({ ok: true, frameCatalogue: frames, message: `${category === 'standard' ? 'All-Grades Standard Framing Catalogue' : 'Grade II Canvas Floating Frame Catalogue'} saved and locked.` });
+      }
+      if (body.action === 'save_vendor_costs') {
+        const incoming = Array.isArray(body.masterMatrix) ? body.masterMatrix : [];
+        if (incoming.length !== matrix.length) throw new Error('The CSV must contain all five substrates.');
+        const formats = ['only_print','print_1_frame','margin_2_frame','gallery_wrap'];
+        for (const currentGrade of matrix) {
+          const importedGrade = incoming.find((row) => row.key === currentGrade.key);
+          if (!importedGrade) throw new Error(`The CSV is missing ${currentGrade.label}.`);
+          for (const currentSize of currentGrade.sizes) {
+            const importedSize = (importedGrade.sizes || []).find((row) => row.key === currentSize.key);
+            if (!importedSize) throw new Error(`The CSV is missing ${currentGrade.label} · ${currentSize.label}.`);
+            for (const format of formats) {
+              const raw = importedSize.costs?.[format];
+              const value = raw === null || raw === '' || raw === undefined ? null : Number(raw);
+              if (value !== null && (!Number.isFinite(value) || value < 0 || value > 10000000)) throw new Error(`Invalid vendor cost for ${currentGrade.label} · ${currentSize.label} · ${format}.`);
+              currentSize.costs[format] = value;
+            }
+          }
+        }
+        const { error } = await supabase.from('photography_global_settings').update({ photography_master_gradation_matrix: matrix, updated_at: updatedAt }).eq('id', 1);
+        if (error) throw error;
+        return NextResponse.json({ ok: true, masterMatrix: matrix, message: 'Photo Stop GST-inclusive vendor costs imported and saved. Retail pricing has been recalculated.' });
+      }
+    }
     if (body.action === 'save_master_matrix') {
       const validated = validateMasterGradation(body.masterMatrix, body.profitEngine);
       const frameCatalogue = sanitisePhotographyFrameCatalogue(body.frameCatalogue);

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { hostFetch } from '@/lib/host-fetch';
+import ArtworkProfitOverride from '@/components/ArtworkProfitOverride';
 
 const money = (value) => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }).format(Number(value || 0));
 const FORMATS = [
@@ -10,20 +11,21 @@ const FORMATS = [
   { key: 'margin_2_frame', label: '2" Margin + 1" Frame' },
   { key: 'gallery_wrap', label: 'Gallery Wrap' },
 ];
-const HEADERS = ['Substrate','Size','Presentation Format','Vendor Cost GST Inclusive','Display Name','Paper Specs','Framing Specs','Description','Active','Markup Percent','Retail Override'];
+const CSV_HEADERS = ['Substrate', 'Size', 'Presentation Format', 'Vendor Cost GST Inclusive'];
+const DEFAULT_MARKUPS = { grade_1: 25, grade_2: 30, grade_2_canvas: 30, grade_3: 35, grade_4: 40 };
 
 function parseCsv(text) {
   const output = []; let row = []; let cell = ''; let quoted = false;
-  for (let i = 0; i < text.length; i += 1) {
-    const char = text[i];
+  for (let index = 0; index < text.length; index += 1) {
+    const char = text[index];
     if (quoted) {
-      if (char === '"' && text[i + 1] === '"') { cell += '"'; i += 1; }
+      if (char === '"' && text[index + 1] === '"') { cell += '"'; index += 1; }
       else if (char === '"') quoted = false;
       else cell += char;
     } else if (char === '"') quoted = true;
     else if (char === ',') { row.push(cell); cell = ''; }
     else if (char === '\n' || char === '\r') {
-      if (char === '\r' && text[i + 1] === '\n') i += 1;
+      if (char === '\r' && text[index + 1] === '\n') index += 1;
       row.push(cell); if (row.some((value) => String(value).trim())) output.push(row);
       row = []; cell = '';
     } else cell += char;
@@ -32,29 +34,30 @@ function parseCsv(text) {
   return output;
 }
 const normal = (value) => String(value || '').trim().toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
-const sizeKey = (value, substrate) => substrate?.sizes?.find((row) => normal(row.key) === normal(value) || normal(row.label) === normal(value))?.key || '';
-const substrateKey = (value, matrix) => matrix.find((entry) => normal(entry.key) === normal(value) || normal(entry.label) === normal(value) || normal(entry.name) === normal(value))?.key || '';
-const formatKey = (value) => {
-  const key = normal(value);
-  if (['only_print','print_only'].includes(key)) return 'only_print';
-  if (['print_1_frame','print_plus_1_frame','1_frame'].includes(key)) return 'print_1_frame';
-  if (['margin_2_frame','2_margin_1_frame','2_margin_plus_1_frame'].includes(key)) return 'margin_2_frame';
-  if (['gallery_wrap','gallery_wrapped'].includes(key)) return 'gallery_wrap';
-  return '';
-};
+const formatLabel = (key) => FORMATS.find((format) => format.key === key)?.label || key;
+
+function LockedHeader({ title, subtitle, locked, onEdit }) {
+  return <div className="flex flex-wrap items-center justify-between gap-3">
+    <div><h3 className="font-display text-xl text-[#24332C]">{title}</h3>{subtitle && <p className="mt-1 text-[10px] leading-5 text-muted">{subtitle}</p>}</div>
+    <div className="flex items-center gap-2"><span className="rounded-full bg-[#24332C] px-2.5 py-1 text-[8px] font-bold tracking-[.14em] text-[#FAF5EB]">{locked ? 'LOCKED' : 'EDITING'}</span><button type="button" className="action-btn" onClick={onEdit}>{locked ? 'EDIT' : 'CLOSE'}</button></div>
+  </div>;
+}
 
 export default function MasterGradationController() {
   const [matrix, setMatrix] = useState([]);
-  const [profit, setProfit] = useState({ markups: {}, flat_buffer: 0 });
-  const [previewGradeOneFee, setPreviewGradeOneFee] = useState(1000);
+  const [profit, setProfit] = useState({ markups: DEFAULT_MARKUPS, flat_buffer: 0 });
   const [frames, setFrames] = useState({ standard: [], floating_canvas: [] });
+  const [artworks, setArtworks] = useState([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [editingGrades, setEditingGrades] = useState({});
-  const [editingCell, setEditingCell] = useState('');
-  const [cellDraft, setCellDraft] = useState({ cost: '', retail: '' });
+  const [editingBuffer, setEditingBuffer] = useState(false);
+  const [bufferDraft, setBufferDraft] = useState('0');
+  const [editingCategories, setEditingCategories] = useState({ standard: false, floating_canvas: false });
+  const [editingFrames, setEditingFrames] = useState({});
+  const [frameDrafts, setFrameDrafts] = useState({});
 
   const load = useCallback(async () => {
     setLoading(true); setError('');
@@ -62,131 +65,200 @@ export default function MasterGradationController() {
       const response = await hostFetch('/api/owner/photography-grades', { cache: 'no-store' });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error || 'Could not load the master gradation matrix.');
+      const nextProfit = data.profitEngine || { markups: DEFAULT_MARKUPS, flat_buffer: 0 };
       setMatrix(data.masterMatrix || []);
-      setEditingGrades(Object.fromEntries((data.masterMatrix || []).map((row) => [row.key, row.grade_locked === false])));
-      setProfit(data.profitEngine || { markups: {}, flat_buffer: 0 });
+      setProfit(nextProfit);
+      setBufferDraft(String(nextProfit.flat_buffer ?? 0));
       setFrames(data.frameCatalogue || { standard: [], floating_canvas: [] });
+      setArtworks(data.artworks || []);
     } catch (loadError) { setError(loadError.message || 'Could not load the Host pricing controller.'); }
     finally { setLoading(false); }
   }, []);
   useEffect(() => { load(); }, [load]);
 
-  const downloadBlankCsv = () => {
-    const rows = [HEADERS];
-    for (const substrate of matrix) for (const size of substrate.sizes || []) for (const format of FORMATS) {
-      rows.push([substrate.label, size.label, format.label, '', substrate.name, substrate.specs, substrate.framing_specs || '', substrate.description || '', substrate.active ? 'TRUE' : 'FALSE', profit.markups?.[substrate.key] ?? substrate.markup, '']);
-    }
-    const csv = rows.map((row) => row.map((value) => `"${String(value ?? '').replaceAll('"','""')}"`).join(',')).join('\r\n');
-    const url = URL.createObjectURL(new Blob([`\uFEFF${csv}`], { type: 'text/csv;charset=utf-8' }));
-    const anchor = document.createElement('a'); anchor.href = url; anchor.download = 'artiste-v36-master-gradation-blank-format.csv'; anchor.click(); URL.revokeObjectURL(url);
+  const post = async (payload, busyKey, successFallback) => {
+    if (busy && busy !== busyKey) return false;
+    setBusy(busyKey); setError(''); setNotice('');
+    try {
+      const response = await hostFetch('/api/owner/photography-grades', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || 'The Host setting could not be saved.');
+      if (data.masterMatrix) setMatrix(data.masterMatrix);
+      if (data.profitEngine) { setProfit(data.profitEngine); setBufferDraft(String(data.profitEngine.flat_buffer ?? 0)); }
+      if (data.frameCatalogue) setFrames(data.frameCatalogue);
+      setNotice(data.message || successFallback || 'Saved and locked.');
+      return true;
+    } catch (saveError) { setError(saveError.message || 'The Host setting could not be saved.'); return false; }
+    finally { setBusy(''); }
   };
 
-  const saveAll = async (payload = {}) => {
-    if (busy) return;
-    setBusy('save'); setError(''); setNotice('');
-    try {
-      const response = await hostFetch('/api/owner/photography-grades', { method:'POST', headers:{ 'Content-Type':'application/json' }, body:JSON.stringify({ action:'save_master_matrix', masterMatrix:matrix, profitEngine:profit, frameCatalogue:frames, ...payload }) });
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(data.error || 'Could not save the Master Gradation Matrix.');
-      setMatrix(data.masterMatrix); setProfit(data.profitEngine); setFrames(data.frameCatalogue); setNotice(data.message || 'Master matrix saved and locked.');
-    } catch (saveError) { setError(saveError.message || 'Could not save the matrix.'); }
-    finally { setBusy(''); }
+  const downloadBlankCsv = () => {
+    const rows = [CSV_HEADERS];
+    for (const substrate of matrix) for (const size of substrate.sizes || []) for (const format of FORMATS) rows.push([substrate.label, size.label, format.label, '']);
+    const csv = rows.map((line) => line.map((value) => `"${String(value ?? '').replaceAll('"', '""')}"`).join(',')).join('\r\n');
+    const url = URL.createObjectURL(new Blob([`\uFEFF${csv}`], { type: 'text/csv;charset=utf-8' }));
+    const anchor = document.createElement('a'); anchor.href = url; anchor.download = 'artiste-photostop-vendor-cost-matrix.csv'; anchor.click(); URL.revokeObjectURL(url);
   };
 
   const importCsv = async (file) => {
     if (!file) return;
     setError(''); setNotice(''); setBusy('import');
     try {
-      if (!file.name.toLowerCase().endsWith('.csv')) throw new Error('Please upload the Version 36 CSV template.');
+      if (!file.name.toLowerCase().endsWith('.csv')) throw new Error('Please upload the blank CSV format supplied by this controller.');
       const rows = parseCsv(await file.text());
-      if (rows.length < 2) throw new Error('The CSV contains no data rows.');
-      const headers = rows[0].map(normal); const col = (...keys) => headers.findIndex((header) => keys.includes(header));
-      const c = { substrate:col('substrate','grade','grade_key'), size:col('size','size_group'), format:col('presentation_format','format'), cost:col('vendor_cost_gst_inclusive','vendor_cost','vendor_cost_inclusive_gst'), name:col('display_name','name'), specs:col('paper_specs','substrate_specs','specs'), framing:col('framing_specs','framing'), description:col('description'), active:col('active','enabled'), markup:col('markup_percent','markup','grade_markup'), retail:col('retail_override','retail_price_override') };
-      if (Object.values(c).some((index) => index < 0)) throw new Error('The CSV must contain all Version 36 template headers.');
-      const next = JSON.parse(JSON.stringify(matrix)); const nextProfit = JSON.parse(JSON.stringify(profit)); let imported = 0;
+      if (rows.length < 2) throw new Error('The CSV contains no vendor-cost rows.');
+      const headers = rows[0].map(normal);
+      const columns = { grade: headers.indexOf('substrate'), size: headers.indexOf('size'), format: headers.indexOf('presentation_format'), cost: headers.indexOf('vendor_cost_gst_inclusive') };
+      if (Object.values(columns).some((index) => index < 0)) throw new Error(`CSV headers must be exactly: ${CSV_HEADERS.join(', ')}.`);
+      const next = JSON.parse(JSON.stringify(matrix));
+      const seen = new Set(); let imported = 0;
       for (const row of rows.slice(1)) {
-        const key = substrateKey(row[c.substrate], next); if (!key) continue;
-        const substrate = next.find((entry) => entry.key === key); const sKey = sizeKey(row[c.size], substrate); const fKey = formatKey(row[c.format]);
-        if (!sKey || !fKey) continue;
-        const size = substrate.sizes.find((entry) => entry.key === sKey);
-        const rawCost = String(row[c.cost] ?? '').replace(/[₹,\s]/g, '');
-        size.costs[fKey] = rawCost === '' || rawCost.toLowerCase() === 'null' ? null : Number(rawCost);
-        if (!Number.isFinite(size.costs[fKey]) && size.costs[fKey] !== null) throw new Error(`Invalid vendor cost in ${substrate.label} · ${size.label}.`);
-        const rawRetail = String(row[c.retail] ?? '').replace(/[₹,\s]/g, '');
-        if (rawRetail) { const retail = Number(rawRetail); if (!Number.isFinite(retail) || retail <= 0) throw new Error(`Invalid retail override in ${substrate.label} · ${size.label}.`); size.retail_overrides[fKey] = Math.round(retail); }
-        else delete size.retail_overrides[fKey];
-        const name = String(row[c.name] || '').trim(); const specs = String(row[c.specs] || '').trim(); const framing = String(row[c.framing] || '').trim(); const description = String(row[c.description] || '').trim();
-        if (name) substrate.name = name.slice(0,160); if (specs) substrate.specs = specs.slice(0,1200); if (framing) substrate.framing_specs = framing.slice(0,1200); if (description) substrate.description = description.slice(0,1600);
-        if (row[c.active] !== undefined && String(row[c.active]).trim()) substrate.active = !['false','no','0','off'].includes(String(row[c.active]).trim().toLowerCase());
-        const markup = Number(row[c.markup]); if (String(row[c.markup] || '').trim() && Number.isFinite(markup) && markup >= 0 && markup <= 300) nextProfit.markups[key] = markup;
-        size.locked_cells[fKey] = false; substrate.grade_locked = false; imported += 1;
+        const gradeText = normal(row[columns.grade]);
+        const substrate = next.find((item) => [normal(item.key), normal(item.label), normal(item.name)].includes(gradeText));
+        if (!substrate) throw new Error(`Unknown substrate: ${row[columns.grade] || '(blank)'}.`);
+        const sizeText = normal(row[columns.size]);
+        const size = (substrate.sizes || []).find((item) => normal(item.key) === sizeText || normal(item.label) === sizeText);
+        if (!size) throw new Error(`Unknown size “${row[columns.size]}” for ${substrate.label}.`);
+        const formatText = normal(row[columns.format]);
+        const format = FORMATS.find((item) => normal(item.key) === formatText || normal(item.label) === formatText);
+        if (!format) throw new Error(`Unknown presentation format “${row[columns.format]}”.`);
+        const unique = `${substrate.key}|${size.key}|${format.key}`;
+        if (seen.has(unique)) throw new Error(`Duplicate CSV row: ${substrate.label} · ${size.label} · ${format.label}.`);
+        seen.add(unique);
+        const rawCost = String(row[columns.cost] ?? '').replace(/[₹,\s]/g, '');
+        const cost = rawCost === '' || rawCost.toLowerCase() === 'null' || rawCost === '—' ? null : Number(rawCost);
+        if (cost !== null && (!Number.isFinite(cost) || cost < 0 || cost > 10000000)) throw new Error(`Invalid Photo Stop vendor cost for ${substrate.label} · ${size.label} · ${format.label}.`);
+        size.costs[format.key] = cost;
+        imported += 1;
       }
-      if (!imported) throw new Error('No valid substrate / size / format cost cells were imported.');
-      setMatrix(next); setProfit(nextProfit); setEditingGrades(Object.fromEntries(next.map((entry) => [entry.key, true]))); setNotice(`${imported} vendor-cost cells imported. Review the matrix and Save & Lock.`);
-    } catch (importError) { setError(importError.message || 'Could not read the CSV.'); }
+      const expected = matrix.reduce((count, substrate) => count + (substrate.sizes || []).length * FORMATS.length, 0);
+      if (seen.size !== expected) throw new Error(`The complete matrix requires ${expected} rows. ${seen.size} valid rows were found.`);
+      await post({ action: 'save_vendor_costs', masterMatrix: next }, 'import', 'Photo Stop vendor costs saved.');
+      // The POST response already supplies the committed, server-sanitised matrix.
+    } catch (importError) { setError(importError.message || 'Could not import the vendor-cost CSV.'); }
     finally { setBusy(''); }
   };
 
-  const setCell = (substrateKeyValue, sizeKeyValue, format, patch) => setMatrix((current) => current.map((substrate) => substrate.key !== substrateKeyValue ? substrate : ({ ...substrate, sizes:substrate.sizes.map((size) => size.key !== sizeKeyValue ? size : ({ ...size, costs:{ ...size.costs, [format]:patch.cost }, retail_overrides:{ ...size.retail_overrides, ...(patch.retail !== '' ? { [format]:Math.round(Number(patch.retail)) } : {}) }, locked_cells:{ ...size.locked_cells, [format]:true } })) })));
-  const setSubstrate = (key, patch) => setMatrix((current) => current.map((row) => row.key === key ? { ...row, ...patch } : row));
-  const saveGrade = async (key) => {
-    const next = matrix.map((row) => row.key !== key ? row : ({ ...row, grade_locked:true, sizes:row.sizes.map((size) => ({ ...size, locked_cells:Object.fromEntries(Object.keys(size.costs).map((format) => [format, true])) })) }));
-    setEditingGrades((current) => ({ ...current, [key]:false }));
-    await saveAll({ masterMatrix:next });
+  const saveGrade = async (substrate) => {
+    const rawMarkup = profit.markups?.[substrate.key] ?? substrate.markup ?? DEFAULT_MARKUPS[substrate.key];
+    const markup = Number(rawMarkup);
+    if (!Number.isFinite(markup) || markup < 0 || markup > 300) { setError(`Enter a valid Host Profit Markup for ${substrate.label}.`); return; }
+    const saved = await post({ action: 'save_grade', key: substrate.key, markupPercent: markup, active: substrate.active !== false }, `grade-${substrate.key}`);
+    if (saved) setEditingGrades((current) => ({ ...current, [substrate.key]: false }));
   };
-  const setFrame = (category, id, patch) => setFrames((current) => ({ ...current, [category]:current[category].map((row) => row.id === id ? { ...row, ...patch } : row) }));
 
-  const editCell = (substrate, size, format) => { setEditingCell(`${substrate.key}|${size.key}|${format.key}`); setCellDraft({ cost:String(size.costs?.[format.key] ?? ''), retail:String(size.retail_overrides?.[format.key] ?? '') }); };
-  const saveCell = async (substrate, size, format) => {
-    const costText = cellDraft.cost.trim(); const retailText = cellDraft.retail.trim();
-    const cost = costText === '' ? null : Number(costText); const retail = retailText === '' ? '' : Number(retailText);
-    if (cost !== null && (!Number.isFinite(cost) || cost < 0 || cost > 10000000)) { setError('Enter a valid GST-inclusive vendor cost.'); return; }
-    if (retail !== '' && (!Number.isFinite(retail) || retail <= 0 || retail > 100000000)) { setError('Enter a valid optional retail override.'); return; }
-    const next = matrix.map((row) => row.key !== substrate.key ? row : ({ ...row, grade_locked:false, sizes:row.sizes.map((entry) => entry.key !== size.key ? entry : ({ ...entry, costs:{ ...entry.costs, [format.key]:cost }, retail_overrides:{ ...entry.retail_overrides, ...(retail === '' ? {} : { [format.key]:Math.round(retail) }) }, locked_cells:{ ...entry.locked_cells, [format.key]:true } })) }));
-    if (retail === '') { const row = next.find((entry) => entry.key === substrate.key)?.sizes.find((entry) => entry.key === size.key); delete row.retail_overrides[format.key]; }
-    setMatrix(next); setEditingCell(''); await saveAll({ masterMatrix:next });
+  const saveBuffer = async () => {
+    const buffer = Number(bufferDraft);
+    if (!Number.isFinite(buffer) || buffer < 0 || buffer > 100000) { setError('Enter a buffer between ₹0 and ₹1,00,000.'); return; }
+    const saved = await post({ action: 'save_flat_buffer', buffer }, 'buffer');
+    if (saved) setEditingBuffer(false);
   };
 
   const uploadFrame = async (category, frameId, file) => {
     if (!file) return;
-    setBusy(`upload-${frameId}`); setError(''); setNotice('');
+    setError(''); setNotice(''); setBusy(`upload-${frameId}`);
     try {
       const form = new FormData(); form.append('file', file); form.append('category', category); form.append('frameId', frameId);
-      const response = await hostFetch('/api/owner/photography-frame-upload', { method:'POST', body:form });
+      const response = await hostFetch('/api/owner/photography-frame-upload', { method: 'POST', body: form });
       const data = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(data.error || 'Could not upload the frame reference image.');
-      setFrame(category, frameId, { image_url:data.image_url }); setNotice('Frame reference uploaded. Click Save & Lock to publish the catalogue update.');
-    } catch (uploadError) { setError(uploadError.message || 'Frame image upload failed.'); }
+      if (!response.ok) throw new Error(data.error || 'Could not upload this frame reference photo.');
+      setFrameDrafts((current) => ({ ...current, [frameId]: { ...(current[frameId] || {}), image_url: data.image_url } }));
+      setNotice('Reference photo uploaded. Click Save & Lock on this frame to publish it.');
+    } catch (uploadError) { setError(uploadError.message || 'Could not upload this frame reference photo.'); }
     finally { setBusy(''); }
   };
 
-  const frameGroup = (category, title, description) => <section className="mt-5 rounded-2xl border border-[#D5C5AA] bg-white/65 p-4">
-    <div><h3 className="font-display text-xl">{title}</h3><p className="mt-1 text-xs leading-5 text-muted">{description}</p></div>
-    <div className="mt-3 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{(frames[category] || []).map((frame) => <article key={frame.id} className="rounded-xl border border-[#E6D9C7] bg-[#F9F4EA] p-3">
-      <div className="mb-2 flex items-center justify-between gap-2"><b className="text-xs">{frame.name}</b><label className="flex items-center gap-1 text-[9px]"><input type="checkbox" checked={Boolean(frame.active)} onChange={(event) => setFrame(category, frame.id, { active:event.target.checked })}/> Active</label></div>
-      <div className="flex items-center gap-2"><span className="h-7 w-7 rounded border border-black/10" style={{ background:frame.color }}/><input className="field min-w-0" value={frame.color} maxLength={7} onChange={(event) => setFrame(category, frame.id, { color:event.target.value })} aria-label={`${frame.name} fallback colour`}/></div>
-      {frame.image_url ? <img src={frame.image_url} alt={frame.name} className="mt-2 h-24 w-full rounded-lg bg-[#E8DDCA] object-contain"/> : <div className="mt-2 flex h-24 items-center justify-center rounded-lg bg-[#E8DDCA] text-[10px] text-muted">Reference image not uploaded</div>}
-      <input className="field mt-2" value={frame.name} maxLength={100} onChange={(event) => setFrame(category, frame.id, { name:event.target.value })} aria-label={`${frame.name} finish name`}/>
-      <label className="mt-2 block text-[9px] font-semibold uppercase tracking-wider text-muted">Upload / replace reference photo<input type="file" accept="image/jpeg,image/png,image/webp" className="mt-1 block w-full text-[10px]" disabled={Boolean(busy)} onChange={(event) => { uploadFrame(category, frame.id, event.target.files?.[0]); event.target.value=''; }}/></label>
-    </article>)}</div>
-  </section>;
+  const saveFrame = async (category, frame) => {
+    const draft = frameDrafts[frame.id] || {};
+    const nextFrame = { id: frame.id, name: String(draft.name ?? frame.name).trim(), image_url: String(draft.image_url ?? frame.image_url ?? ''), active: draft.active ?? frame.active !== false };
+    const saved = await post({ action: 'save_frame', category, frame: nextFrame }, `frame-${frame.id}`);
+    if (saved) {
+      setFrames((current) => ({ ...current, [category]: current[category].map((row) => row.id === frame.id ? { ...row, ...nextFrame, color: '' } : row) }));
+      setEditingFrames((current) => ({ ...current, [frame.id]: false }));
+      setFrameDrafts((current) => { const next = { ...current }; delete next[frame.id]; return next; });
+    }
+  };
+
+  const saveFrameCategory = async (category) => {
+    const categoryFrames = (frames[category] || []).map((frame) => ({
+      id: frame.id,
+      name: String(frameDrafts[frame.id]?.name ?? frame.name).trim(),
+      image_url: String(frameDrafts[frame.id]?.image_url ?? frame.image_url ?? ''),
+      active: frameDrafts[frame.id]?.active ?? frame.active !== false,
+    }));
+    if (categoryFrames.some((frame) => !frame.name)) { setError('Every frame needs a title before the catalogue can be saved.'); return; }
+    if (Object.keys(editingFrames).some((id) => editingFrames[id] && categoryFrames.some((frame) => frame.id === id))) { setError('Save each open frame card before locking this catalogue.'); return; }
+    const saved = await post({ action: 'save_frame_catalogue', category, frames: categoryFrames }, `frames-${category}`);
+    if (saved) { setEditingCategories((current) => ({ ...current, [category]: false })); setFrameDrafts({}); setEditingFrames({}); }
+  };
+
+  const categoryCard = (category, title, subtitle) => {
+    const isEditing = Boolean(editingCategories[category]);
+    const list = frames[category] || [];
+    return <section key={category} className="mt-4 rounded-2xl border border-[#CFC0A8] bg-[#FAF5EB] p-4">
+      <LockedHeader title={title} subtitle={subtitle} locked={!isEditing} onEdit={() => { const nextOpen = !editingCategories[category]; setEditingCategories(nextOpen ? { standard: category === 'standard', floating_canvas: category === 'floating_canvas' } : { standard: false, floating_canvas: false }); setEditingGrades({}); setEditingBuffer(false); setEditingFrames({}); setFrameDrafts({}); }}/>
+      {isEditing && <>
+        <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{list.map((frame, index) => {
+          const rowEditing = Boolean(editingFrames[frame.id]); const draft = frameDrafts[frame.id] || {};
+          const name = draft.name ?? frame.name; const imageUrl = draft.image_url ?? frame.image_url; const active = draft.active ?? frame.active !== false;
+          return <article key={frame.id} className="rounded-xl border border-[#D8C7AA] bg-white/70 p-3">
+            {imageUrl ? <img src={imageUrl} alt={`${name} corner reference`} className="h-28 w-full rounded-lg bg-[#EEE5D8] object-cover"/> : <div className="flex h-28 items-center justify-center rounded-lg bg-[#EEE5D8] text-[10px] text-muted">Upload real frame corner photo</div>}
+            <p className="mt-2 text-[9px] font-bold uppercase tracking-wider text-[#8A672E]">{category === 'standard' ? `Standard Finish ${String(index + 1).padStart(2,'0')}` : `Canvas Floating Finish ${String(index + 1).padStart(2,'0')}`}</p>
+            {!rowEditing ? <div className="mt-1 flex items-center justify-between gap-2"><span className="text-sm font-semibold text-[#24332C]">{frame.name}</span><span className={`pill ${frame.active ? '' : 'opacity-60'}`}>{frame.active ? 'Active' : 'Inactive'} · LOCKED</span></div> : <>
+              <label className="label mt-2">Frame Title<input className="field mt-1" value={name} maxLength={100} onChange={(event) => setFrameDrafts((current) => ({ ...current, [frame.id]: { ...current[frame.id], name: event.target.value } }))}/></label>
+              <label className="mt-2 flex items-center gap-2 text-xs font-semibold"><input type="checkbox" checked={Boolean(active)} onChange={(event) => setFrameDrafts((current) => ({ ...current, [frame.id]: { ...current[frame.id], active: event.target.checked } }))}/> Active</label>
+              <label className="label mt-2">Real frame corner reference photo<input type="file" accept="image/jpeg,image/png,image/webp" className="mt-1 block w-full text-[10px]" disabled={busy === `upload-${frame.id}`} onChange={(event) => { uploadFrame(category, frame.id, event.target.files?.[0]); event.target.value = ''; }}/></label>
+            </>}
+            <div className="mt-3 flex items-center justify-between gap-2">{rowEditing ? <><button type="button" className="action-btn" onClick={() => { setEditingFrames((current) => ({ ...current, [frame.id]: false })); setFrameDrafts((current) => { const next = { ...current }; delete next[frame.id]; return next; }); }}>Cancel</button><button type="button" className="btn-primary" disabled={Boolean(busy)} onClick={() => saveFrame(category, frame)}>{busy === `frame-${frame.id}` ? 'Saving…' : 'Save & Lock'}</button></> : <><span className="text-[9px] text-muted">{frame.image_url ? 'Reference saved' : 'No reference photo'}</span><button type="button" className="action-btn" onClick={() => { setFrameDrafts((current) => ({ ...current, [frame.id]: { name: frame.name, image_url: frame.image_url || '', active: frame.active !== false } })); setEditingFrames({ [frame.id]: true }); }}>EDIT</button></>}</div>
+          </article>;
+        })}</div>
+        <div className="mt-4 flex justify-end"><button type="button" className="btn-primary" disabled={Boolean(busy)} onClick={() => saveFrameCategory(category)}>{busy === `frames-${category}` ? 'Saving…' : 'SAVE & LOCK CATALOGUE'}</button></div>
+      </>}
+    </section>;
+  };
 
   if (loading) return <section className="rounded-3xl border border-[#D5C5AA] bg-[#F9F4EA] p-5"><p className="text-sm text-muted">Loading Host Master Gradation Matrix…</p></section>;
   return <section className="rounded-3xl border border-[#D5C5AA] bg-[#F9F4EA] p-5 md:p-6">
-    <div className="flex flex-wrap items-start justify-between gap-3"><div><p className="eyebrow">Photo Stop B2B costing · GST-inclusive vendor rates</p><h2 className="mt-1 font-display text-2xl">Master Gradation Matrix &amp; Frame Gallery</h2><p className="mt-1 max-w-3xl text-xs leading-5 text-muted">Five substrates · seven size groups · four production formats. Vendor costs, photographer fees and Host profit are visible only to the authenticated Host.</p></div><span className="pill">Host-only costing</span></div>
-    <div className="mt-4 flex flex-wrap items-end gap-3 rounded-xl border border-[#D5C5AA] bg-white/70 p-3"><button type="button" className="btn-secondary" onClick={downloadBlankCsv}>Download Blank Format (.CSV)</button><label className="label">Upload Filled CSV<input type="file" accept=".csv,text/csv" className="mt-2 block w-full text-xs" disabled={Boolean(busy)} onChange={(event) => { importCsv(event.target.files?.[0]); event.target.value=''; }}/></label></div>
+    <div className="flex flex-wrap items-start justify-between gap-3"><div><p className="eyebrow">Photo Stop B2B costing · GST-inclusive vendor rates</p><h2 className="mt-1 font-display text-2xl">Master Gradation Matrix &amp; Frame Gallery</h2><p className="mt-1 max-w-3xl text-xs leading-5 text-muted">Five substrates · seven size groups · vendor costs are managed only through the CSV rate-card flow. Photographer fee scaling remains automatic and private.</p></div><span className="pill">Host-only costing</span></div>
+    <div className="mt-4 flex flex-wrap items-end gap-4 rounded-xl border border-[#D5C5AA] bg-white/70 p-3">
+      <button type="button" className="btn-secondary" onClick={downloadBlankCsv}>DOWNLOAD BLANK CSV</button>
+      <label className="label">UPLOAD FILLED CSV<input type="file" accept=".csv,text/csv" className="mt-2 block w-full text-xs" disabled={Boolean(busy)} onChange={(event) => { importCsv(event.target.files?.[0]); event.target.value = ''; }}/></label>
+      <span className="text-[9px] text-muted">Only this CSV flow can change Photo Stop vendor base costs. All vendor rates include 18% GST.</span>
+    </div>
     {notice && <p role="status" className="mt-3 rounded-xl bg-green-50 p-3 text-xs text-green-800">{notice}</p>}{error && <p role="alert" className="mt-3 rounded-xl bg-red-50 p-3 text-xs text-red-800">{error}</p>}
-    <div className="mt-5 grid gap-3 rounded-2xl border border-[#D5C5AA] bg-white/70 p-4 md:grid-cols-3"><div><p className="eyebrow">Photographer fee scaling</p><h3 className="font-display text-xl">1 : 2 : 3 : 5 artist fee ratio</h3><p className="mt-1 text-[10px] leading-5 text-muted">Grade II Canvas shares Grade II's 2× fee ratio. Grade V remains on its separate Sovereign payout model.</p></div><label className="label">Grade I Photographer Fee · Preview Only (₹)<input className="field mt-1" type="number" min="1000" max="1000000" step="1" value={previewGradeOneFee} onChange={(event) => setPreviewGradeOneFee(Math.max(1000, Math.min(1000000, Number(event.target.value || 1000))))}/><span className="mt-1 block text-[9px] normal-case tracking-normal text-muted">Preview only. Live retail uses the Photographer’s saved Grade I fee; this control never changes artist compensation.</span></label><label className="label">Flat Packaging / COA / Gloves Buffer (₹)<input className="field mt-1" type="number" min="0" max="100000" value={profit.flat_buffer ?? 0} onChange={(event) => setProfit((current) => ({ ...current, flat_buffer:Number(event.target.value || 0) }))}/><span className="mt-1 block text-[9px] normal-case tracking-normal text-muted">Default ₹0. Applied before Host markup.</span></label></div>
-    <div className="mt-4 grid gap-4"><p className="eyebrow">Manual Entry · edit each substrate, size and production cell</p>{matrix.map((substrate) => <article key={substrate.key} className="rounded-2xl border border-[#D5C5AA] bg-white/70 p-4">
-      <div className="flex flex-wrap items-start justify-between gap-3"><div><p className="eyebrow">{substrate.label} · {substrate.ratio}× ratio</p><h3 className="font-display text-xl">{substrate.name}</h3><p className="mt-1 text-xs text-muted">{substrate.specs}</p></div><div className="flex items-center gap-3"><label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={substrate.active} onChange={(event) => setSubstrate(substrate.key, { active:event.target.checked })}/> Active</label><button type="button" className="action-btn" disabled={Boolean(busy)} onClick={() => editingGrades[substrate.key] ? saveGrade(substrate.key) : setEditingGrades((current) => ({ ...current, [substrate.key]:true }))}>{editingGrades[substrate.key] ? 'Save & Lock Grade' : 'Edit Grade'}</button></div></div>
-      <div className="mt-3 grid gap-3 md:grid-cols-2"><label className="label">Display / substrate name<input className="field mt-1" disabled={!editingGrades[substrate.key]} value={substrate.name} onChange={(event) => setSubstrate(substrate.key, { name:event.target.value })}/></label><label className="label">Paper / substrate specifications<input className="field mt-1" disabled={!editingGrades[substrate.key]} value={substrate.specs} onChange={(event) => setSubstrate(substrate.key, { specs:event.target.value })}/></label><label className="label">Framing specifications<input className="field mt-1" disabled={!editingGrades[substrate.key]} value={substrate.framing_specs || ''} onChange={(event) => setSubstrate(substrate.key, { framing_specs:event.target.value })}/></label><label className="label">Description<input className="field mt-1" disabled={!editingGrades[substrate.key]} value={substrate.description || ''} onChange={(event) => setSubstrate(substrate.key, { description:event.target.value })}/></label><label className="label">Host markup (%)<input className="field mt-1" disabled={!editingGrades[substrate.key]} type="number" min="0" max="300" value={profit.markups?.[substrate.key] ?? substrate.markup} onChange={(event) => setProfit((current) => ({ ...current, markups:{ ...current.markups, [substrate.key]:Number(event.target.value || 0) } }))}/></label></div>
-      <div className="mt-4 overflow-x-auto"><table className="w-full min-w-[980px] text-left text-xs"><thead><tr className="border-b border-[#D5C5AA] text-[9px] uppercase tracking-wider text-muted"><th className="p-2">Size</th>{FORMATS.map((format) => <th key={format.key} className="p-2">{format.label}<br/><span className="normal-case font-normal">Vendor cost · GST incl.</span></th>)}</tr></thead><tbody>{substrate.sizes.map((size) => <tr key={size.key} className="border-b border-[#EEE5D9] align-top"><th className="p-2 font-semibold">{size.label}</th>{FORMATS.map((format) => {
-        const cellId = `${substrate.key}|${size.key}|${format.key}`; const unavailable = size.costs?.[format.key] === null || size.costs?.[format.key] === undefined; const editing = editingCell === cellId; const vendorCost = size.costs?.[format.key]; const markup = Number(profit.markups?.[substrate.key] ?? substrate.markup); const fee = Number(previewGradeOneFee || 1000) * Number(substrate.ratio || 1); const buffer = Number(profit.flat_buffer || 0); const retailOverride = size.retail_overrides?.[format.key]; const workingCost = editing ? (cellDraft.cost.trim() === '' ? null : Number(cellDraft.cost)) : vendorCost; const workingRetail = editing ? cellDraft.retail : (retailOverride ?? ''); const formula = workingCost === null || !Number.isFinite(Number(workingCost)) ? null : Math.round((Number(workingCost) + fee + buffer) * (1 + markup / 100)); const baseSP = String(workingRetail || '').trim() ? Math.round(Number(workingRetail)) : formula; const netProfit = baseSP === null ? null : baseSP - Number(workingCost) - fee - buffer;
-        return <td key={format.key} className="p-2"><div className="min-w-[155px]">{unavailable && !editing ? <p className="rounded bg-[#F1EAE0] p-2 text-[9px] text-muted">Not offered · add a vendor cost to enable</p> : <><input className="field" type="number" min="0" disabled={!editing || !editingGrades[substrate.key]} value={editing ? cellDraft.cost : vendorCost ?? ''} onChange={(event) => setCellDraft((current) => ({ ...current, cost:event.target.value }))}/><label className="mt-1 block text-[8px] uppercase tracking-wide text-muted">Optional retail override</label><input className="field mt-1" type="number" min="1" disabled={!editing || !editingGrades[substrate.key]} placeholder="Auto formula" value={workingRetail} onChange={(event) => setCellDraft((current) => ({ ...current, retail:event.target.value }))}/>{baseSP !== null && <><p className="mt-1 text-[9px] text-muted">Base_SP preview: {money(baseSP)}</p><p className={`mt-1 text-[9px] font-semibold ${netProfit < 0 ? 'text-red-700' : 'text-[#2F4239]'}`}>Net Host Profit: {money(netProfit)}{netProfit < 0 ? ' · Below cost floor' : ''}</p></>}</>}<button type="button" className="mt-1 text-[9px] font-bold uppercase tracking-wider text-[#8B6847]" disabled={!editingGrades[substrate.key]} onClick={() => editing ? saveCell(substrate, size, format) : editCell(substrate, size, format)}>{editing ? 'Save & Lock Cell' : (unavailable ? 'Add Cost' : 'Edit Cell')}</button></div></td>;
-      })}</tr>)}</tbody></table></div>
-    </article>)}</div>
-    {frameGroup('standard','All-Grades Standard Framing Catalogue','These 10 standard finishes are offered for Print + 1" Frame and 2" Margin + 1" Frame across all five paper and canvas substrates.')}
-    {frameGroup('floating_canvas','Grade II Canvas Exclusive Floating Frame Catalogue','These floating finishes appear only when Grade II Canvas and Floating Frame are selected. They are never shown for paper substrates.')}
-    <div className="mt-5 flex flex-wrap items-center justify-between gap-3"><p className="max-w-2xl text-[10px] leading-5 text-muted">Base_SP = ROUND((Vendor Cost + Grade I Fee × Substrate Ratio + Flat Buffer) × (1 + Grade Markup)). Vendor rates are GST-inclusive; GST is not added again. Live Shiprocket shipping is excluded. Blind white-label delivery includes the centre gold-sealed Artiste™ COA and white cotton handling gloves.</p><button type="button" className="btn-primary" onClick={() => { const locked = matrix.map((row) => ({ ...row, grade_locked:true, sizes:row.sizes.map((size) => ({ ...size, locked_cells:Object.fromEntries(Object.keys(size.costs).map((key) => [key,true])) })) })); setMatrix(locked); setEditingGrades({}); saveAll({ masterMatrix:locked }); }} disabled={Boolean(busy)}>{busy === 'save' ? 'Saving…' : 'Save & Lock Master Matrix'}</button></div>
+
+    <section className="mt-4 rounded-2xl border border-[#CFC0A8] bg-[#FAF5EB] p-4">
+      <LockedHeader title="Flat Packaging / COA / Gloves Buffer" subtitle={`Current buffer: ${money(profit.flat_buffer)} · applied before the per-grade markup`} locked={!editingBuffer} onEdit={() => { const nextOpen = !editingBuffer; if (editingBuffer) load(); setBufferDraft(String(profit.flat_buffer ?? 0)); setEditingBuffer(nextOpen); setEditingGrades({}); setEditingCategories({ standard: false, floating_canvas: false }); setEditingFrames({}); setFrameDrafts({}); }}/>
+      {editingBuffer && <div className="mt-3 grid gap-3 sm:grid-cols-[1fr_auto] sm:items-end"><label className="label">Flat buffer (₹)<input className="field mt-1 max-w-sm" type="number" min="0" max="100000" step="1" value={bufferDraft} onChange={(event) => setBufferDraft(event.target.value)}/></label><button type="button" className="btn-primary" disabled={Boolean(busy)} onClick={saveBuffer}>{busy === 'buffer' ? 'Saving…' : 'SAVE & LOCK BUFFER'}</button></div>}
+    </section>
+
+    <div className="mt-4 space-y-4">{matrix.map((substrate) => {
+      const editing = Boolean(editingGrades[substrate.key]);
+      const markup = profit.markups?.[substrate.key] ?? substrate.markup ?? DEFAULT_MARKUPS[substrate.key];
+      return <article key={substrate.key} className="rounded-2xl border border-[#CFC0A8] bg-[#FAF5EB] p-4">
+        <LockedHeader title={`${substrate.label} · ${substrate.name}`} subtitle={`${substrate.specs} · automatic ${substrate.ratio}× photographer payout ratio`} locked={!editing} onEdit={() => { const nextOpen = !editingGrades[substrate.key]; if (editingGrades[substrate.key]) load(); setEditingGrades(nextOpen ? { [substrate.key]: true } : {}); setEditingBuffer(false); setEditingCategories({ standard: false, floating_canvas: false }); setEditingFrames({}); setFrameDrafts({}); }}/>
+        {editing && <div className="mt-3 grid gap-3 sm:grid-cols-[1fr_auto_auto] sm:items-end">
+          <label className="label">HOST PROFIT MARKUP (%)<input className="field mt-1 max-w-xs" type="number" min="0" max="300" step="0.5" value={markup} onChange={(event) => setProfit((current) => ({ ...current, markups: { ...current.markups, [substrate.key]: event.target.value } }))}/></label>
+          <label className="flex items-center gap-2 text-xs font-semibold"><input type="checkbox" checked={substrate.active !== false} onChange={(event) => setMatrix((current) => current.map((row) => row.key === substrate.key ? { ...row, active: event.target.checked } : row))}/> Active on storefront</label>
+          <button type="button" className="btn-primary" disabled={Boolean(busy)} onClick={() => saveGrade(substrate)}>{busy === `grade-${substrate.key}` ? 'Saving…' : 'SAVE & LOCK GRADE'}</button>
+        </div>}
+        {!editing && <p className="mt-2 text-xs font-semibold text-[#24332C]">HOST PROFIT MARKUP: {Number(markup)}% · {substrate.active === false ? 'Inactive on storefront' : 'Active on storefront'}</p>}
+        <div className="mt-4 overflow-x-auto"><table className="w-full min-w-[850px] text-left text-xs"><thead><tr className="border-b border-[#D8C7AA] text-[9px] uppercase tracking-wider text-muted"><th className="p-2">Size</th>{FORMATS.map((format) => <th key={format.key} className="p-2">{format.label}<br/><span className="normal-case font-normal">Photo Stop vendor base · GST incl.</span></th>)}</tr></thead><tbody>{(substrate.sizes || []).map((size) => <tr key={size.key} className="border-b border-[#EEE5D9]"><th className="p-2 font-semibold">{size.label}</th>{FORMATS.map((format) => { const cost = size.costs?.[format.key]; return <td key={format.key} className="p-2"><span className={`inline-block rounded-lg px-2.5 py-2 ${cost === null || cost === undefined ? 'bg-[#EEE5D8] text-muted' : 'bg-white text-[#24332C]'}`}>{cost === null || cost === undefined ? 'Not offered' : money(cost)}</span></td>; })}</tr>)}</tbody></table></div>
+        {substrate.key === 'grade_2_canvas' && <p className="mt-2 text-[9px] text-muted">Floating Frame uses the Canvas Gallery Wrap vendor-cost basis; the selected floating finish remains a separate frame catalogue choice.</p>}
+      </article>;
+    })}</div>
+
+    <h3 className="mt-6 font-display text-2xl">Host-Managed Frame Galleries</h3>
+    <p className="mt-1 text-[10px] leading-5 text-muted">Only uploaded frame corner photographs are shown to collectors. Standard frames apply across Grades I, II paper, II Canvas, III and IV. Floating frames are exclusive to Grade II Canvas.</p>
+    {categoryCard('standard', 'All-Grades Standard Framing Catalogue', '10 standard frame finishes · available for Print + 1" Frame and 2" Margin + 1" Frame across Grades I–IV and Grade II Canvas.')}
+    {categoryCard('floating_canvas', 'Grade II Canvas Floating Frame Catalogue', 'Canvas-exclusive floating frame finishes · never shown for paper substrates.')}
+
+    <section className="mt-6 rounded-2xl border border-[#CFC0A8] bg-[#FAF5EB] p-4">
+      <h3 className="font-display text-xl">Individual Artwork Host Profit</h3>
+      <p className="mt-1 text-[10px] leading-5 text-muted">Artwork-level overrides change customer retail pricing only. Photographer and Painter payouts remain untouched.</p>
+      {artworks.length ? <div className="mt-3 grid gap-3 md:grid-cols-2">{artworks.map((artwork) => <article key={artwork.id} className="rounded-xl border border-[#D8C7AA] bg-white/65 p-3"><p className="text-sm font-semibold text-[#24332C]">{artwork.title || 'Untitled photograph'}</p><p className="mt-1 text-[9px] text-muted">{artwork.artist_name || 'Photographer'} · Fine-Art Photography</p><ArtworkProfitOverride artworkId={artwork.id} title={artwork.title} currentValue={artwork.host_profit_markup_pct ?? null}/></article>)}</div> : <p className="mt-3 text-xs text-muted">No photography artworks are available.</p>}
+    </section>
+
+    <div className="mt-5 rounded-xl bg-[#EEE5D8] p-3"><p className="text-[10px] leading-5 text-[#51483F]">Base_SP = ROUND((Vendor_Cost + Photographer_Fee + Flat_Buffer) × (1 + Grade_Margin_Pct / 100)). Photographer fees scale automatically in the background from the Photographer’s saved Grade I fee at 1 : 2 : 2 : 3 : 5, subject to the under-15-years Grade I cap. Vendor costs include 18% GST; GST is not added again. Live Shiprocket shipping is excluded. Every order retains the Artiste™ centre gold-sealed 300–350 GSM COA and white cotton art-handling gloves.</p></div>
   </section>;
 }

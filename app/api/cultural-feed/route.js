@@ -23,15 +23,14 @@ function normaliseStories(value) {
     const hookHeadline = cleanEditorialText(story?.hookHeadline, 180);
     const teaser = cleanEditorialText(story?.teaser, 420);
     if (!hookHeadline || !teaser) return null;
-    const collectionFilter = normaliseFilter(story?.collectorBridge?.collectionFilter);
     return {
       id: `journal-${index + 1}`,
       hookHeadline,
       teaser,
       paragraphs,
       collectorBridge: {
-        label: /paintings|patterned/i.test(cleanEditorialText(story?.collectorBridge?.label, 90)) ? 'Discover artworks ↗' : (cleanEditorialText(story?.collectorBridge?.label, 90) || 'Discover artworks ↗'),
-        collectionFilter: /photograph/i.test(`${cleanEditorialText(story?.hookHeadline, 180)} ${cleanEditorialText(story?.teaser, 240)}`) ? 'Photography' : 'All Works',
+        label: 'EXPLORE THE COLLECTION ↗',
+        collectionFilter: 'All Works',
       },
     };
   });
@@ -60,10 +59,10 @@ Each story must contain:
 - hookHeadline: a curiosity-sparking editorial headline (not clickbait).
 - teaser: a clean plain-text summary, 1–2 sentences.
 - paragraphs: exactly four rich, vivid, coherent storytelling paragraphs, suitable for all ages, about 45–80 words each.
-- collectorBridge: an object with a warm button label and collectionFilter. collectionFilter must be exactly one of "Paintings", "Photography", or "All Works". Use Photography for photography stories and All Works for painting traditions, interiors and broader collector stories.
+- collectorBridge: an object with a warm button label and collectionFilter. collectionFilter must be exactly "All Works" so every Journal story explores both paintings and fine-art photography.
 
 Output only valid JSON matching this shape:
-{"stories":[{"hookHeadline":"...","teaser":"...","paragraphs":["...","...","...","..."],"collectorBridge":{"label":"...","collectionFilter":"Paintings"}}]}
+{"stories":[{"hookHeadline":"...","teaser":"...","paragraphs":["...","...","...","..."],"collectorBridge":{"label":"EXPLORE THE COLLECTION ↗","collectionFilter":"All Works"}}]}
 No markdown, no HTML, no HTML entities, no external links, no source links, no adverts, no product claims, and no text outside the JSON.`;
 
   try {

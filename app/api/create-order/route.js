@@ -70,7 +70,7 @@ export async function POST(request) {
     const [{ data: profile, error: profileError }, { data: paintings, error: paintingError }] = await Promise.all([
       supabase.from('profiles').select('*').eq('id', user.id).maybeSingle(),
       supabase.from('paintings')
-        .select('id,title,medium,dimensions,price,weight_kg,length_cm,breadth_cm,height_cm,image_url,is_sold,is_approved,stock_quantity,artist_id,artist_name,category,edition_details,print_details,description,framed_status,certificate_id,gallery_images,high_res_storage_path,master_storage_paths,delivery_format,delivery_format_other,packing_mode,artist_fee_grade_1,grade_1_artist_fee,print_lab_managed')
+        .select('id,title,medium,dimensions,price,weight_kg,length_cm,breadth_cm,height_cm,image_url,is_sold,is_approved,stock_quantity,artist_id,artist_name,category,edition_details,print_details,description,framed_status,certificate_id,gallery_images,high_res_storage_path,master_storage_paths,delivery_format,delivery_format_other,packing_mode,artist_fee_grade_1,grade_1_artist_fee,print_lab_managed,host_profit_markup_pct')
         .in('id', ids).eq('is_sold', false).gt('stock_quantity', 0).eq('is_approved', true),
     ]);
     if (profileError) throw profileError;
@@ -145,7 +145,7 @@ export async function POST(request) {
             const matrix = sanitiseMasterGradationMatrix(globalCommerce?.photography_master_gradation_matrix);
             masterSubstrate = matrix.find((entry) => entry.key === substrateKey && entry.active);
             if (!masterSubstrate) throw new Error('The selected substrate is not currently offered. Refresh the photography selector.');
-            basePricing = calculateMasterGradationPrice({ matrix, profit: globalCommerce?.photography_profit_engine, artistBaseFee: gradeOneFee, substrateKey, sizeKey: sizeOption, formatKey: presentationFormat, discountPercent: discountActive ? discountSettings.percent : 0, experienceYears15Plus: Boolean(artist.experience_years_15_plus) });
+            basePricing = calculateMasterGradationPrice({ matrix, profit: globalCommerce?.photography_profit_engine, artistBaseFee: gradeOneFee, substrateKey, sizeKey: sizeOption, formatKey: presentationFormat, discountPercent: discountActive ? discountSettings.percent : 0, experienceYears15Plus: Boolean(artist.experience_years_15_plus), hostProfitMarkupPercent: painting.host_profit_markup_pct });
           } else {
             basePricing = grade.grade === 5
               ? calculateSovereignPhotographyPricing(gradeOneFee, sizeOption === 'large' ? 'large' : 'smaller', globalCommerce || {}, { discountPercent: discountActive ? discountSettings.percent : 0 })
@@ -222,7 +222,7 @@ export async function POST(request) {
         if (!/^\d{6}$/.test(String(artist.pickup_pincode || ''))) throw new Error(`The Artist “${artist.artist_name}” has not completed a valid pickup PIN code.`);
         const commissionRate = Number(artist.commission_rate ?? (artist.is_founding_artist ? 0.20 : 0.25));
         const discountSettings = effectivePaintingDiscountSettings(globalCommerce || {}, paintingDiscountMap.get(String(painting.id)) || {});
-        const paintingPricing = painting.category === 'Photography' ? null : calculatePaintingDiscountedPrice(painting.price, commissionRate, discountSettings);
+        const paintingPricing = painting.category === 'Photography' ? null : calculatePaintingDiscountedPrice(painting.price, commissionRate, discountSettings, new Date(), painting.host_profit_markup_pct);
         return {
           ...painting, ...(paintingPricing ? { price: paintingPricing.collector_price, paintingPricing } : {}),
           artist_name: artist.artist_name, creator_role: artist.creator_role || 'Painter',

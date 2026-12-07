@@ -13,7 +13,7 @@ export async function GET(request) {
     }
     const supabase = requireServiceRole();
     const [{ data: painting, error: paintingError }, { data: global, error: globalError }, { data: artwork, error: artworkError }] = await Promise.all([
-      supabase.from('paintings').select('id,artist_id,category,is_approved,price').eq('id', paintingId).maybeSingle(),
+      supabase.from('paintings').select('id,artist_id,category,is_approved,price,host_profit_markup_pct').eq('id', paintingId).maybeSingle(),
       supabase.from('photography_global_settings').select('painting_discount_enabled,painting_discount_percent,painting_discount_starts_at,painting_discount_ends_at').eq('id', 1).maybeSingle(),
       supabase.from('painting_discount_settings').select('discount_enabled,discount_percent,discount_starts_at,discount_ends_at').eq('painting_id', paintingId).maybeSingle(),
     ]);
@@ -36,6 +36,7 @@ export async function GET(request) {
       painting.price,
       commissionRate,
       effectivePaintingDiscountSettings(global || {}, artwork || {}),
+      new Date(), painting.host_profit_markup_pct,
     );
     return NextResponse.json({
       original_price: pricing.original_price,

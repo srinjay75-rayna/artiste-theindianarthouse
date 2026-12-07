@@ -6,6 +6,7 @@ import OwnerCommerceSettings from '@/components/OwnerCommerceSettings';
 import { ArtisteLogoMark } from '@/components/ArtisteLogo';
 import GaneshPartnerSettings from '@/components/GaneshPartnerSettings';
 import MasterGradationController from '@/components/MasterGradationController';
+import ArtworkProfitOverride from '@/components/ArtworkProfitOverride';
 import { hostFetch } from '@/lib/host-fetch';
 
 const money = (v) => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }).format(Number(v || 0));
@@ -466,7 +467,7 @@ export default function AdminDashboard() {
             </form>
           </section>
           <section><h2 className="mb-4 font-display text-3xl">All artworks <span className="text-muted">({originalPaintings.length})</span></h2><div className="grid gap-3">
-            {originalPaintings.map((p) => <article key={p.id} className="flex gap-3 rounded-2xl border border-[#D5C5AA] bg-[#F9F4EA] p-3"><img src={p.image_url} alt={p.title} className="h-24 w-20 rounded-xl object-cover"/><div className="min-w-0 flex-1"><div className="flex flex-wrap items-center gap-2"><b className="font-display text-xl">{p.title}</b><span className="pill">{p.is_sold ? 'Sold' : 'Available'}</span><span className="pill">{p.is_approved ? 'Approved' : 'Pending'}</span></div><p className="text-xs text-muted">Created by {p.artist_name || 'Artiste™ Studio'} · {money(p.price)}</p><div className="mt-2 flex flex-wrap gap-2"><button className="action-btn" disabled={busy} onClick={() => updatePainting(p, { is_sold: !p.is_sold })}>Mark {p.is_sold ? 'available' : 'sold'}</button><button className="action-btn" disabled={busy} onClick={() => updatePainting(p, { is_approved: !p.is_approved })}>{p.is_approved ? 'Unpublish' : 'Approve'}</button><button className="action-btn danger inline-flex items-center gap-1" disabled={busy} onClick={() => deletePainting(p)}><Trash2 size={13}/> Delete</button></div></div></article>)}
+            {originalPaintings.map((p) => <article key={p.id} className="flex gap-3 rounded-2xl border border-[#D5C5AA] bg-[#F9F4EA] p-3"><img src={p.image_url} alt={p.title} className="h-24 w-20 rounded-xl object-cover"/><div className="min-w-0 flex-1"><div className="flex flex-wrap items-center gap-2"><b className="font-display text-xl">{p.title}</b><span className="pill">{p.is_sold ? 'Sold' : 'Available'}</span><span className="pill">{p.is_approved ? 'Approved' : 'Pending'}</span></div><p className="text-xs text-muted">Created by {p.artist_name || 'Artiste™ Studio'} · {money(p.price)}</p><div className="mt-2 flex flex-wrap gap-2"><button className="action-btn" disabled={busy} onClick={() => updatePainting(p, { is_sold: !p.is_sold })}>Mark {p.is_sold ? 'available' : 'sold'}</button><button className="action-btn" disabled={busy} onClick={() => updatePainting(p, { is_approved: !p.is_approved })}>{p.is_approved ? 'Unpublish' : 'Approve'}</button><button className="action-btn danger inline-flex items-center gap-1" disabled={busy} onClick={() => deletePainting(p)}><Trash2 size={13}/> Delete</button></div><ArtworkProfitOverride artworkId={p.id} title={p.title} currentValue={p.host_profit_markup_pct ?? null}/></div></article>)}
           </div></section>
         </div><GaneshPartnerSettings refreshKey={refreshVersion}/></>}
 

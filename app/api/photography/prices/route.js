@@ -23,7 +23,7 @@ export async function GET(request) {
     }
     const supabase = requireServiceRole();
     const { data: painting, error } = await supabase.from('paintings')
-      .select('id,artist_id,category,is_approved,artist_fee_grade_1,grade_1_artist_fee,high_res_storage_path,master_storage_paths')
+      .select('id,artist_id,category,is_approved,artist_fee_grade_1,grade_1_artist_fee,high_res_storage_path,master_storage_paths,host_profit_markup_pct')
       .eq('id', paintingId)
       .eq('category', 'Photography')
       .eq('is_approved', true)
@@ -69,6 +69,7 @@ export async function GET(request) {
       artistBaseFee: fee,
       experienceYears15Plus,
       discountPercent: discountActive ? discount.percent : 0,
+      hostProfitMarkupPercent: painting.host_profit_markup_pct,
     });
     const masterFrameCatalogue = publicFrameCatalogue(commerce.global?.photography_frame_catalogue);
     const sizePrices = [1, 2, 3, 4].map((grade) => ({ grade, sizes: PHOTOGRAPHY_SIZE_OPTIONS.map((size) => {

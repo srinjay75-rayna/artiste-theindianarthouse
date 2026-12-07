@@ -33,7 +33,7 @@ export async function POST(request) {
 
     const supabase = requireServiceRole();
     const { data: paintings, error } = await supabase.from('paintings')
-      .select('id,title,price,weight_kg,length_cm,breadth_cm,height_cm,artist_id,artist_name,category,artist_fee_grade_1,grade_1_artist_fee,print_lab_managed,is_sold,is_approved,stock_quantity,delivery_format,delivery_format_other,packing_mode')
+      .select('id,title,price,weight_kg,length_cm,breadth_cm,height_cm,artist_id,artist_name,category,artist_fee_grade_1,grade_1_artist_fee,print_lab_managed,is_sold,is_approved,stock_quantity,delivery_format,delivery_format_other,packing_mode,host_profit_markup_pct')
       .in('id', ids).eq('is_sold', false).eq('is_approved', true).gt('stock_quantity', 0);
     if (error) throw error;
     if (!paintings || paintings.length !== ids.length) return NextResponse.json({ error: 'One or more artworks are sold or no longer available.' }, { status: 409 });
@@ -89,7 +89,7 @@ export async function POST(request) {
             const matrix = sanitiseMasterGradationMatrix(globalCommerce?.photography_master_gradation_matrix);
             const masterSize = matrix.find((row) => row.key === substrateKey)?.sizes?.find((row) => row.key === sizeOption);
             if (!masterSize) throw new Error('Choose an available photography size.');
-            photographyPrice = calculateMasterGradationPrice({ matrix, profit:globalCommerce?.photography_profit_engine, artistBaseFee:gradeOneFee, substrateKey, sizeKey:sizeOption, formatKey:formatById.get(String(painting.id)) || 'only_print', discountPercent:activeDiscountPercent, experienceYears15Plus:Boolean(artist.experience_years_15_plus) });
+            photographyPrice = calculateMasterGradationPrice({ matrix, profit:globalCommerce?.photography_profit_engine, artistBaseFee:gradeOneFee, substrateKey, sizeKey:sizeOption, formatKey:formatById.get(String(painting.id)) || 'only_print', discountPercent:activeDiscountPercent, experienceYears15Plus:Boolean(artist.experience_years_15_plus), hostProfitMarkupPercent:painting.host_profit_markup_pct });
             const exactLabel = exactSizeById.get(String(painting.id)) || masterSize.variants?.[0] || masterSize.label;
             const dimensions = exactLabel.match(/(\d+(?:\.\d+)?)\s*[×x]\s*(\d+(?:\.\d+)?)/i);
             if (!dimensions) throw new Error('Choose exact artwork dimensions before calculating courier rates.');
