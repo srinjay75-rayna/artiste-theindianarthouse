@@ -102,6 +102,9 @@ export async function POST(request) {
     const medium = photographerStudio ? 'Fine-Art Photography' : String(body.medium || '').trim();
     const description = String(body.description || '').trim().slice(0, 3000);
     const framedStatus = photographerStudio ? 'Unframed' : (body.framed_status === 'Framed' ? 'Framed' : 'Unframed');
+    if (!photographerStudio && framedStatus === 'Framed' && galleryImages.length < 2) {
+      return NextResponse.json({ error: 'A framed painting requires two photos: first the clean artwork, then the actual framed painting.' }, { status: 400 });
+    }
     const deliveryFormats = ['Stretched Canvas (Gallery-Wrapped, Unframed)', 'Framed Artwork (Canvas or Paper, Ready to Hang)', 'Rolled Canvas (Unstretched, Shipped in Protective Tube)', 'Unframed Fine-Art Paper / Print (Flat or Tube)', 'Rigid Panel / Canvas Board / Wood / Metal', 'Other (Specify exact format)'];
     const deliveryFormat = photographerStudio ? deliveryFormats[3] : String(body.delivery_format || deliveryFormats[0]).trim();
     const deliveryFormatOther = String(body.delivery_format_other || '').trim().slice(0, 160);
@@ -112,6 +115,8 @@ export async function POST(request) {
 
     const numeric = {};
     let artistFeeGrade1 = null;
+    let artworkWidthCm = null;
+    let artworkHeightCm = null;
     let dimensions = '';
     let stockQuantity = photographerStudio ? 65 : Number(body.stock_quantity || 1);
     const editionDetails = String(body.edition_details || '').trim().slice(0, 180);
@@ -128,6 +133,11 @@ export async function POST(request) {
       if (artistFeeSaveError) throw artistFeeSaveError;
       dimensions = 'Grade I · 12 × 18 Inches · Edition of 30';
     } else {
+      artworkWidthCm = Number(body.artwork_width_cm);
+      artworkHeightCm = Number(body.artwork_height_cm);
+      if (!Number.isFinite(artworkWidthCm) || artworkWidthCm <= 0 || artworkWidthCm > 10000 || !Number.isFinite(artworkHeightCm) || artworkHeightCm <= 0 || artworkHeightCm > 10000) {
+        return NextResponse.json({ error: 'Enter the actual artwork width and height in centimetres.' }, { status: 400 });
+      }
       for (const field of ['price', 'length_cm', 'breadth_cm', 'height_cm', 'weight_kg']) {
         numeric[field] = Number(body[field]);
         if (!Number.isFinite(numeric[field]) || numeric[field] <= 0) return NextResponse.json({ error: `${field.replaceAll('_', ' ')} must be a positive number.` }, { status: 400 });
@@ -138,8 +148,10 @@ export async function POST(request) {
     if (!title || title.length > 120 || (!photographerStudio && (!medium || medium.length > 120))) return NextResponse.json({ error: 'Enter a valid artwork title and medium.' }, { status: 400 });
 
     const { data, error } = await supabase.from('paintings').insert({
-      title, medium, dimensions, description, framed_status: framedStatus, delivery_format: deliveryFormat, delivery_format_other: deliveryFormatOther,
+      title, medium, dimensions, artwork_width_cm: artworkWidthCm, artwork_height_cm: artworkHeightCm, description, framed_status: framedStatus, delivery_format: deliveryFormat, delivery_format_other: deliveryFormatOther,
       packing_mode: packingMode, gallery_images: galleryImages,
+      framed_image_url: framedStatus === 'Framed' ? galleryImages[1] : null,
+      framed_storage_path: framedStatus === 'Framed' ? masterPaths[1] : null,
       certificate_id: `ART-COA-${crypto.randomUUID().replaceAll('-', '').slice(0, 12).toUpperCase()}`,
       category, ...numeric, image_url: galleryImages[0], stock_quantity: stockQuantity,
       high_res_storage_path: masterPaths[0], master_storage_paths: masterPaths,

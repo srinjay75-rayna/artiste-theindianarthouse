@@ -8,7 +8,7 @@ import { normaliseIndianPhone } from '@/lib/india-address';
 import { calculatePartnerPackingCharge } from '@/lib/packing';
 import { GRADE_II_FRAME_FINISHES, GRADE_IV_FRAME_FINISHES, PHOTOGRAPHY_SIZE_OPTIONS, photographyGrade } from '@/lib/photography-pricing';
 import { calculatePhotographySizePricing, calculateSovereignPhotographyPricing, validateGradeOneArtistFee } from '@/lib/pricingEngine';
-import { effectiveDiscountSettings, effectiveHostProfitOverrides, isDiscountCurrentlyActive, isPhotographyGradeReleased } from '@/lib/photography-commerce';
+import { applyConfiguredPhotographyRetail, configuredPhotographyGrade, effectiveDiscountSettings, effectiveHostProfitOverrides, isDiscountCurrentlyActive, isPhotographyGradePurchasable } from '@/lib/photography-commerce';
 import { calculatePaintingDiscountedPrice, effectivePaintingDiscountSettings } from '@/lib/painting-commerce';
 import { applyCuratedBundleDiscounts } from '@/lib/bundle-discounts';
 
@@ -121,7 +121,7 @@ export async function POST(request) {
           const gradeOneFee = validateGradeOneArtistFee(artist.grade_1_artist_fee ?? painting.grade_1_artist_fee ?? painting.artist_fee_grade_1 ?? 1000, Boolean(artist.experience_years_15_plus));
           const artworkSettings = artworkCommerceMap.get(String(painting.id)) || {};
           const commerceSettings = { global: globalCommerce || {}, artwork: artworkSettings };
-          if (!isPhotographyGradeReleased(artworkSettings, grade.grade)) {
+          if (!isPhotographyGradePurchasable(commerceSettings, grade.grade)) {
             throw new Error('The selected photography grade is not currently released for this artwork. Please refresh the available editions.');
           }
           const discountSettings = effectiveDiscountSettings(commerceSettings);
@@ -130,9 +130,11 @@ export async function POST(request) {
           if (grade.grade === 5 && !globalCommerce?.grade_5_prices_published) {
             throw new Error('The Sovereign Edition price is yet to be announced by the Host.');
           }
-          const pricing = grade.grade === 5
+          const basePricing = grade.grade === 5
             ? calculateSovereignPhotographyPricing(gradeOneFee, sizeOption === 'large' ? 'large' : 'smaller', globalCommerce || {}, { discountPercent: discountActive ? discountSettings.percent : 0 })
             : calculatePhotographySizePricing(grade.grade, sizeOption, gradeOneFee, { hostProfitOverrides: effectiveHostProfitOverrides(commerceSettings), discountPercent: discountActive ? discountSettings.percent : 0, packingCostsByGradeSize: globalCommerce?.photography_packing_costs_by_grade_size || {} });
+          const pricing = applyConfiguredPhotographyRetail(basePricing, commerceSettings, grade.grade, sizeOption, discountActive ? discountSettings.percent : 0);
+          const gradeConfig = configuredPhotographyGrade(commerceSettings, grade.grade);
           if (!pricing) throw new Error(grade.grade === 5 ? 'The Sovereign Edition has not yet been configured by the Host.' : 'The selected photography edition price is unavailable.');
           let selectedWidth = null; let selectedHeight = null;
           if (grade.grade <= 4) {
@@ -153,7 +155,8 @@ export async function POST(request) {
           }
           if (grade.grade === 2 && !selectedFrame) throw new Error('Choose an approved Grade II frame colour before checkout.');
           if (grade.grade === 4 && !selectedFrame) throw new Error('Choose an approved Grade IV floating-frame finish before checkout.');
-          const selectedGrade = grade.grade === 5 ? { ...grade, size: sizeOption === 'large' ? '36 × 54 Inches' : '24 × 36 Inches' } : { ...grade, size: `${selectedWidth} × ${selectedHeight} Inches` };
+          const configuredSize = gradeConfig?.sizes?.find((size) => String(size.key) === String(sizeOption));
+          const selectedGrade = { ...grade, ...(gradeConfig || {}), copy: gradeConfig?.description || grade.copy, substrate: gradeConfig?.substrate || grade.substrate, framing: gradeConfig?.framing || grade.framing, name: gradeConfig?.name || grade.name, size: configuredSize?.size || (grade.grade === 5 ? (sizeOption === 'large' ? '36 × 54 Inches' : '24 × 36 Inches') : `${selectedWidth} × ${selectedHeight} Inches`) };
           const selectedPackage = grade.grade <= 4 ? { ...grade.package, weight: Math.max(1, money(grade.package.weight * Math.sqrt((selectedWidth * selectedHeight) / (({ 1: 12*18, 2: 16*24, 3: 24*36, 4: 36*48 })[grade.grade])))), length_cm: Math.ceil(Math.max(selectedWidth, selectedHeight) * 2.54 + (grade.grade === 2 || grade.grade === 4 ? 18 : 8)), breadth_cm: Math.ceil(Math.min(selectedWidth, selectedHeight) * 2.54 + (grade.grade === 2 || grade.grade === 4 ? 18 : 8)) } : grade.package;
           const partner = validatePhotographyPartner(photographyPartnerForGrade(globalCommerce || {}, grade.grade));
           const shiprocketPickup = await ensureShiprocketPickupLocation(partner);
@@ -254,6 +257,7 @@ export async function POST(request) {
         pickup_state: snapshot.pickup_state || '',
         pickup_pincode: group.pickupPincode,
         pickup_location: group.pickupLocation,
+        pickup_instructions: 'Please contact the Artist / studio using the details below to agree a private collection appointment. Bring your order reference and handle the artwork with care.',
         payout_info: snapshot.payout_info || {},
         items: group.items.map((item) => ({
           id: item.id, title: item.title, category: item.category || 'Painting',

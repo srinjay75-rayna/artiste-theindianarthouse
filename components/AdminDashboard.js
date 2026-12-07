@@ -104,7 +104,6 @@ export default function AdminDashboard() {
   const [tab, setTab] = useState('Photography Pricing & Releases');
   const [refreshing, setRefreshing] = useState(false);
   const [refreshVersion, setRefreshVersion] = useState(0);
-  const [packerWhatsappUrl, setPackerWhatsappUrl] = useState('');
   const [paintings, setPaintings] = useState([]);
   const [artists, setArtists] = useState([]);
   const [orders, setOrders] = useState([]);
@@ -147,7 +146,6 @@ export default function AdminDashboard() {
         body: JSON.stringify({ orderId: order.id }),
       });
       setNotice(result.message || 'Packing dispatch sent.');
-      setPackerWhatsappUrl(result.whatsapp?.wa_me_url || '');
     } catch (dispatchError) {
       setError(dispatchError.message || 'Could not send the Ganesh packing dispatch.');
     } finally {
@@ -452,7 +450,6 @@ export default function AdminDashboard() {
           <button type="button" onClick={refreshVault} disabled={refreshing} aria-busy={refreshing} className="ml-auto inline-flex items-center gap-2 rounded-full border border-[#D5C5AA] px-4 py-2 text-xs font-semibold disabled:opacity-60"><RefreshCw size={13} className={refreshing ? 'animate-spin' : ''}/> {refreshing ? 'Refreshing…' : 'Refresh'}</button>
         </div>
         {notice && <p className="mb-4 rounded-xl bg-green-50 p-3 text-sm text-green-800">{notice}</p>}
-        {packerWhatsappUrl && <p className="mb-4 rounded-xl border border-[#D5C5AA] bg-[#F9F4EA] p-3 text-xs"><a href={packerWhatsappUrl} target="_blank" rel="noreferrer" className="font-semibold text-[#18221D] underline">Open Pre-Filled WhatsApp Message (wa.me)</a></p>}
       {error && <p className="mb-4 rounded-xl bg-red-50 p-3 text-sm text-red-800">{error}</p>}
 
         {tab === 'Paintings' && <><section className="mb-6 rounded-3xl border border-[#D5C5AA] bg-[#F9F4EA] p-5 md:p-6"><div className="flex flex-wrap items-end justify-between gap-3"><div><p className="eyebrow">Original Paintings · pricing &amp; creator settlement</p><h2 className="mt-1 font-display text-2xl">Painting Commission &amp; Pricing Overview</h2><p className="mt-1 max-w-3xl text-xs leading-5 text-muted">Retail prices remain listed against each original work below. Creator settlement follows the approved Painter tier; the platform commission is not deducted from a guaranteed payout.</p></div><span className="pill">{paintings.length} listed artwork(s)</span></div><div className="mt-4 grid gap-3 sm:grid-cols-2"><div className="rounded-2xl border border-[#D5C5AA] bg-white/60 p-4"><p className="eyebrow">Founding Painters</p><p className="mt-1 font-display text-2xl">80% Painter · 20% Platform</p><p className="mt-1 text-xs text-muted">{foundingPainters} approved / registered founding Painter profile(s)</p></div><div className="rounded-2xl border border-[#D5C5AA] bg-white/60 p-4"><p className="eyebrow">Standard Painters</p><p className="mt-1 font-display text-2xl">75% Painter · 25% Platform</p><p className="mt-1 text-xs text-muted">{standardPainters} standard Painter profile(s)</p></div></div></section><div className="grid gap-8 lg:grid-cols-[.85fr_1.15fr]">

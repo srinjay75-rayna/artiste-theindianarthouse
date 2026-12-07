@@ -47,6 +47,7 @@ export default function AccountPage() {
   const [savedProfile, setSavedProfile] = useState(blank);
   const [orders, setOrders] = useState([]);
   const [busy, setBusy] = useState(false);
+  const [collectionBusyId, setCollectionBusyId] = useState('');
   const [editingAddress, setEditingAddress] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -190,6 +191,23 @@ export default function AccountPage() {
     // The data refresh is keyed to the authenticated user ID.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [session?.user?.id, loadAccount]);
+
+  async function confirmCollection(order, shipment) {
+    const key = String(shipment.id || `${order.id}-${shipment.artist_name || 'studio'}`);
+    if (collectionBusyId) return;
+    setCollectionBusyId(key); setError(''); setNotice('');
+    try {
+      const response = await portalFetch(`/api/orders/${encodeURIComponent(order.id)}/collection`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'picked_up', shipmentId: shipment.id }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || 'Could not confirm your collection.');
+      setNotice(data.message || 'Collection confirmation saved.');
+      await loadAccount(session);
+    } catch (confirmError) { setError(confirmError.message || 'Could not confirm your collection.'); }
+    finally { setCollectionBusyId(''); }
+  }
 
   async function save(event) {
     event.preventDefault();
@@ -452,7 +470,7 @@ export default function AccountPage() {
                                 Shipment status: {shipment.shipment_status || 'Processing'}
                               </p>
 
-                              {shipment.shipment_status === 'Studio pickup selected' && (
+                              {Number(shipment.courier_id) === -102 && ['Studio pickup selected', 'Studio collection completed'].includes(shipment.shipment_status) && (
                                 <div className="mt-2 rounded-lg border border-[#D5C5AA] bg-white/70 p-2">
                                   <b>Studio collection point</b>
 
@@ -470,8 +488,12 @@ export default function AccountPage() {
                                   </p>
 
                                   <p className="mt-1">
-                                    Shiprocket pickup location: {shipment.pickup_location || 'Artist studio'}
+                                    Private collection instructions: {shipment.pickup_instructions || 'Contact the Artist / studio to arrange a collection appointment.'}
                                   </p>
+                                  {shipment.customer_picked_up_at && <p className="mt-1">Collector confirmed: {new Date(shipment.customer_picked_up_at).toLocaleString('en-IN')}</p>}
+                                  {shipment.host_handed_over_at && <p className="mt-1">Host handover confirmed: {new Date(shipment.host_handed_over_at).toLocaleString('en-IN')}</p>}
+                                  {shipment.shipment_status !== 'Studio collection completed' && !shipment.customer_picked_up_at && <button type="button" onClick={() => confirmCollection(order, shipment)} disabled={Boolean(collectionBusyId)} className="mt-3 rounded-full bg-[#2F4239] px-4 py-2 text-[10px] font-bold uppercase tracking-wider text-[#ECE2D0] disabled:opacity-50">{collectionBusyId === String(shipment.id || `${order.id}-${shipment.artist_name || 'studio'}`) ? 'Saving…' : 'Mark as Picked Up'}</button>}
+                                  {shipment.shipment_status === 'Studio collection completed' && <p className="mt-2 font-semibold text-[#2F4239]">Collection confirmed by both parties.</p>}
                                 </div>
                               )}
 

@@ -6,7 +6,7 @@ import { calculatePartnerPackingCharge } from '@/lib/packing';
 import { getUserFromRequest } from '@/lib/auth-server';
 import { PHOTOGRAPHY_SIZE_OPTIONS, photographyGrade } from '@/lib/photography-pricing';
 import { calculatePhotographySizePricing, calculateSovereignPhotographyPricing, validateGradeOneArtistFee } from '@/lib/pricingEngine';
-import { effectiveDiscountSettings, effectiveHostProfitOverrides, isDiscountCurrentlyActive, isPhotographyGradeReleased } from '@/lib/photography-commerce';
+import { applyConfiguredPhotographyRetail, effectiveDiscountSettings, effectiveHostProfitOverrides, isDiscountCurrentlyActive, isPhotographyGradePurchasable } from '@/lib/photography-commerce';
 import { enforceRateLimit, rateLimitJsonResponse, readJsonBody } from '@/lib/request-guard';
 
 export const runtime = 'nodejs';
@@ -74,10 +74,10 @@ export async function POST(request) {
           const grade = photographyGrade(gradeById.get(String(painting.id)));
           const gradeOneFee = validateGradeOneArtistFee(artist.grade_1_artist_fee ?? painting.grade_1_artist_fee ?? painting.artist_fee_grade_1 ?? 1000, Boolean(artist.experience_years_15_plus));
           const artworkSettings = artworkCommerceMap.get(String(painting.id)) || {};
-          if (!isPhotographyGradeReleased((artworkSettings.edition_release_mode_v23 ?? artworkSettings.edition_release_mode), grade.grade)) {
+          const commerceSettings = { global: globalCommerce || {}, artwork: artworkSettings };
+          if (!isPhotographyGradePurchasable(commerceSettings, grade.grade)) {
             throw new Error(`This artwork is currently released only in ${(artworkSettings.edition_release_mode_v23 ?? artworkSettings.edition_release_mode) === 'sovereign_single' ? 'Grade V' : 'Grade IV and Grade V'} formats.`);
           }
-          const commerceSettings = { global: globalCommerce || {}, artwork: artworkSettings };
           const discount = effectiveDiscountSettings(commerceSettings);
           const activeDiscountPercent = isDiscountCurrentlyActive(discount) ? discount.percent : 0;
           const sizeOption = sizeById.get(String(painting.id)) || (grade.grade === 5 ? 'smaller' : ({ 1: '12x18', 2: '16x24', 3: '24x36', 4: '36x48' })[grade.grade]);
@@ -85,14 +85,14 @@ export async function POST(request) {
           if (grade.grade === 5) {
             if (!globalCommerce?.grade_5_prices_published) throw new Error('The Sovereign Edition price is yet to be announced by the Host.');
             if (!['smaller', 'large'].includes(sizeOption)) throw new Error('Choose a valid Sovereign Edition size.');
-            photographyPrice = calculateSovereignPhotographyPricing(gradeOneFee, sizeOption, globalCommerce, { discountPercent: activeDiscountPercent });
+            photographyPrice = applyConfiguredPhotographyRetail(calculateSovereignPhotographyPricing(gradeOneFee, sizeOption, globalCommerce, { discountPercent: activeDiscountPercent }), commerceSettings, grade.grade, sizeOption, activeDiscountPercent);
           } else {
             if (!PHOTOGRAPHY_SIZE_OPTIONS.some((size) => size.key === sizeOption)) throw new Error('Choose an available photography print size.');
-            photographyPrice = calculatePhotographySizePricing(grade.grade, sizeOption, gradeOneFee, {
+            photographyPrice = applyConfiguredPhotographyRetail(calculatePhotographySizePricing(grade.grade, sizeOption, gradeOneFee, {
               hostProfitOverrides: effectiveHostProfitOverrides(commerceSettings),
               discountPercent: activeDiscountPercent,
               packingCostsByGradeSize: globalCommerce?.photography_packing_costs_by_grade_size || {},
-            });
+            }), commerceSettings, grade.grade, sizeOption, activeDiscountPercent);
           }
           if (!photographyPrice) throw new Error(`The Photographer has not configured a valid price for “${painting.title}”.`);
           const partner = validatePhotographyPartner(photographyPartnerForGrade(globalCommerce || {}, grade.grade));

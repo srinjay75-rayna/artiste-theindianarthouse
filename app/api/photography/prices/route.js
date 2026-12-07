@@ -4,6 +4,7 @@ import { calculatePhotographyPricing, calculatePhotographySizePricing, calculate
 import { PHOTOGRAPHY_SIZE_OPTIONS } from '@/lib/photography-pricing';
 import { GRADE_II_FRAME_FINISHES, GRADE_IV_FRAME_FINISHES } from '@/lib/photography-pricing';
 import {
+  applyConfiguredPhotographyRetail,
   effectiveDiscountSettings,
   effectiveHostProfitOverrides,
   isDiscountCurrentlyActive,
@@ -62,8 +63,11 @@ export async function GET(request) {
     });
     const release = publicReleaseSettings(commerce);
     const sizePrices = [1, 2, 3, 4].map((grade) => ({ grade, sizes: PHOTOGRAPHY_SIZE_OPTIONS.map((size) => {
-      const row = calculatePhotographySizePricing(grade, size.key, fee, { hostProfitOverrides: effectiveHostProfitOverrides(commerce), discountPercent: discountActive ? discount.percent : 0, packingCostsByGradeSize: commerce.global?.photography_packing_costs_by_grade_size || {} });
-      return { key: size.key, size: size.size, width_inches: size.width_inches, height_inches: size.height_inches, collector_price: row.collector_price, original_price: row.original_collector_price, discount_percent: row.discount_percent, discount_active: row.discount_amount > 0 };
+      const settings = { global: commerce.global || {}, artwork: commerce.artwork || {} };
+      const row = applyConfiguredPhotographyRetail(calculatePhotographySizePricing(grade, size.key, fee, { hostProfitOverrides: effectiveHostProfitOverrides(commerce), discountPercent: discountActive ? discount.percent : 0, packingCostsByGradeSize: commerce.global?.photography_packing_costs_by_grade_size || {} }), settings, grade, size.key, discountActive ? discount.percent : 0);
+      const configured = commerce.global?.photography_grade_config?.grades?.find((entry) => Number(entry.grade) === grade);
+      const configuredSize = configured?.sizes?.find((entry) => entry.key === size.key);
+      return { key: size.key, size: configuredSize?.size || size.size, width_inches: size.width_inches, height_inches: size.height_inches, collector_price: row.collector_price, original_price: row.original_collector_price, discount_percent: row.discount_percent, discount_active: row.discount_amount > 0 };
     }) }));
     const prices = pricing.map((row) => ({
       grade: row.grade,
@@ -76,7 +80,8 @@ export async function GET(request) {
     const sovereignPrice = (sizeKey) => {
       if (!grade5PricesPublished) return null;
       try {
-        const row = calculateSovereignPhotographyPricing(fee, sizeKey, commerce.global, { discountPercent: discountActive ? discount.percent : 0 });
+        const base = calculateSovereignPhotographyPricing(fee, sizeKey, commerce.global, { discountPercent: discountActive ? discount.percent : 0 });
+        const row = applyConfiguredPhotographyRetail(base, commerce, 5, sizeKey, discountActive ? discount.percent : 0);
         return row ? { collector_price: row.collector_price, original_price: row.original_collector_price, discount_percent: row.discount_percent, discount_active: row.discount_amount > 0 } : null;
       } catch (priceError) {
         console.error('Sovereign grade price configuration is invalid:', priceError.message);
@@ -93,6 +98,8 @@ export async function GET(request) {
       size_options: PHOTOGRAPHY_SIZE_OPTIONS,
       grade5_prices: { smaller: sovereignPrice('smaller'), large: sovereignPrice('large') },
       grade5_prices_published: grade5PricesPublished,
+      grade5_unlocked: Boolean(commerce.global?.grade_5_unlocked),
+      grade_config: commerce.global?.photography_grade_config || null,
       grade5_frame_finishes: grade5Finishes,
       grade5_material_note: String(commerce.global?.grade_5_material_note || '').slice(0, 1200),
       grade2_frame_finishes: GRADE_II_FRAME_FINISHES,

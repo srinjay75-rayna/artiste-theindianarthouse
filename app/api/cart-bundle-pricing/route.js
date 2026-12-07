@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { requireServiceRole } from '@/lib/supabase';
 import { calculatePhotographySizePricing, calculateSovereignPhotographyPricing, validateGradeOneArtistFee } from '@/lib/pricingEngine';
 import { PHOTOGRAPHY_SIZE_OPTIONS, photographyGrade } from '@/lib/photography-pricing';
-import { effectiveDiscountSettings, effectiveHostProfitOverrides, isDiscountCurrentlyActive, isPhotographyGradeReleased } from '@/lib/photography-commerce';
+import { applyConfiguredPhotographyRetail, effectiveDiscountSettings, effectiveHostProfitOverrides, isDiscountCurrentlyActive, isPhotographyGradePurchasable } from '@/lib/photography-commerce';
 import { calculatePaintingDiscountedPrice, effectivePaintingDiscountSettings } from '@/lib/painting-commerce';
 import { applyCuratedBundleDiscounts } from '@/lib/bundle-discounts';
 
@@ -53,8 +53,8 @@ export async function POST(request) {
       if (isPhotographer) {
         const grade = photographyGrade(requestMap.get(String(painting.id))?.edition_grade || 1);
         const artwork = photoMap.get(String(painting.id)) || {};
-        if (!isPhotographyGradeReleased(artwork, grade.grade)) throw new Error(`Grade ${grade.grade} is not currently released for “${painting.title}”.`);
         const settings = { global: global || {}, artwork };
+        if (!isPhotographyGradePurchasable(settings, grade.grade)) throw new Error(`Grade ${grade.grade} is not currently available for “${painting.title}”.`);
         const discount = effectiveDiscountSettings(settings);
         const active = isDiscountCurrentlyActive(discount);
         const fee = validateGradeOneArtistFee(artist.grade_1_artist_fee ?? painting.grade_1_artist_fee ?? painting.artist_fee_grade_1 ?? 1000, Boolean(artist.experience_years_15_plus));
@@ -63,10 +63,10 @@ export async function POST(request) {
         if (grade.grade === 5) {
           if (!global?.grade_5_prices_published) throw new Error('The Sovereign Edition price is yet to be announced by the Host.');
           if (!['smaller', 'large'].includes(sizeKey)) throw new Error('Choose a valid Sovereign Edition size.');
-          pricing = calculateSovereignPhotographyPricing(fee, sizeKey, global, { discountPercent: active ? discount.percent : 0 });
+          pricing = applyConfiguredPhotographyRetail(calculateSovereignPhotographyPricing(fee, sizeKey, global, { discountPercent: active ? discount.percent : 0 }), settings, grade.grade, sizeKey, active ? discount.percent : 0);
         } else {
           if (!PHOTOGRAPHY_SIZE_OPTIONS.some((size) => size.key === sizeKey)) throw new Error('Choose an available print size.');
-          pricing = calculatePhotographySizePricing(grade.grade, sizeKey, fee, { hostProfitOverrides: effectiveHostProfitOverrides(settings), discountPercent: active ? discount.percent : 0, packingCostsByGradeSize: global?.photography_packing_costs_by_grade_size || {} });
+          pricing = applyConfiguredPhotographyRetail(calculatePhotographySizePricing(grade.grade, sizeKey, fee, { hostProfitOverrides: effectiveHostProfitOverrides(settings), discountPercent: active ? discount.percent : 0, packingCostsByGradeSize: global?.photography_packing_costs_by_grade_size || {} }), settings, grade.grade, sizeKey, active ? discount.percent : 0);
         }
         if (!pricing) throw new Error('The selected photography price is unavailable.');
         return { ...painting, category: 'Photography', creator_role: 'Photographer', price: pricing.collector_price, photographyPricing: pricing };

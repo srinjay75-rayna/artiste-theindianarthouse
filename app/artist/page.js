@@ -58,6 +58,8 @@ const artworkBlank = {
   title: '',
   medium: '',
   dimensions: '',
+  artwork_width_cm: '',
+  artwork_height_cm: '',
   description: '',
   framed_status: 'Unframed',
   price: '',
@@ -805,7 +807,7 @@ export default function ArtistPage() {
     event.preventDefault();
     const photographerStudio = artist?.creator_role === 'Photographer';
     const photoLimit = photographerStudio ? 1 : 4;
-    const minimumPhotos = 1;
+    const minimumPhotos = photographerStudio ? 1 : (form.framed_status === 'Framed' ? 2 : 1);
     if (photographerStudio) {
       const gradeOneFee = Number(form.artist_fee_grade_1);
       const maximumFee = artist?.experience_years_15_plus ? 2000 : 1500;
@@ -815,7 +817,7 @@ export default function ArtistPage() {
       }
     }
     if (photos.length < minimumPhotos || photos.length > photoLimit) {
-      setError(photographerStudio ? 'Choose exactly 1 master photograph for Fine-Art Photography.' : 'Choose between 1 and 4 master images for Original Painting.');
+      setError(photographerStudio ? 'Choose exactly 1 master photograph for Fine-Art Photography.' : form.framed_status === 'Framed' ? 'A framed painting requires two photos: first the clean artwork, then the actual framed painting.' : 'Choose between 1 and 4 master images for Original Painting.');
       return;
     }
     if (photos.some((file) => file.size > 50 * 1024 * 1024)) {
@@ -1005,6 +1007,8 @@ export default function ArtistPage() {
       description: painting.description || '',
       medium: painting.medium || '',
       dimensions: painting.dimensions || '',
+      artwork_width_cm: painting.artwork_width_cm == null ? '' : String(painting.artwork_width_cm),
+      artwork_height_cm: painting.artwork_height_cm == null ? '' : String(painting.artwork_height_cm),
       framed_status: painting.framed_status || 'Unframed',
       delivery_format: painting.delivery_format || 'Stretched Canvas (Gallery-Wrapped, Unframed)',
       delivery_format_other: painting.delivery_format_other || '',
@@ -1323,7 +1327,7 @@ export default function ArtistPage() {
 
                         <small className="mt-1 block text-muted">
                           {photos.length} selected ·{' '}
-                          1–4 original master images · up to 50 MB each. A lightweight gallery preview is generated automatically.
+                          {form.framed_status === 'Framed' ? 'First: clean artwork photo · second: actual framed painting photo · up to 50 MB each.' : '1–4 original master images · up to 50 MB each. A lightweight gallery preview is generated automatically.'}
                         </small>
                       </label>
 
@@ -1385,6 +1389,7 @@ export default function ArtistPage() {
                           <option>Unframed</option>
                           <option>Framed</option>
                         </select>
+                        <small className="mt-1 block text-muted">{form.framed_status === 'Framed' ? 'Two photos are required in this order: clean artwork first, then a photo of the actual framed painting.' : 'Unframed paintings need at least one clean artwork photo. A true-proportion gallery presentation and measurement guide are generated for collectors.'}</small>
                       </label>
 
                       <section className="rounded-2xl border border-[#D5C5AA] bg-white/60 p-5">
@@ -1547,6 +1552,15 @@ export default function ArtistPage() {
                           )}
                         </label>
                       ))}
+
+                      <section className="rounded-2xl border border-[#D5C5AA] bg-white/60 p-4">
+                        <p className="eyebrow">Exact artwork dimensions · public size callout</p>
+                        <p className="mt-1 text-xs leading-5 text-muted">Enter the actual artwork width and height. These measurements appear on the public listing and its separate dimension-guide view.</p>
+                        <div className="mt-3 grid grid-cols-2 gap-3">
+                          <label className="label">Artwork width (cm)<input className="field mt-1" type="number" min="0.1" max="10000" step="0.1" required value={form.artwork_width_cm} onChange={(event) => setForm((current) => ({ ...current, artwork_width_cm: event.target.value }))}/></label>
+                          <label className="label">Artwork height (cm)<input className="field mt-1" type="number" min="0.1" max="10000" step="0.1" required value={form.artwork_height_cm} onChange={(event) => setForm((current) => ({ ...current, artwork_height_cm: event.target.value }))}/></label>
+                        </div>
+                      </section>
 
                       <div className="grid grid-cols-3 gap-2">
                         {[
@@ -1796,6 +1810,11 @@ export default function ArtistPage() {
 
 
 
+                                    <div className="grid grid-cols-2 gap-2">
+                                      <label className="label">Artwork width (cm)<input className="field mt-1" type="number" min="0.1" max="10000" step="0.1" required value={paintingEditForm.artwork_width_cm || ''} onChange={(event) => setPaintingEditForm((current) => ({ ...current, artwork_width_cm: event.target.value }))}/></label>
+                                      <label className="label">Artwork height (cm)<input className="field mt-1" type="number" min="0.1" max="10000" step="0.1" required value={paintingEditForm.artwork_height_cm || ''} onChange={(event) => setPaintingEditForm((current) => ({ ...current, artwork_height_cm: event.target.value }))}/></label>
+                                    </div>
+
                                     <label className="label">
                                       Framed / Unframed
 
@@ -1868,11 +1887,14 @@ export default function ArtistPage() {
                                           key={`${painting.id}-edit-photo-${index}`}
                                           className="flex items-center gap-2 rounded-lg border border-[#D5C5AA] bg-white p-1.5"
                                         >
-                                          <img
-                                            src={src}
-                                            alt={`Artwork photo ${index + 1}`}
-                                            className="h-12 w-12 rounded-md object-cover"
-                                          />
+                                          <div className="flex flex-col items-center gap-1">
+                                            <img
+                                              src={src}
+                                              alt={paintingEditForm.framed_status === 'Framed' && index === 1 ? 'Actual framed painting' : paintingEditForm.framed_status === 'Framed' && index === 0 ? 'Clean artwork photograph' : `Artwork photo ${index + 1}`}
+                                              className="h-12 w-12 rounded-md object-contain"
+                                            />
+                                            {paintingEditForm.framed_status === 'Framed' && <span className="text-[8px] font-semibold uppercase tracking-wide text-[#72583D]">{index === 0 ? 'Clean artwork' : index === 1 ? 'Actual framed painting' : `Additional view ${index - 1}`}</span>}
+                                          </div>
 
                                           <button
                                             type="button"
@@ -1892,7 +1914,7 @@ export default function ArtistPage() {
                                   </div>
 
                                   <label className="label">
-                                    {artist?.creator_role === 'Photographer' ? 'Add one replacement master photograph' : 'Add photos (up to 4 total)'}
+                                    {artist?.creator_role === 'Photographer' ? 'Add one replacement master photograph' : paintingEditForm.framed_status === 'Framed' ? 'Add photos (clean artwork + actual framed painting required)' : 'Add photos (up to 4 total)'}
 
                                     <input
                                       className="mt-1 block w-full text-xs"
@@ -1911,7 +1933,7 @@ export default function ArtistPage() {
                                   </label>
 
                                   <p className="text-[10px] text-muted">
-                                    {paintingEditGalleryImages.length + paintingEditPhotos.length} photo(s) total after save. Fine-Art Photography requires exactly one master photograph; remove the current image before adding its replacement. Original Paintings may retain 1–4 photos.
+                                    {paintingEditGalleryImages.length + paintingEditPhotos.length} photo(s) total after save. Fine-Art Photography requires exactly one master photograph. A framed painting must retain at least two photos in this order: clean artwork first, actual framed painting second. Unframed paintings may retain 1–4 photos.
                                   </p>
 
                                   <button

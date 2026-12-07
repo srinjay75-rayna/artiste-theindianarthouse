@@ -13,7 +13,7 @@ export async function GET(request) {
   if (!(await isAdminRequest(request))) return NextResponse.json({ error: 'Admin authentication required.' }, { status: 401 });
   try {
     const contact = await getGaneshPartnerContact(requireServiceRole());
-    return NextResponse.json({ partner: { phone: contact.partner_phone || '', whatsapp: contact.partner_whatsapp || '', email: contact.partner_email || '' } }, { headers: { 'Cache-Control': 'no-store' } });
+    return NextResponse.json({ partner: { phone: contact.partner_phone || '', whatsapp: contact.partner_whatsapp || '', email: contact.partner_email || '', address: contact.partner_address || '' } }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (error) { return NextResponse.json({ error: error.message || 'Could not load the existing Ganesh partner entry.' }, { status: 404 }); }
 }
 
@@ -24,15 +24,16 @@ export async function PATCH(request) {
     const phone = normalizeIndianContact(validText(body.phone, 32));
     const whatsapp = normalizeIndianContact(validText(body.whatsapp, 32));
     const email = validText(body.email, 254).toLowerCase();
+    const address = validText(body.address, 1200);
     const digits = (value) => value.replace(/\D/g, '');
     if (phone && (digits(phone).length < 8 || digits(phone).length > 15)) return NextResponse.json({ error: 'Enter a valid partner phone number.' }, { status: 400 });
     if (whatsapp && (digits(whatsapp).length < 8 || digits(whatsapp).length > 15)) return NextResponse.json({ error: 'Enter a valid WhatsApp number with country code.' }, { status: 400 });
     if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return NextResponse.json({ error: 'Enter a valid partner email address.' }, { status: 400 });
     const supabase = requireServiceRole();
     const existing = await getGaneshPartnerContact(supabase);
-    const { error } = await supabase.from('accounting_ledgers').update({ partner_phone: phone || null, partner_whatsapp: whatsapp || null, partner_email: email || null }).eq('id', existing.id).eq('ledger_code', '2020').eq('ledger_name', 'Ganesh Packers and Movers Payable');
+    const { error } = await supabase.from('accounting_ledgers').update({ partner_phone: phone || null, partner_whatsapp: whatsapp || null, partner_email: email || null, partner_address: address }).eq('id', existing.id).eq('ledger_code', '2020').eq('ledger_name', 'Ganesh Packers and Movers Payable');
     if (error) throw error;
-    return NextResponse.json({ ok: true, partner: { phone, whatsapp, email }, message: 'Ganesh Packers and Movers contact details saved on the existing partner ledger entry.' });
+    return NextResponse.json({ ok: true, partner: { phone, whatsapp, email, address }, message: 'Ganesh Packers and Movers contact details saved on the existing partner ledger entry.' });
   } catch (error) { return NextResponse.json({ error: error.message || 'Could not save Ganesh partner details.' }, { status: 500 }); }
 }
 
@@ -43,7 +44,7 @@ export async function POST(request) {
     const supabase = requireServiceRole();
     if (body.action === 'test') {
       const result = await sendPartnerTestDispatch(supabase);
-      const success = result.email.sent || result.whatsapp.sent || Boolean(result.whatsapp.wa_me_url);
+      const success = result.email.sent || result.whatsapp.sent;
       return NextResponse.json(result, { status: success ? 200 : 409 });
     }
     const orderId = validText(body.orderId, 40);

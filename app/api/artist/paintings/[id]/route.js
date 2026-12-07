@@ -53,7 +53,7 @@ export async function PATCH(request, { params }) {
     if (artist.creator_role === 'Photographer' && body.price !== undefined) {
       return NextResponse.json({ error: 'Photography edition retail prices are calculated from your Grade I Artist Fee and cannot be edited directly.' }, { status: 400 });
     }
-    const allowed = ['title', 'medium', 'dimensions', 'description', 'framed_status', ...(artist.creator_role === 'Photographer' ? [] : ['price']), 'weight_kg', 'length_cm', 'breadth_cm', 'height_cm', 'category', 'edition_details', 'print_details', 'delivery_format', 'delivery_format_other', 'packing_mode'];
+    const allowed = ['title', 'medium', 'dimensions', 'description', 'framed_status', ...(artist.creator_role === 'Photographer' ? [] : ['price', 'artwork_width_cm', 'artwork_height_cm']), 'weight_kg', 'length_cm', 'breadth_cm', 'height_cm', 'category', 'edition_details', 'print_details', 'delivery_format', 'delivery_format_other', 'packing_mode'];
     const update = {};
     for (const key of allowed) if (body[key] !== undefined) update[key] = body[key];
     if (update.framed_status !== undefined && !['Framed', 'Unframed'].includes(update.framed_status)) return NextResponse.json({ error: 'Choose Framed or Unframed.' }, { status: 400 });
@@ -74,10 +74,14 @@ export async function PATCH(request, { params }) {
       update.is_sold = true;
     }
     if (existing.is_sold && Object.keys(update).some((key) => !['stock_quantity', 'is_sold'].includes(key))) return NextResponse.json({ error: 'Restock this sold-out item before editing its details.' }, { status: 409 });
-    for (const key of ['price', 'weight_kg', 'length_cm', 'breadth_cm', 'height_cm']) {
+    for (const key of ['price', 'weight_kg', 'length_cm', 'breadth_cm', 'height_cm', 'artwork_width_cm', 'artwork_height_cm']) {
       if (update[key] !== undefined && (!Number.isFinite(Number(update[key])) || Number(update[key]) <= 0)) return NextResponse.json({ error: `${key} must be a positive number.` }, { status: 400 });
     }
     if (update.weight_kg !== undefined && Number(update.weight_kg) < 0.2) return NextResponse.json({ error: 'Packed weight must be at least 0.2 kg.' }, { status: 400 });
+    for (const key of ['artwork_width_cm', 'artwork_height_cm']) {
+      if (update[key] !== undefined && Number(update[key]) > 10000) return NextResponse.json({ error: 'Artwork width and height must not exceed 10,000 cm.' }, { status: 400 });
+      if (update[key] !== undefined) update[key] = Number(update[key]);
+    }
     if (update.category !== undefined && !['Painting', 'Photography'].includes(update.category)) return NextResponse.json({ error: 'Choose Painting or Photography as the art form.' }, { status: 400 });
     if (['title', 'medium', 'dimensions'].some((key) => update[key] !== undefined && !String(update[key]).trim())) return NextResponse.json({ error: 'Title, medium and dimensions cannot be blank.' }, { status: 400 });
 
@@ -127,11 +131,33 @@ export async function PATCH(request, { params }) {
       update.high_res_storage_path = existing.high_res_storage_path || appendedMasters[0] || null;
     }
 
+    const nextFramedStatus = artist.creator_role === 'Photographer' ? 'Unframed' : (update.framed_status || existing.framed_status || 'Unframed');
+    const finalGalleryImages = update.gallery_images !== undefined ? update.gallery_images : previous;
+    if (nextFramedStatus === 'Framed' && artist.creator_role !== 'Photographer' && finalGalleryImages.length < 2) {
+      return NextResponse.json({ error: 'A framed painting requires two photos: first the clean artwork, then the actual framed painting.' }, { status: 400 });
+    }
+    if (existing.framed_status === 'Framed' && nextFramedStatus === 'Framed' && update.gallery_images !== undefined) {
+      const originalCleanArtwork = previous[0];
+      const originalFramedArtwork = previous[1];
+      if (finalGalleryImages[0] !== originalCleanArtwork || finalGalleryImages[1] !== originalFramedArtwork) {
+        return NextResponse.json({ error: 'The first photo must remain the clean artwork and the second must remain the actual framed painting. Switch to Unframed before replacing those two source photos.' }, { status: 400 });
+      }
+    }
     if (update.gallery_images !== undefined) {
       if (!update.gallery_images.length) return NextResponse.json({ error: 'Keep at least one artwork photo.' }, { status: 400 });
       if (artist.creator_role === 'Photographer' && update.gallery_images.length !== 1) return NextResponse.json({ error: 'A Fine-Art Photography listing must keep exactly one master photograph.' }, { status: 400 });
       if (update.gallery_images.length > limit) return NextResponse.json({ error: artist.creator_role === 'Photographer' ? 'A Fine-Art Photography listing must contain exactly one master photograph.' : 'An Original Painting may keep no more than four photos.' }, { status: 400 });
       update.image_url = update.gallery_images[0];
+    }
+    if (artist.creator_role !== 'Photographer') {
+      if (nextFramedStatus === 'Framed') {
+        const masterPaths = Array.isArray(update.master_storage_paths) ? update.master_storage_paths : (Array.isArray(existing.master_storage_paths) ? existing.master_storage_paths : []);
+        update.framed_image_url = finalGalleryImages[1];
+        update.framed_storage_path = masterPaths[1] || existing.framed_storage_path || null;
+      } else {
+        update.framed_image_url = null;
+        update.framed_storage_path = null;
+      }
     }
     if (!Object.keys(update).length) return NextResponse.json({ error: 'No changes supplied.' }, { status: 400 });
     const { data, error } = await supabase.from('paintings').update(update).eq('id', id).eq('artist_id', artist.id).select('*').single();

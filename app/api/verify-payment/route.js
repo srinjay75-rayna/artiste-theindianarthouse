@@ -78,6 +78,20 @@ export async function POST(request) {
       }, { status: 202 });
     }
 
+    const { data: pickupShipments, error: pickupError } = await supabase.from('order_shipments')
+      .select('artist_name,pickup_contact_name,pickup_phone,pickup_address,pickup_landmark,pickup_locality,pickup_city,pickup_state,pickup_pincode,pickup_instructions,pickup_location,courier_id,shipment_status')
+      .eq('order_id', order.id).eq('courier_id', -102).order('group_index', { ascending: true });
+    if (pickupError) throw pickupError;
+    const pickupDetails = (pickupShipments || []).map((shipment) => ({
+      artist_name: shipment.artist_name || 'Artist Studio',
+      contact_name: shipment.pickup_contact_name || shipment.artist_name || 'Artiste™ Studio',
+      contact_phone: shipment.pickup_phone || '',
+      address: [shipment.pickup_address, shipment.pickup_landmark, shipment.pickup_locality, shipment.pickup_city, shipment.pickup_state, shipment.pickup_pincode].filter(Boolean).join(', '),
+      instructions: shipment.pickup_instructions || 'Please contact the Artist / studio to agree a private collection appointment.',
+      pickup_location: shipment.pickup_location || '',
+      status: shipment.shipment_status || 'Studio pickup selected',
+    }));
+
     // The database trigger assigns ART-YYYY-00001 when the order transitions
     // to Paid. This RPC is an idempotent safety net for older paid records.
     const { data: billNumber, error: billError } = await supabase.rpc(
@@ -94,6 +108,7 @@ export async function POST(request) {
         billNumber: null,
         billWarning: 'Payment was verified. The official Bill Number is being prepared; refresh My Orders shortly.',
         message: result.message,
+        pickupDetails,
       }, { status: 200 });
     }
 
@@ -102,6 +117,7 @@ export async function POST(request) {
       paid: true,
       billNumber,
       shipmentCreated: result.shipmentCreated,
+      pickupDetails,
       message: result.message,
     });
   } catch (error) {

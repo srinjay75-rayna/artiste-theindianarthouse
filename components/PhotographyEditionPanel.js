@@ -17,7 +17,9 @@ export default function PhotographyEditionPanel({ painting, onAdd, onBuy, showPu
   const [editionCounts, setEditionCounts] = useState({});
   const [prices, setPrices] = useState({});
   const [sourceImageUrl, setSourceImageUrl] = useState('');
-  const [allowedGrades, setAllowedGrades] = useState([1, 2, 3, 4, 5]);
+  const [allowedGrades, setAllowedGrades] = useState([1, 2, 3, 4]);
+  const [gradeCatalogue, setGradeCatalogue] = useState([]);
+  const [grade5Unlocked, setGrade5Unlocked] = useState(false);
   const [releaseLoaded, setReleaseLoaded] = useState(false);
   const [releaseNote, setReleaseNote] = useState('');
   const [loading, setLoading] = useState(true);
@@ -46,6 +48,8 @@ export default function PhotographyEditionPanel({ painting, onAdd, onBuy, showPu
       setSizePrices(nextSizePrices);
       setHostGrade5Finishes(Array.isArray(priceData.grade5_frame_finishes) ? priceData.grade5_frame_finishes : []);
       setAllowedGrades(nextAllowed);
+      setGradeCatalogue(Array.isArray(priceData.grade_config?.grades) ? priceData.grade_config.grades : []);
+      setGrade5Unlocked(Boolean(priceData.grade5_unlocked));
       setReleaseNote(String(priceData.edition_release_note || ''));
       setReleaseLoaded(true);
       setSelectedGrade((current) => {
@@ -74,7 +78,15 @@ export default function PhotographyEditionPanel({ painting, onAdd, onBuy, showPu
     };
   }, [refreshAvailability]);
 
-  const selected = PHOTOGRAPHY_GRADES.find((grade) => grade.grade === selectedGrade) || PHOTOGRAPHY_GRADES[1];
+  const selected = useMemo(() => {
+    const base = PHOTOGRAPHY_GRADES.find((grade) => grade.grade === selectedGrade) || PHOTOGRAPHY_GRADES[1];
+    const configured = gradeCatalogue.find((grade) => Number(grade.grade) === selectedGrade) || {};
+    return { ...base, ...configured, grade: selectedGrade };
+  }, [selectedGrade, gradeCatalogue]);
+  const publicGradeCatalogue = useMemo(() => PHOTOGRAPHY_GRADES.map((base) => ({
+    ...base,
+    ...(gradeCatalogue.find((grade) => Number(grade.grade) === base.grade) || {}),
+  })), [gradeCatalogue]);
   const basePrice = selectedGrade === 5 ? (prices[5]?.sizes?.[grade5Size] || null) : (prices[selectedGrade] || null);
   const selectedSizeKey = selectedSizeKeys[selectedGrade] || ({ 1: '12x18', 2: '16x24', 3: '24x36', 4: '36x48' })[selectedGrade];
   const selectedSize = selectedGrade <= 4 ? (sizePrices[selectedGrade] || []).find((item) => item.key === selectedSizeKey) || null : null;
@@ -175,7 +187,7 @@ export default function PhotographyEditionPanel({ painting, onAdd, onBuy, showPu
       {releaseNote && allowedGrades.length < 5 && <aside className="mt-4 rounded-xl border border-[#C69249] bg-[#ECE2D0] px-4 py-3 text-center"><p className="font-sans text-[9px] font-bold uppercase tracking-[.2em] text-[#8B6847]">Curatorial Release Note</p><p className="mt-1 font-display text-lg italic text-[#5E4B37]">{releaseNote}</p></aside>}
 
       <div className="mt-4 grid gap-3">
-        {releaseLoaded ? PHOTOGRAPHY_GRADES.filter((grade) => allowedGrades.includes(grade.grade)).map((grade) => {
+        {releaseLoaded ? publicGradeCatalogue.filter((grade) => allowedGrades.includes(grade.grade)).map((grade) => {
           const rowPrice = grade.grade === 5 ? prices[5]?.sizes?.[grade5Size] : prices[grade.grade];
           const isSold = remaining(grade) === 0;
           return <button key={grade.grade} type="button" aria-pressed={selectedGrade === grade.grade} onClick={() => setSelectedGrade(grade.grade)} className={`rounded-xl border p-3 text-left transition-colors duration-200 ${selectedGrade === grade.grade ? 'border-[#C69249] bg-[#F0E6D8] shadow-sm' : 'border-[#E2D6C5] bg-white/70 hover:border-[#C69249]'}`}>
@@ -186,8 +198,14 @@ export default function PhotographyEditionPanel({ painting, onAdd, onBuy, showPu
             <p className="mt-1 text-[10px] font-semibold tracking-wide text-muted">{grade.size} · {grade.grade === 5 ? 'SINGLE EDITION 1 OF 1 · TWO SIZE CHOICES · ONE SHARED LOCK' : `EDITION OF ${grade.edition}`}</p>
             <p className="mt-2 text-[11px] leading-5 text-muted">{grade.substrate}</p>
             <p className="mt-2 text-xs leading-5 text-[#65584B]">{grade.framing}</p>
+            {(grade.description || grade.copy) && <p className="mt-2 text-[11px] leading-5 text-[#65584B]">{grade.description || grade.copy}</p>}
           </button>;
         }) : <p className="rounded-xl border border-dashed border-[#D5C5AA] p-4 text-xs text-muted">Loading released photography editions…</p>}
+        {releaseLoaded && !grade5Unlocked && <aside className="rounded-xl border border-[#C69249] bg-[#ECE2D0] p-4 text-center" aria-label="Grade V coming soon">
+          <p className="text-[9px] font-bold uppercase tracking-[.2em] text-[#8B6847]">Grade V · Bespoke / Sovereign Edition</p>
+          <h4 className="mt-1 font-display text-2xl">Coming Soon</h4>
+          <p className="mx-auto mt-2 max-w-xl text-xs leading-5 text-[#65584B]">The Sovereign Edition is being held for its private curatorial release. It is not available to purchase until the Host unlocks this grade.</p>
+        </aside>}
       </div>
 
       {error && <p role="status" className="mt-3 text-xs text-red-700">{error}</p>}
@@ -196,6 +214,7 @@ export default function PhotographyEditionPanel({ painting, onAdd, onBuy, showPu
       <section className="mt-4 rounded-xl border border-[#D5C5AA] bg-white/75 p-4" aria-label="Selected edition luxury specification dossier">
         <div className="mb-3 flex items-center gap-2"><ShieldCheck size={17} className="text-[#C69249]"/><div><p className="text-[9px] font-bold uppercase tracking-[.17em] text-[#8B6847]">SELECTED EDITION DOSSIER</p><h4 className="mt-0.5 font-display text-xl">{selected.name}</h4></div></div>
         <div className="grid gap-3">
+          {(selected.description || selected.copy) && <p className="text-xs leading-5 text-[#65584B]">{selected.description || selected.copy}</p>}
           <div className="rounded-lg border border-[#D5C5AA] bg-[#F9F4EA] px-3 py-2"><p className="text-[9px] font-bold uppercase tracking-wider text-[#72583D]">Selected edition size · price</p><p className="mt-1 text-xs font-semibold text-[#18221D]">{selectedGrade === 5 ? selected.sizes.find((size) => size.key === grade5Size)?.size : `${requestedWidth} × ${requestedHeight} Inches`}</p><p className="mt-1 text-sm font-semibold text-[#18221D]">{selectedGrade === 5 && !prices[5]?.published ? 'BESPOKE EDITION · PRICE YET TO BE ANNOUNCED' : selectedPrice ? money(selectedPrice.collector_price) : 'Price unavailable'}</p></div>
           <div className="grid grid-cols-[32px_1fr] gap-2 border-b border-[#EEE5D9] pb-3"><span className="font-display text-xl text-[#C69249]">01</span><div><p className="text-[9px] font-bold uppercase tracking-wider text-[#72583D]">Archival Substrate &amp; Print Permanence</p><p className="mt-1 text-xs leading-5 text-[#65584B]">{selectedGrade === 5 && prices[5]?.material_note ? prices[5].material_note : selected.substrate}. {selected.permanence}</p></div></div>
           <div className="grid grid-cols-[32px_1fr] gap-2 border-b border-[#EEE5D9] pb-3"><span className="font-display text-xl text-[#C69249]">02</span><div><p className="text-[9px] font-bold uppercase tracking-wider text-[#72583D]">Presentation &amp; Framing Construction</p><p className="mt-1 text-xs leading-5 text-[#65584B]">{framingDossier}</p></div></div>

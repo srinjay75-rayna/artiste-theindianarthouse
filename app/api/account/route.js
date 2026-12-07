@@ -30,15 +30,17 @@ export async function GET(request) {
     const shipmentsByOrder = new Map();
     if (orderIds.length) {
       const { data: shipments, error: shipmentError } = await supabase.from('order_shipments')
-        .select('id,order_id,artist_name,courier_name,shiprocket_order_id,shiprocket_shipment_id,awb_code,shipment_status,shipment_note,pickup_contact_name,pickup_phone,pickup_address,pickup_landmark,pickup_locality,pickup_city,pickup_state,pickup_pincode,pickup_location,created_at')
+        .select('id,order_id,artist_name,courier_id,courier_name,shiprocket_order_id,shiprocket_shipment_id,awb_code,shipment_status,shipment_note,pickup_contact_name,pickup_phone,pickup_address,pickup_landmark,pickup_locality,pickup_city,pickup_state,pickup_pincode,pickup_location,pickup_instructions,customer_picked_up_at,host_handed_over_at,created_at')
         .in('order_id', orderIds).order('group_index', { ascending: true });
       if (shipmentError) throw shipmentError;
       const paidOrderIds = new Set(orders.filter((row) => String(row.status || '').toLowerCase() === 'paid').map((row) => row.id));
       for (const shipment of shipments || []) {
         const rows = shipmentsByOrder.get(shipment.order_id) || [];
-        const showCollectionDetails = paidOrderIds.has(shipment.order_id) && shipment.shipment_status === 'Studio pickup selected';
+        const showCollectionDetails = paidOrderIds.has(shipment.order_id) && (Number(shipment.courier_id) === -102 || ['Studio pickup selected', 'Studio collection completed'].includes(shipment.shipment_status));
         rows.push({
+          id: shipment.id,
           artist_name: shipment.artist_name,
+          courier_id: showCollectionDetails ? shipment.courier_id : null,
           courier_name: shipment.courier_name,
           shiprocket_order_id: shipment.shiprocket_order_id,
           shiprocket_shipment_id: shipment.shiprocket_shipment_id,
@@ -54,6 +56,9 @@ export async function GET(request) {
           pickup_state: showCollectionDetails ? shipment.pickup_state : null,
           pickup_pincode: showCollectionDetails ? shipment.pickup_pincode : null,
           pickup_location: showCollectionDetails ? shipment.pickup_location : null,
+          pickup_instructions: showCollectionDetails ? shipment.pickup_instructions : null,
+          customer_picked_up_at: showCollectionDetails ? shipment.customer_picked_up_at : null,
+          host_handed_over_at: showCollectionDetails ? shipment.host_handed_over_at : null,
         });
         shipmentsByOrder.set(shipment.order_id, rows);
       }
