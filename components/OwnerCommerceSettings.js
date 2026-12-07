@@ -395,9 +395,46 @@ export default function OwnerCommerceSettings({ paintings = [], initialView = 'p
   }
 
   async function saveBundle() {
+    const enabled = bundleDraft.enabled === true;
     const selected = bundleDraft.mode === 'series' ? bundleDraft.artwork_ids : [];
-    if (bundleDraft.mode === 'series' && selected.length < 2) { setError('Select at least two works for a curated series discount.'); return; }
-    const saved = await save({ scope: 'bundle', action: 'save', bundle: { id: bundleDraft.id || undefined, name: bundleDraft.name, category: bundleDraft.category, minimum_quantity: Number(bundleDraft.minimum_quantity), discount_percent: Number(bundleDraft.discount_percent), enabled: bundleDraft.enabled === true, starts_at: dateIso(bundleDraft.starts), ends_at: dateIso(bundleDraft.ends), artwork_ids: selected, availability_mode: bundleDraft.availability_mode } }, 'bundle', 'Curated series / bundle discount saved.');
+    const name = String(bundleDraft.name || '').trim();
+
+    // Resetting a new, blank draft is a local form action, not a database offer.
+    // Do not send it to the API or ask for series selections when it is OFF.
+    if (!enabled && !name && !bundleDraft.id) {
+      setEditingBundle('');
+      setBundleDraft(createEmptyBundleDraft());
+      setError('');
+      setNotice('Form reset successfully. Offer is OFF; no empty offer was created and no saved offer was changed.');
+      return;
+    }
+
+    // A series needs two works only when the Host is actually enabling it.
+    // Disabled drafts can be saved without selecting works so they can be
+    // prepared safely and remain unavailable to collectors.
+    if (enabled && bundleDraft.mode === 'series' && selected.length < 2) {
+      setError('To turn this curated series ON, select at least two works. You can save it OFF without selecting any works.');
+      return;
+    }
+
+    const saved = await save({
+      scope: 'bundle',
+      action: 'save',
+      bundle: {
+        id: bundleDraft.id || undefined,
+        name,
+        category: bundleDraft.category,
+        mode: bundleDraft.mode,
+        minimum_quantity: Number(bundleDraft.minimum_quantity),
+        discount_percent: Number(bundleDraft.discount_percent),
+        enabled,
+        starts_at: dateIso(bundleDraft.starts),
+        ends_at: dateIso(bundleDraft.ends),
+        artwork_ids: selected,
+        availability_mode: bundleDraft.availability_mode,
+      },
+    }, 'bundle', enabled ? 'Curated series / bundle discount saved and activated.' : 'Curated series / bundle offer saved OFF.');
+
     if (saved) {
       setEditingBundle('');
       setBundleDraft(createEmptyBundleDraft());
@@ -540,7 +577,7 @@ export default function OwnerCommerceSettings({ paintings = [], initialView = 'p
       <div className="mt-4 grid gap-3 md:grid-cols-2"><label className="label">Offer name<input className="field mt-1" maxLength={100} value={bundleDraft.name} onChange={(event) => setBundleDraft((current) => ({ ...current, name: event.target.value }))} placeholder="e.g. The Bengal Monsoon Series"/></label><label className="label">Works category<select className="field mt-1" value={bundleDraft.category} onChange={(event) => setBundleDraft((current) => ({ ...current, category: event.target.value, artwork_ids: [] }))}><option value="Photography">Fine-Art Photography</option><option value="Painting">Original Paintings</option></select></label><label className="label">Bundle type<select className="field mt-1" value={bundleDraft.mode} onChange={(event) => setBundleDraft((current) => ({ ...current, mode: event.target.value, artwork_ids: [] }))}><option value="series">Selected curated series</option><option value="any">Buy any works together</option></select></label><label className="label">Minimum works required<select className="field mt-1" value={bundleDraft.minimum_quantity} onChange={(event) => setBundleDraft((current) => ({ ...current, minimum_quantity: event.target.value }))}><option value="2">Buy any 2+ works together</option><option value="3">Buy any 3+ works together</option><option value="4">Buy any 4+ works together</option><option value="5">Buy any 5+ works together</option></select></label><label className="label">Series / Bundle Discount (%)<input className="field mt-1" type="number" min="0.01" max="100" step="0.5" value={bundleDraft.discount_percent} onChange={(event) => setBundleDraft((current) => ({ ...current, discount_percent: event.target.value }))}/></label><label className="label">Availability<select className="field mt-1" value={bundleDraft.availability_mode} onChange={(event) => setBundleDraft((current) => ({ ...current, availability_mode: event.target.value }))}><option value="individual_and_bundle">Individual + bundled</option><option value="bundle_only">Bundle only · cannot buy alone</option></select></label><label className="inline-flex items-center gap-3 self-end rounded-xl border border-[#D5C5AA] bg-[#F9F4EA] p-3 text-xs font-semibold"><input type="checkbox" checked={bundleDraft.enabled} onChange={(event) => setBundleDraft((current) => ({ ...current, enabled: event.target.checked }))} className="h-4 w-4 accent-[#A6722E]"/> Offer ON</label></div>
       {bundleDraft.mode === 'series' && <div className="mt-3 rounded-xl border border-[#D5C5AA] bg-[#F9F4EA] p-3"><p className="text-[9px] font-bold uppercase tracking-wider text-[#72583D]">Select the works in this series</p><div className="mt-2 max-h-56 overflow-y-auto">{snapshot.artworks.filter((item) => item.category === bundleDraft.category).map((item) => <label key={item.id} className="flex cursor-pointer items-center gap-3 border-b border-[#E6DACA] py-2 text-xs"><input type="checkbox" checked={bundleDraft.artwork_ids.includes(item.id)} onChange={(event) => setBundleDraft((current) => ({ ...current, artwork_ids: event.target.checked ? [...new Set([...current.artwork_ids, item.id])] : current.artwork_ids.filter((id) => id !== item.id) }))} className="h-4 w-4 accent-[#A6722E]"/><span className="min-w-0 flex-1">{item.title}</span><small className="text-muted">{item.artist_name}</small></label>)}</div><p className="mt-2 text-[10px] text-muted">{bundleDraft.artwork_ids.length} selected · choose at least two works.</p></div>}
       <div className="mt-3 grid gap-3 md:grid-cols-2"><label className="label">Start date &amp; time (optional)<input className="field mt-1" type="datetime-local" value={bundleDraft.starts} onChange={(event) => setBundleDraft((current) => ({ ...current, starts: event.target.value }))}/></label><label className="label">End date &amp; time (optional)<input className="field mt-1" type="datetime-local" value={bundleDraft.ends} onChange={(event) => setBundleDraft((current) => ({ ...current, ends: event.target.value }))}/></label></div>
-      <div className="mt-4 flex flex-wrap items-center justify-between gap-3"><p className="text-[10px] leading-5 text-muted">Reset Form clears only this editor and switches Offer OFF. Previously saved offers remain unchanged; use the delete control on a saved offer to remove it.</p><div className="flex flex-wrap justify-end gap-2"><button type="button" className="btn-secondary" onClick={() => { setEditingBundle(''); setBundleDraft(createEmptyBundleDraft()); setError(''); setNotice(''); }}>RESET FORM (OFFER OFF)</button><button type="button" className="btn-primary" disabled={Boolean(busy)} onClick={saveBundle} aria-busy={busy === 'bundle'}>{spin('bundle')} {editingBundle ? 'SAVE & LOCK OFFER' : 'SAVE & LOCK DISCOUNTS & PROMO CODES'}</button></div></div>
+      <div className="mt-4 flex flex-wrap items-center justify-between gap-3"><p className="text-[10px] leading-5 text-muted">Reset Form clears only this editor and switches Offer OFF. Previously saved offers remain unchanged; use the delete control on a saved offer to remove it.</p><div className="flex flex-wrap justify-end gap-2"><button type="button" className="btn-secondary" onClick={() => { setEditingBundle(''); setBundleDraft(createEmptyBundleDraft()); setError(''); setNotice('Form reset successfully. Offer is OFF; no empty offer was created and no saved offer was changed.'); }}>RESET FORM (OFFER OFF)</button><button type="button" className="btn-primary" disabled={Boolean(busy)} onClick={saveBundle} aria-busy={busy === 'bundle'}>{spin('bundle')} {editingBundle ? 'SAVE & LOCK OFFER' : 'SAVE & LOCK DISCOUNTS & PROMO CODES'}</button></div></div>
       <div className="mt-4 grid gap-2">{snapshot.bundle_discounts.map((rule) => <article key={rule.id} className="flex flex-wrap items-center gap-3 rounded-xl border border-[#D5C5AA] bg-[#F9F4EA] p-3"><div className="min-w-0 flex-1"><p className="text-xs font-semibold">{rule.name || 'Curated bundle'} · {rule.discount_percent}% DISCOUNT</p><p className="mt-1 text-[10px] text-muted">{rule.category} · {rule.artwork_ids?.length ? `${rule.artwork_ids.length} selected works` : 'Any works'} · Buy {rule.minimum_quantity}+ · {rule.availability_mode === 'bundle_only' ? 'Bundle only' : 'Individual + bundled'} · {rule.enabled ? 'ON' : 'OFF'}</p></div><button type="button" className="btn-secondary" onClick={() => editBundle(rule)}>Edit</button><button type="button" className="rounded-full p-2 text-[#8B4C39] hover:bg-red-50" aria-label={`Delete ${rule.name || 'bundle'}`} onClick={() => deleteBundle(rule.id)}><Trash2 size={14}/></button></article>)}{!snapshot.bundle_discounts.length && <p className="text-xs text-muted">No series or bundle offers have been saved.</p>}</div>
       </>}
     </section>

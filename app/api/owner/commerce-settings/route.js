@@ -246,18 +246,45 @@ export async function POST(request) {
       if (typeof source.enabled !== 'boolean') {
         throw new Error('Choose whether the bundle offer is ON or OFF explicitly. New and reset offers must remain OFF until you enable them.');
       }
+      const enabled = source.enabled === true;
+      const id = String(source.id || '').trim();
+      if (id && !/^[0-9a-f-]{20,40}$/i.test(id)) throw new Error('Invalid bundle offer identifier.');
+
       const name = String(source.name || '').trim();
       const category = String(source.category || '');
+      const mode = source.mode === 'series' ? 'series' : 'any';
       const minimum = Number(source.minimum_quantity);
       const percent = Number(source.discount_percent);
       const availabilityMode = String(source.availability_mode || 'individual_and_bundle');
-      const artworkIds = Array.isArray(source.artwork_ids) ? [...new Set(source.artwork_ids.map((id) => String(id).trim()))] : [];
+      let artworkIds = Array.isArray(source.artwork_ids) ? [...new Set(source.artwork_ids.map((id) => String(id).trim()))] : [];
+
+      // A blank, disabled, new draft is a reset/no-op. It must never create an
+      // empty database row, and it must never be treated as an enabled offer.
+      if (!enabled && !name && !id) {
+        return NextResponse.json({ ok: true, skipped: true, enabled: false, message: 'Blank bundle draft left OFF; nothing was saved.' });
+      }
+
       if (!name || name.length > 100) throw new Error('Enter a bundle offer name of 1–100 characters.');
       if (!['individual_and_bundle', 'bundle_only'].includes(availabilityMode)) throw new Error('Choose whether works are available individually and in bundles, or bundles only.');
       if (!['Photography', 'Painting'].includes(category)) throw new Error('Choose Fine-Art Photography or Original Paintings for this bundle.');
       if (!Number.isInteger(minimum) || minimum < 2 || minimum > 20) throw new Error('Bundle minimum quantity must be between 2 and 20 works.');
       if (!Number.isFinite(percent) || percent <= 0 || percent > 100) throw new Error('Bundle discount must be greater than 0% and no more than 100%.');
-      if (artworkIds.length && (artworkIds.length < 2 || artworkIds.length > 100 || minimum > artworkIds.length || artworkIds.some((id) => !/^[0-9a-f-]{20,40}$/i.test(id)))) throw new Error('Select at least two valid works, and ensure the bundle minimum does not exceed the series size.');
+
+      if (artworkIds.length > 100 || artworkIds.some((workId) => !/^[0-9a-f-]{20,40}$/i.test(workId))) {
+        throw new Error('The selected artwork list is invalid. Refresh and select the works again.');
+      }
+
+      // The two-work selection requirement applies only to an enabled curated
+      // series. OFF offers are harmless drafts and can be saved with no works.
+      if (enabled && mode === 'series') {
+        if (artworkIds.length < 2) throw new Error('To enable a curated series, select at least two valid works.');
+        if (minimum > artworkIds.length) throw new Error('The bundle minimum cannot exceed the number of selected works.');
+      }
+
+      // A disabled incomplete series has no active audience. Drop an incomplete
+      // selection so it cannot later be mistaken for a one-work curated series.
+      if (!enabled && mode === 'series' && artworkIds.length < 2) artworkIds = [];
+
       const startsAt = parseNullableDate(source.starts_at, 'Bundle start date');
       const endsAt = parseNullableDate(source.ends_at, 'Bundle end date');
       validateDateWindow(startsAt, endsAt, 'Bundle offer');
@@ -266,9 +293,7 @@ export async function POST(request) {
         if (error) throw error;
         if (!selected || selected.length !== artworkIds.length || selected.some((row) => (category === 'Photography' ? row.category !== 'Photography' : row.category === 'Photography'))) throw new Error('Every selected work must belong to the chosen category. Refresh and select again.');
       }
-      const id = String(source.id || '').trim();
-      if (id && !/^[0-9a-f-]{20,40}$/i.test(id)) throw new Error('Invalid bundle offer identifier.');
-      const row = { ...(id ? { id } : {}), name, category, minimum_quantity: minimum, discount_percent: percent, enabled: source.enabled === true, starts_at: startsAt, ends_at: endsAt, artwork_ids: artworkIds, availability_mode: availabilityMode, updated_at: new Date().toISOString() };
+      const row = { ...(id ? { id } : {}), name, category, minimum_quantity: minimum, discount_percent: percent, enabled, starts_at: startsAt, ends_at: endsAt, artwork_ids: artworkIds, availability_mode: availabilityMode, updated_at: new Date().toISOString() };
       const { data, error } = await supabase.from('curated_bundle_discounts').upsert(row, { onConflict: 'id' }).select('*').single();
       if (error) throw error;
       return NextResponse.json({ ok: true, bundle: data, message: 'Curated series / bundle discount saved.' });
