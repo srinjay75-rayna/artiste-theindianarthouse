@@ -122,7 +122,7 @@ export default function PhotographyEditionPanel({ painting, onAdd, onBuy, showPu
   return <section className="mt-5 space-y-4" aria-label="Fine-Art Photography portfolio selector">
     <div className="rounded-2xl border border-[#D5C5AA] bg-[#ECE2D0] p-4 md:p-5">
       <div className="flex flex-wrap items-end justify-between gap-3"><div><p className="text-[9px] font-bold uppercase tracking-[.2em] text-[#8B6847]">The Artiste™ Collector Editions</p><h3 className="mt-1 font-display text-2xl">Build Your Photography Edition</h3></div><span className="pill">Five archival substrates · seven size groups</span></div>
-      {sourceImageUrl && <div className="mt-4 overflow-hidden rounded-xl bg-[#E8DDCA] p-3"><FrameVisualizer image={sourceImageUrl} title={painting.title} grade={Number(substrate?.grade || 2)} customWidth={dimension.width} customHeight={dimension.height} frameFinish={selectedFrame} /></div>}
+      {sourceImageUrl && <div className="mt-4 overflow-hidden rounded-xl bg-[#E8DDCA] p-3"><FrameVisualizer image={sourceImageUrl} title={painting.title} grade={Number(substrate?.grade || 2)} customWidth={dimension.width} customHeight={dimension.height} sizeLabel={selectedVariant} substrateLabel={substrate?.label || ''} presentationFormat={selectedFormat} frameFinish={selectedFrame} /></div>}
       {loading && <p className="mt-3 text-xs text-muted">Loading the current Host-approved portfolio and prices…</p>}
       {error && <p role="alert" className="mt-3 rounded-lg bg-red-50 p-3 text-xs text-red-800">{error}</p>}
 

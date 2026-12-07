@@ -82,7 +82,7 @@ function ArtCard({ painting, onDetails, onAdd, onBuy, onArtistFilter, showCommer
   const handleQuickBuy = () => painting.category === 'Photography'
     ? onDetails(detailItem)
     : (paintingPrice ? onBuy(paintingActionItem) : onDetails(detailItem));
-  return <article className="art-card group overflow-hidden rounded-[22px] border-0 bg-[#FBF8F1] shadow-[0_8px_28px_rgba(47,66,57,.07)]">
+  return <article className={`art-card ${painting.category === 'Photography' ? 'art-card--photography' : 'art-card--painting'} group overflow-hidden rounded-[22px] bg-[#FBF8F1] shadow-[0_8px_28px_rgba(47,66,57,.07)]`}>
     <div className="art-card-media relative bg-[#E8DDCA]">
       <button className="block w-full overflow-hidden bg-[#E8DDCA] text-left" onClick={() => onDetails(detailItem)} aria-label={`View ${painting.title}`}><div className="aspect-[4/4.7] overflow-hidden"><ArtImage src={painting.image_url} title={painting.title} /></div></button>
       <ArtworkShareButtons artworkId={painting.id} title={painting.title} artistName={painting.artist_name} price={painting.category === 'Photography' ? (photographyPrice?.collector_price ?? painting.price) : (paintingPrice?.collector_price ?? painting.price)} className="absolute right-3 top-3 z-10"/>

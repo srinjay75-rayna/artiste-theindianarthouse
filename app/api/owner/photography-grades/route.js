@@ -13,11 +13,19 @@ export async function GET(request) {
     const supabase = requireServiceRole();
     const [{ data: settings, error: settingsError }, { data: artworks, error: artworksError }] = await Promise.all([
       supabase.from('photography_global_settings').select('*').eq('id', 1).maybeSingle(),
-      supabase.from('paintings').select('id,title,artist_name,is_approved,host_profit_markup_pct').eq('category', 'Photography').order('title'),
+      supabase.from('paintings').select('id,title,artist_id,artist_name,is_approved,host_profit_markup_pct').eq('category', 'Photography').order('title'),
     ]);
     if (settingsError) throw settingsError;
     if (artworksError) throw artworksError;
+    const artistIds = [...new Set((artworks || []).map((row) => row.artist_id).filter(Boolean))];
+    const { data: artistRows, error: artistError } = artistIds.length
+      ? await supabase.from('artists').select('id,grade_1_artist_fee,experience_years_15_plus,creator_role').in('id', artistIds)
+      : { data: [], error: null };
+    if (artistError) throw artistError;
+    const artistsById = new Map((artistRows || []).map((row) => [String(row.id), row]));
     const config = sanitisePhotographyGradeConfig(settings?.photography_grade_config);
+    const masterMatrix = sanitiseMasterGradationMatrix(settings?.photography_master_gradation_matrix);
+    const profitEngine = sanitisePhotographyProfitEngine(settings?.photography_profit_engine);
     const artworkSettings = new Map();
     const ids = (artworks || []).map((row) => row.id);
     if (ids.length) {
@@ -27,12 +35,12 @@ export async function GET(request) {
     }
     return NextResponse.json({
       config,
-      masterMatrix: sanitiseMasterGradationMatrix(settings?.photography_master_gradation_matrix),
-      profitEngine: sanitisePhotographyProfitEngine(settings?.photography_profit_engine),
+      masterMatrix,
+      profitEngine,
       frameCatalogue: sanitisePhotographyFrameCatalogue(settings?.photography_frame_catalogue),
       locked: Boolean(settings?.photography_grade_config_locked),
       grade5Unlocked: Boolean(settings?.grade_5_unlocked),
-      artworks: (artworks || []).map((row) => ({ ...row, grade_config_overrides: artworkSettings.get(String(row.id)) || {} })),
+      artworks: (artworks || []).map((row) => { const artist = artistsById.get(String(row.artist_id)) || {}; return { ...row, creator_role: artist.creator_role || 'Photographer', artist_base_fee: Number(artist.grade_1_artist_fee || 1000), experience_years_15_plus: Boolean(artist.experience_years_15_plus), grade_config_overrides: artworkSettings.get(String(row.id)) || {} }; }),
     }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (error) {
     return NextResponse.json({ error: error.message || 'Could not load the photography grades controller.' }, { status: 500 });
@@ -44,7 +52,7 @@ export async function POST(request) {
   try {
     const body = await request.json().catch(() => ({}));
     const supabase = requireServiceRole();
-    if (body.action === 'save_grade' || body.action === 'save_flat_buffer' || body.action === 'save_frame' || body.action === 'save_frame_catalogue' || body.action === 'save_vendor_costs') {
+    if (body.action === 'save_grade' || body.action === 'save_frame' || body.action === 'save_frame_catalogue' || body.action === 'save_vendor_costs') {
       const { data: current, error: currentError } = await supabase.from('photography_global_settings').select('photography_master_gradation_matrix,photography_profit_engine,photography_frame_catalogue').eq('id', 1).maybeSingle();
       if (currentError) throw currentError;
       const matrix = sanitiseMasterGradationMatrix(current?.photography_master_gradation_matrix);
@@ -63,14 +71,6 @@ export async function POST(request) {
         if (error) throw error;
         return NextResponse.json({ ok: true, key, markupPercent: markup, active: body.active, profitEngine: profit, masterMatrix: nextMatrix, message: `${key.replaceAll('_',' ').toUpperCase()} saved and locked. Storefront pricing has been recalculated.` });
       }
-      if (body.action === 'save_flat_buffer') {
-        const buffer = Number(body.buffer);
-        if (!Number.isFinite(buffer) || buffer < 0 || buffer > 100000) throw new Error('Flat Packaging / COA / Gloves Buffer must be between ₹0 and ₹1,00,000.');
-        profit.flat_buffer = Math.round(buffer);
-        const { error } = await supabase.from('photography_global_settings').update({ photography_profit_engine: profit, updated_at: updatedAt }).eq('id', 1);
-        if (error) throw error;
-        return NextResponse.json({ ok: true, profitEngine: profit, message: 'Flat Packaging / COA / Gloves Buffer saved and locked.' });
-      }
       if (body.action === 'save_frame' || body.action === 'save_frame_catalogue') {
         const category = String(body.category || '');
         if (!['standard','floating_canvas'].includes(category)) throw new Error('Choose a valid frame catalogue.');
@@ -81,9 +81,13 @@ export async function POST(request) {
           if (!/^[a-z0-9_-]{1,60}$/i.test(id) || !name || name.length > 100) throw new Error('Enter a valid frame title.');
           if (imageUrl && (!/^https:\/\//i.test(imageUrl) || imageUrl.length > 2000)) throw new Error('Upload a valid HTTPS frame reference photo.');
           if (typeof body.frame?.active !== 'boolean') throw new Error('Choose whether this frame finish is active.');
-          const nextCategory = frames[category].map((row) => row.id === id ? { ...row, name, image_url: imageUrl, active: body.frame.active, color: '' } : row);
-          if (!nextCategory.some((row) => row.id === id)) throw new Error('The selected frame finish was not found.');
-          frames[category] = nextCategory;
+          const existingIndex = frames[category].findIndex((row) => row.id === id);
+          if (existingIndex >= 0) {
+            frames[category] = frames[category].map((row) => row.id === id ? { ...row, name, image_url: imageUrl, active: body.frame.active, color: '', category } : row);
+          } else {
+            if (frames[category].length >= 30) throw new Error('This frame catalogue has reached its 30-option limit.');
+            frames[category] = [...frames[category], { id, name, image_url: imageUrl, active: body.frame.active, color: '', category }];
+          }
         } else {
           if (!Array.isArray(body.frames) || body.frames.length > 30) throw new Error('The frame catalogue payload is invalid.');
           const next = sanitisePhotographyFrameCatalogue({ ...frames, [category]: body.frames });

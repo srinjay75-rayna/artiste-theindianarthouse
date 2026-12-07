@@ -236,8 +236,11 @@ export default function AdminDashboard() {
         }
       } catch {}
     };
+    const refreshOnExpense = () => refreshAccounting();
+    window.addEventListener('artiste:accounting-refresh', refreshOnExpense);
+    refreshAccounting();
     const timer = setInterval(refreshAccounting, 30000);
-    return () => { active = false; clearInterval(timer); };
+    return () => { active = false; clearInterval(timer); window.removeEventListener('artiste:accounting-refresh', refreshOnExpense); };
   }, []);
 
   useEffect(() => {
@@ -430,6 +433,12 @@ export default function AdminDashboard() {
   }
 
   const originalPaintings = (paintings || []).filter((painting) => String(painting.category || '').toLowerCase() !== 'photography' && String(painting.creator_role || '').toLowerCase() !== 'photographer' && painting.print_lab_managed !== true);
+  const paintingProfitContext = (painting) => {
+    const artist = artists.find((row) => String(row.id) === String(painting.artist_id));
+    const baseArtistPrice = Number(painting.price || 0);
+    const commissionRate = Number(artist?.commission_rate ?? (artist?.is_founding_artist ? 0.20 : 0.25));
+    return { type: 'painting', baseArtistPrice, artistPayout: baseArtistPrice * (1 - commissionRate), vendorCost: 0, commissionRate, standardMarkup: 0 };
+  };
 
   return (
     <main className="paper-grain min-h-screen px-5 py-8 md:px-10">
@@ -467,7 +476,7 @@ export default function AdminDashboard() {
             </form>
           </section>
           <section><h2 className="mb-4 font-display text-3xl">All artworks <span className="text-muted">({originalPaintings.length})</span></h2><div className="grid gap-3">
-            {originalPaintings.map((p) => <article key={p.id} className="flex gap-3 rounded-2xl border border-[#D5C5AA] bg-[#F9F4EA] p-3"><img src={p.image_url} alt={p.title} className="h-24 w-20 rounded-xl object-cover"/><div className="min-w-0 flex-1"><div className="flex flex-wrap items-center gap-2"><b className="font-display text-xl">{p.title}</b><span className="pill">{p.is_sold ? 'Sold' : 'Available'}</span><span className="pill">{p.is_approved ? 'Approved' : 'Pending'}</span></div><p className="text-xs text-muted">Created by {p.artist_name || 'Artiste™ Studio'} · {money(p.price)}</p><div className="mt-2 flex flex-wrap gap-2"><button className="action-btn" disabled={busy} onClick={() => updatePainting(p, { is_sold: !p.is_sold })}>Mark {p.is_sold ? 'available' : 'sold'}</button><button className="action-btn" disabled={busy} onClick={() => updatePainting(p, { is_approved: !p.is_approved })}>{p.is_approved ? 'Unpublish' : 'Approve'}</button><button className="action-btn danger inline-flex items-center gap-1" disabled={busy} onClick={() => deletePainting(p)}><Trash2 size={13}/> Delete</button></div><ArtworkProfitOverride artworkId={p.id} title={p.title} currentValue={p.host_profit_markup_pct ?? null}/></div></article>)}
+            {originalPaintings.map((p) => <article key={p.id} className="flex gap-3 rounded-2xl border border-[#D5C5AA] bg-[#F9F4EA] p-3"><img src={p.image_url} alt={p.title} className="h-24 w-20 rounded-xl object-cover"/><div className="min-w-0 flex-1"><div className="flex flex-wrap items-center gap-2"><b className="font-display text-xl">{p.title}</b><span className="pill">{p.is_sold ? 'Sold' : 'Available'}</span><span className="pill">{p.is_approved ? 'Approved' : 'Pending'}</span></div><p className="text-xs text-muted">Created by {p.artist_name || 'Artiste™ Studio'} · {money(p.price)}</p><div className="mt-2 flex flex-wrap gap-2"><button className="action-btn" disabled={busy} onClick={() => updatePainting(p, { is_sold: !p.is_sold })}>Mark {p.is_sold ? 'available' : 'sold'}</button><button className="action-btn" disabled={busy} onClick={() => updatePainting(p, { is_approved: !p.is_approved })}>{p.is_approved ? 'Unpublish' : 'Approve'}</button><button className="action-btn danger inline-flex items-center gap-1" disabled={busy} onClick={() => deletePainting(p)}><Trash2 size={13}/> Delete</button></div><ArtworkProfitOverride artworkId={p.id} title={p.title} currentValue={p.host_profit_markup_pct ?? null} creatorRole="Painter" pricingContext={paintingProfitContext(p)}/></div></article>)}
           </div></section>
         </div><GaneshPartnerSettings refreshKey={refreshVersion}/></>}
 

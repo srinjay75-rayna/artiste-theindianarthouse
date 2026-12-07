@@ -97,49 +97,45 @@ button, input, select, textarea { font: inherit; }
 .rayna-wave-hand { display: inline-block; transform-origin: 72% 78%; animation: rayna-wave 1.35s ease-in-out 1; }
 
 
-/* Artiste™ Version 37 — double museum border and unmistakable collector hover. */
+/* Artiste™ Version 38 — single architectural gallery borders, differentiated by collection. */
 .art-card {
   position: relative;
   isolation: isolate;
   overflow: hidden;
-  border: 1.5px solid #24332C !important;
-  background: #FAF5EB !important;
-  box-shadow:
-    inset 0 0 0 2px #B88746,
-    inset 0 0 0 4px #FAF5EB,
-    0 8px 24px rgba(36, 51, 44, .12);
-  transition:
-    background-color 260ms ease,
-    border-color 260ms ease,
-    box-shadow 260ms ease,
-    transform 260ms ease;
+  border: 3.5px solid #2B1C10 !important;
+  background: #FFFDF9 !important;
+  box-shadow: 0 12px 30px rgba(43, 28, 16, .15), 0 2px 5px rgba(43, 28, 16, .10);
+  transition: background-color 260ms ease, border-color 260ms ease, box-shadow 260ms ease, transform 260ms ease;
 }
-.art-card::after {
-  content: "";
-  position: absolute;
-  z-index: 6;
-  inset: 5px;
-  border: 1px solid rgba(184, 135, 70, .78);
-  border-radius: 16px;
-  pointer-events: none;
-  transition: border-color 260ms ease;
+.art-card--painting {
+  border-color: #2B1C10 !important;
+  background: #FFFDF9 !important;
 }
-.art-card-media { background: #EEE5D7 !important; }
-.art-card-details { background: #FAF5EB !important; transition: background-color 260ms ease; }
-.art-card-price { background: #F0E8DA !important; transition: background-color 260ms ease; }
+.art-card--painting .art-card-media {
+  background: #F1E6D6 !important;
+  border-bottom: 2px solid #A6722E;
+}
+.art-card--painting .art-card-details,
+.art-card--painting .art-card-price { background: #FFFDF9 !important; }
+.art-card--photography {
+  border-color: #18221D !important;
+  background: #FBF9F4 !important;
+}
+.art-card--photography .art-card-media {
+  background: #EEE9DF !important;
+  border-bottom: 2px solid #18221D;
+}
+.art-card--photography .art-card-details,
+.art-card--photography .art-card-price { background: #FBF9F4 !important; }
 .art-card:hover {
-  transform: translateY(-4px);
-  border-color: #A6722E !important;
-  background: #F2E2C6 !important;
-  box-shadow:
-    inset 0 0 0 2px #18221D,
-    inset 0 0 0 4px #F2E2C6,
-    0 20px 46px rgba(24, 34, 29, .24),
-    0 4px 12px rgba(166, 114, 46, .20);
+  transform: translateY(-3px);
+  border-color: #B88746 !important;
+  background: #FDF5E6 !important;
+  box-shadow: 0 22px 48px rgba(24, 34, 29, .24), 0 5px 14px rgba(166, 114, 46, .22);
 }
-.art-card:hover::after { border-color: #A6722E; }
-.art-card:hover .art-card-details { background: #F2E2C6 !important; }
-.art-card:hover .art-card-price { background: #E9D2AC !important; }
+.art-card:hover .art-card-details,
+.art-card:hover .art-card-price { background: #FDF5E6 !important; }
+.art-card:hover .art-card-media { border-bottom-color: #B88746; }
 @media (prefers-reduced-motion: reduce) {
-  .art-card, .art-card:hover, .art-card::after { transform: none; transition: none; }
+  .art-card, .art-card:hover { transform: none; transition: none; }
 }
