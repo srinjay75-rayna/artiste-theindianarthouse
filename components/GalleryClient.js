@@ -121,6 +121,7 @@ export default function GalleryClient({ paintings = [], artists = [], galleryErr
   const [pickupConfirmationDetails, setPickupConfirmationDetails] = useState([]);
   const [loadingSavedAddress, setLoadingSavedAddress] = useState(false);
   const [customerEmail, setCustomerEmail] = useState('');
+  const [copyrightConsentAccepted, setCopyrightConsentAccepted] = useState(false);
   const [ratesBusy, setRatesBusy] = useState(false);
   const [addressRefreshVersion, setAddressRefreshVersion] = useState(0);
   const profileRequestRef = useRef(0);
@@ -198,6 +199,7 @@ export default function GalleryClient({ paintings = [], artists = [], galleryErr
     setCart(savedItems);
     setRates([]);
     setChosen({});
+    setCopyrightConsentAccepted(false);
     setRatesBusy(false);
     lastAutoRateKeyRef.current = '';
   }
@@ -413,7 +415,7 @@ export default function GalleryClient({ paintings = [], artists = [], galleryErr
     try { localStorage.removeItem('artiste_pending_cart'); } catch {}
     if (intent.type === 'buy') setCart([intent.painting]);
     else setCart((current) => current.some((p) => String(p.id) === String(intent.painting.id)) ? current : [...current, intent.painting]);
-    setRates([]); setChosen({}); setSuccess(false); setMessage(''); setGateStep('cart'); setPendingIntent(null);
+    setRates([]); setChosen({}); setCopyrightConsentAccepted(false); setSuccess(false); setMessage(''); setGateStep('cart'); setPendingIntent(null);
   }
 
   async function startCartIntent(painting, type) {
@@ -508,6 +510,7 @@ export default function GalleryClient({ paintings = [], artists = [], galleryErr
     lastAutoRateKeyRef.current = '';
     rateRequestRef.current += 1;
     setCart((current) => current.filter((p) => String(p.id) !== String(id)));
+    setCopyrightConsentAccepted(false);
     setRates([]);
     setChosen({});
     setRatesBusy(false);
@@ -560,12 +563,17 @@ export default function GalleryClient({ paintings = [], artists = [], galleryErr
   }, [drawer, gateStep, cart, profile.pincode, profile.city, profile.state, addressRefreshVersion]);
 
   async function checkout() {
-    setError(''); setBusy(true);
+    setError('');
+    if (!copyrightConsentAccepted) {
+      setError('Please accept the Collector Copyright & Personal Acquisition Consent before proceeding to Razorpay.');
+      return;
+    }
+    setBusy(true);
     try {
       if (!rates.length || rates.some((group) => !chosen[group.groupKey])) throw new Error('Choose a courier for every Artist pickup location.');
       const headers = { 'Content-Type': 'application/json' };
       const couriers = rates.map((group) => ({ groupKey: group.groupKey, courierId: chosen[group.groupKey].courier_company_id, quotedRate: chosen[group.groupKey].rate }));
-      const response = await portalFetch('/api/create-order', { method: 'POST', credentials: 'include', headers, body: JSON.stringify({ items: cart.map((p) => ({ paintingId: p.id, archival_print_requested: false, edition_grade: Number(p.edition_grade || 1), edition_size_option: p.edition_size_option || '', frame_finish_name: p.frame_finish_name || '', frame_finish_color: p.frame_finish_color || '' })), deliveryPincode: profile.pincode, couriers }) });
+      const response = await portalFetch('/api/create-order', { method: 'POST', credentials: 'include', headers, body: JSON.stringify({ items: cart.map((p) => ({ paintingId: p.id, archival_print_requested: false, edition_grade: Number(p.edition_grade || 1), edition_size_option: p.edition_size_option || '', frame_finish_name: p.frame_finish_name || '', frame_finish_color: p.frame_finish_color || '' })), deliveryPincode: profile.pincode, couriers, copyrightConsent: copyrightConsentAccepted }) });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || 'Could not start payment.');
       if (!window.Razorpay) throw new Error('Razorpay Checkout did not load. Refresh and try again.');
@@ -580,6 +588,7 @@ export default function GalleryClient({ paintings = [], artists = [], galleryErr
             const result = await verification.json();
             if (!verification.ok) throw new Error(result.error || 'Payment verification failed.');
             setPickupConfirmationDetails(Array.isArray(result.pickupDetails) ? result.pickupDetails : []);
+            setCopyrightConsentAccepted(false);
             setSuccess(true); setMessage(result.message || 'Payment received.'); setCart([]); setRates([]); setChosen({}); setGateStep('cart');
             window.dispatchEvent(new Event('artiste:payment-confirmed'));
           } catch (err) { setError(err.message); }
@@ -593,7 +602,7 @@ export default function GalleryClient({ paintings = [], artists = [], galleryErr
     finally { setBusy(false); }
   }
 
-  function closeDrawer() { if (!busy) { setDrawer(false); setError(''); setMessage(''); setGateStep(''); setPendingIntent(null); } }
+  function closeDrawer() { if (!busy) { setDrawer(false); setError(''); setMessage(''); setGateStep(''); setPendingIntent(null); setCopyrightConsentAccepted(false); } }
 
   return <main className="paper-grain min-h-screen overflow-hidden">
 
@@ -643,7 +652,7 @@ export default function GalleryClient({ paintings = [], artists = [], galleryErr
             <div className="mt-2 flex flex-wrap items-center justify-between gap-2"><a href="/account" className="text-[10px] font-bold uppercase tracking-wider text-clay underline">Edit in My Details</a><span className="text-[9px] text-muted">Courier rates update automatically when the PIN is valid.</span></div>
           </div>
           <form onSubmit={fetchRates} className="mt-4"><button type="submit" disabled={ratesBusy || !/^\d{6}$/.test(String(profile.pincode || ''))} aria-busy={ratesBusy} className="btn-secondary inline-flex w-full items-center justify-center gap-2">{ratesBusy ? <><span className="inline-spinner"/> Checking…</> : <>Recalculate delivery rates <MapPin size={15}/></>}</button></form>
-          {rates.length > 0 && <div className="mt-4"><h3 className="font-display text-2xl">Choose a delivery option for each Artist studio</h3><div className="mt-3 grid gap-4">{rates.map((group) => <section key={group.groupKey} className="rounded-2xl border border-[#D5C5AA] bg-[#F9F4EA] p-4"><div className="mb-3 flex flex-wrap items-center justify-between gap-2"><div><b className="font-display text-xl">{group.artistName}</b><p className="text-[10px] text-muted">{group.itemCount} artwork(s) from this Artist studio</p>{group.hasPartnerPacking && <p className="mt-1 text-[10px] text-clay">Pack with Ganesh Packers and Movers (★ 4.9/5 rated on Google)</p>}</div><span className="pill">Artist studio</span></div><div className="grid gap-2">{group.couriers.map((rate) => <label key={rate.courier_company_id} className={`flex cursor-pointer items-center justify-between rounded-xl border p-3 ${chosen[group.groupKey]?.courier_company_id === rate.courier_company_id ? 'border-clay bg-[#f7eee6]' : 'border-[#D5C5AA]'}`}><span className="flex items-center gap-2"><input type="radio" name={`courier-${group.groupKey}`} checked={chosen[group.groupKey]?.courier_company_id === rate.courier_company_id} onChange={() => setChosen((current) => ({ ...current, [group.groupKey]: rate }))} /><span><b className="block text-sm">{rate.courier_name}</b><small className="block text-muted">{rate.description || rate.etd || 'Delivery estimate unavailable'}</small>{rate.delivery_mode === 'studio_pickup' ? <small className="text-[9px] font-semibold text-[#2F4239]">Complimentary collection · especially suited to same-city collectors</small> : rate.delivery_mode === 'shiprocket' ? <small className="text-[9px] text-muted">Live Shiprocket base rate · no Artiste™ markup</small> : <small className="text-[9px] text-muted">Low-cost zone fallback · manually coordinated delivery</small>}</span></span><b className="whitespace-nowrap text-green-800">{inr(rate.rate)}</b></label>)}</div>{group.partnerPackingAmount > 0 && <div className="mt-3 flex justify-between border-t border-[#D5C5AA] pt-3 text-xs"><span>Insured Studio Packing — Ganesh Packers and Movers</span><b>{inr(group.partnerPackingAmount)}</b></div>}</section>)}</div><button onClick={checkout} disabled={busy || rates.some((group) => !chosen[group.groupKey])} aria-busy={busy} className="btn-primary mt-4 w-full">{busy ? <><span className="inline-spinner"/> Processing payment…</> : <>Pay {inr(total)} with Razorpay <IndianRupee size={15}/></>}</button><p className="mt-3 text-center text-[9px] leading-5 text-muted">Courier shipping is charged separately from the artwork price. Live Shiprocket base rates are shown without an Artiste platform markup; fallback delivery quotes are used only when live serviceability is unavailable.</p></div>}
+          {rates.length > 0 && <div className="mt-4"><h3 className="font-display text-2xl">Choose a delivery option for each Artist studio</h3><div className="mt-3 grid gap-4">{rates.map((group) => <section key={group.groupKey} className="rounded-2xl border border-[#D5C5AA] bg-[#F9F4EA] p-4"><div className="mb-3 flex flex-wrap items-center justify-between gap-2"><div><b className="font-display text-xl">{group.artistName}</b><p className="text-[10px] text-muted">{group.itemCount} artwork(s) from this Artist studio</p>{group.hasPartnerPacking && <p className="mt-1 text-[10px] text-clay">Pack with Ganesh Packers and Movers (★ 4.9/5 rated on Google)</p>}</div><span className="pill">Artist studio</span></div><div className="grid gap-2">{group.couriers.map((rate) => <label key={rate.courier_company_id} className={`flex cursor-pointer items-center justify-between rounded-xl border p-3 ${chosen[group.groupKey]?.courier_company_id === rate.courier_company_id ? 'border-clay bg-[#f7eee6]' : 'border-[#D5C5AA]'}`}><span className="flex items-center gap-2"><input type="radio" name={`courier-${group.groupKey}`} checked={chosen[group.groupKey]?.courier_company_id === rate.courier_company_id} onChange={() => setChosen((current) => ({ ...current, [group.groupKey]: rate }))} /><span><b className="block text-sm">{rate.courier_name}</b><small className="block text-muted">{rate.description || rate.etd || 'Delivery estimate unavailable'}</small>{rate.delivery_mode === 'studio_pickup' ? <small className="text-[9px] font-semibold text-[#2F4239]">Complimentary collection · especially suited to same-city collectors</small> : rate.delivery_mode === 'shiprocket' ? <small className="text-[9px] text-muted">Live Shiprocket base rate · no Artiste™ markup</small> : <small className="text-[9px] text-muted">Low-cost zone fallback · manually coordinated delivery</small>}</span></span><b className="whitespace-nowrap text-green-800">{inr(rate.rate)}</b></label>)}</div>{group.partnerPackingAmount > 0 && <div className="mt-3 flex justify-between border-t border-[#D5C5AA] pt-3 text-xs"><span>Insured Studio Packing — Ganesh Packers and Movers</span><b>{inr(group.partnerPackingAmount)}</b></div>}</section>)}</div><label className="mt-4 flex cursor-pointer items-start gap-3 rounded-2xl border border-[#D5C5AA] bg-[#F9F4EA] p-4 text-xs leading-5 text-[#2F4239]"><input type="checkbox" checked={copyrightConsentAccepted} onChange={(event) => setCopyrightConsentAccepted(event.target.checked)} className="mt-1 h-4 w-4 shrink-0 accent-[#2F4239]" required aria-required="true"/><span><strong className="block text-[10px] font-bold uppercase tracking-[.12em]">Collector Copyright &amp; Personal Acquisition Consent</strong><span className="mt-1 block">I confirm that this artwork is being acquired for my personal collection or private display. I understand that buying the physical artwork does not transfer copyright or reproduction rights. I will not reproduce, publish, distribute, license, or commercially exploit the artwork without the rights holder’s prior written permission, except where applicable law permits.</span></span></label><button onClick={checkout} disabled={busy || !copyrightConsentAccepted || rates.some((group) => !chosen[group.groupKey])} aria-busy={busy} className="btn-primary mt-4 w-full">{busy ? <><span className="inline-spinner"/> Processing payment…</> : <>Pay {inr(total)} with Razorpay <IndianRupee size={15}/></>}</button><p className="mt-3 text-center text-[9px] leading-5 text-muted">Courier shipping is charged separately from the artwork price. Live Shiprocket base rates are shown without an Artiste platform markup; fallback delivery quotes are used only when live serviceability is unavailable.</p></div>}
         </>}
       </>}
       {error && <p className="mt-4 rounded-xl bg-red-50 p-3 text-sm text-red-800">{error}</p>}{message && !success && <p className="mt-3 rounded-xl bg-green-50 p-3 text-sm text-green-800">{message}</p>}

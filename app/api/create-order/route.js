@@ -14,6 +14,7 @@ import { applyCuratedBundleDiscounts } from '@/lib/bundle-discounts';
 
 export const runtime = 'nodejs';
 const money = (value) => Math.round(Number(value || 0) * 100) / 100;
+const COPYRIGHT_CONSENT_STATEMENT = 'I confirm that this artwork is being acquired for my personal collection or private display. I understand that buying the physical artwork does not transfer copyright or reproduction rights. I will not reproduce, publish, distribute, license, or commercially exploit the artwork without the rights holder’s prior written permission, except where applicable law permits.';
 
 function validateProfile(profile) {
   if (!profile) return 'Save your Customer shipping details before checkout.';
@@ -46,6 +47,10 @@ async function createRazorpayOrder({ keyId, keySecret, amountPaise, merchantRef,
 export async function POST(request) {
   try {
     const body = await request.json();
+    if (body?.copyrightConsent !== true) {
+      return NextResponse.json({ error: 'Accept the Collector Copyright & Personal Acquisition Consent before proceeding to Razorpay.' }, { status: 400 });
+    }
+    const copyrightConsentAcceptedAt = new Date().toISOString();
     const user = await getUserFromRequest(request, { accountType: 'customer' });
     const requestedItems = Array.isArray(body.items) ? body.items : [{ paintingId: body.paintingId || '' }];
     const ids = [...new Set(requestedItems.map((item) => String(item.paintingId || item.id || '').trim()))];
@@ -417,6 +422,9 @@ export async function POST(request) {
       platform_fee: platformFee,
       artist_payout: artistPayout,
       payout_status: 'Pending',
+      copyright_consent_accepted: true,
+      copyright_consent_accepted_at: copyrightConsentAcceptedAt,
+      copyright_consent_statement: COPYRIGHT_CONSENT_STATEMENT,
       amount_paise: amountPaise,
       currency: 'INR',
       courier_id: primaryShipment.courier_id,
