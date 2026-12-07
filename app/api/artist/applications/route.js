@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { requireServiceRole } from '@/lib/supabase';
 import { getUserFromRequest } from '@/lib/auth-server';
+import { normaliseIndianPhone } from '@/lib/india-address';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -78,9 +79,10 @@ export async function POST(request) {
     const body = JSON.parse(rawBody || '{}');
     const fullName = String(body.full_name || '').trim();
     const studioName = String(body.studio_name || '').trim();
-    const whatsapp = String(body.whatsapp_number || '').replace(/\D/g, '').slice(-10);
+    const whatsapp = normaliseIndianPhone(body.whatsapp_number || '');
     const instagram = String(body.instagram_handle || '').trim().replace(/^@/, '').slice(0, 60);
     const city = String(body.city || '').trim();
+    const state = String(body.state || '').trim();
     const pincode = String(body.pincode || '').trim();
     const bio = String(body.art_style_bio || '').trim();
     const agreementInput = body.agreements && typeof body.agreements === 'object' ? body.agreements : {};
@@ -89,7 +91,7 @@ export async function POST(request) {
 
     if (fullName.length < 2 || fullName.length > 100 || studioName.length < 2 || studioName.length > 100) return NextResponse.json({ error: 'Enter your full name and Artist / Studio name.' }, { status: 400 });
     if (!/^\d{10}$/.test(whatsapp)) return NextResponse.json({ error: 'Enter a valid 10-digit WhatsApp number.' }, { status: 400 });
-    if (!city || !/^\d{6}$/.test(pincode)) return NextResponse.json({ error: 'Enter your city and valid 6-digit PIN code.' }, { status: 400 });
+    if (!city || !state || !/^\d{6}$/.test(pincode)) return NextResponse.json({ error: 'Enter your city / district, State / UT and valid 6-digit PIN code.' }, { status: 400 });
     if (sentenceCount < 1 || sentenceCount > 8 || bio.length > 1200) return NextResponse.json({ error: 'Write a short bio describing your art practice.' }, { status: 400 });
     if (AGREEMENT_KEYS.some((key) => !agreementValues[key])) return NextResponse.json({ error: 'All four application agreements are mandatory.' }, { status: 400 });
 
@@ -139,6 +141,7 @@ export async function POST(request) {
       whatsapp_number: `+91${whatsapp}`,
       instagram_handle: instagram,
       city,
+      state,
       pincode,
       art_style_bio: bio,
       artwork_photos: artworkPhotos,
@@ -154,6 +157,7 @@ export async function POST(request) {
       artist_name: studioName,
       bio,
       city,
+      state,
       instagram_handle: instagram ? `@${instagram}` : '',
       whatsapp_number: `+91${whatsapp}`,
       phone: `+91${whatsapp}`,

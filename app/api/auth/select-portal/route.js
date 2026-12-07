@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { normaliseIndianPhone } from '@/lib/india-address';
 import { requireServiceRole } from '@/lib/supabase';
 import { enforceRateLimit, rateLimitJsonResponse, readJsonBody } from '@/lib/request-guard';
 
@@ -88,7 +89,7 @@ export async function POST(request) {
         id: user.id,
         email: String(user.email || '').toLowerCase(),
         full_name: String(user.user_metadata?.full_name || '').slice(0, 100),
-        phone: String(user.user_metadata?.phone || '').slice(0, 20),
+        phone: (() => { const digits = normaliseIndianPhone(user.user_metadata?.phone || ''); return /^[6-9]\d{9}$/.test(digits) ? `+91${digits}` : ''; })(),
         updated_at: new Date().toISOString(),
       }, { onConflict: 'id' }).select('id').single();
       if (error) throw error;

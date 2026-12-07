@@ -102,7 +102,7 @@ export default function CustomerOnboardingPage() {
   }, [router]);
 
   function updatePhone(value) {
-    const digits = String(value || '').replace(/\D/g, '').slice(-10);
+    const digits = normaliseIndianPhone(value);
     setProfile((current) => ({ ...current, phone: digits }));
     storePhone(digits);
   }
@@ -143,7 +143,7 @@ export default function CustomerOnboardingPage() {
     {error && <p role="alert" className="mt-5 rounded-xl bg-red-50 p-3 text-sm text-red-800">{error}</p>}
     <form onSubmit={save} className="mt-6 grid gap-5 rounded-3xl border border-[#D5C5AA] bg-[#F9F4EA] p-6 shadow-soft">
       {!profile.full_name && <label className="label">Full Name<input className="field mt-1" required value={profile.full_name} onChange={(e) => setProfile((p) => ({ ...p, full_name: e.target.value }))} /></label>}
-      <label className="label">+91 Mobile Number<div className="mt-1 flex items-center rounded-xl border border-[#D5C5AA] bg-[#F9F4EA] px-3"><span className="mr-2 text-sm text-muted">+91</span><input className="w-full bg-transparent py-3 text-sm outline-none" type="tel" inputMode="numeric" autoComplete="tel-national" required pattern="[0-9]{10}" maxLength={10} value={normaliseIndianPhone(profile.phone)} onChange={(e) => updatePhone(e.target.value)} placeholder="10-digit mobile number" /></div><span className="mt-1 block text-[10px] font-normal normal-case tracking-normal text-muted">Enter or confirm the mobile number you want associated with your orders.</span></label>
+      <label className="label">+91 Mobile Number<div className="mt-1 flex items-center rounded-xl border border-[#D5C5AA] bg-[#F9F4EA] px-3"><span className="mr-2 text-sm text-muted">+91</span><input className="w-full bg-transparent py-3 text-sm outline-none" type="tel" inputMode="numeric" autoComplete="tel-national" required pattern="[0-9]{10}" maxLength={18} value={normaliseIndianPhone(profile.phone)} onChange={(e) => updatePhone(e.target.value)} placeholder="10-digit mobile number" /></div><span className="mt-1 block text-[10px] font-normal normal-case tracking-normal text-muted">Enter or confirm the mobile number you want associated with your orders.</span></label>
       <h2 className="flex items-center gap-2 font-display text-2xl"><MapPin size={19} className="text-clay" /> Shipping Address</h2>
       <IndianAddressForm value={profile} onChange={(patch) => setProfile((current) => ({ ...current, ...patch }))} showContact={false} addressLabel="Full street address" />
       <button disabled={busy} aria-busy={busy} className="btn-primary flex items-center justify-center gap-2">{busy ? <><span className="inline-spinner"/> Saving your address…</> : <>Save address &amp; continue <ArrowUpRight size={15}/></>}</button>

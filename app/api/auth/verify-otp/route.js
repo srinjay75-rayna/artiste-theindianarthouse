@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import crypto from 'node:crypto';
 import { requireServiceRole } from '@/lib/supabase';
+import { normaliseIndianPhone } from '@/lib/india-address';
 import {
   createPortalSession,
   attachPortalSessionCookie,
@@ -243,9 +244,7 @@ async function ensureLegacyCustomerProfile(
       full_name: String(
         user.user_metadata?.full_name || ''
       ).slice(0, 100),
-      phone: String(
-        user.user_metadata?.phone || ''
-      ).slice(0, 20),
+      phone: (() => { const digits = normaliseIndianPhone(user.user_metadata?.phone || ''); return /^[6-9]\d{9}$/.test(digits) ? `+91${digits}` : String(user.user_metadata?.phone || '').slice(0, 20); })(),
       updated_at: new Date().toISOString(),
     }, {
       onConflict: 'id',
@@ -272,11 +271,8 @@ async function createCustomerProfile(
     .trim()
     .slice(0, 100);
 
-  const phone = String(
-    payload.phone || ''
-  )
-    .trim()
-    .slice(0, 20);
+  const phoneDigits = normaliseIndianPhone(payload.phone || '');
+  const phone = /^[6-9]\d{9}$/.test(phoneDigits) ? `+91${phoneDigits}` : '';
 
   const { error } = await supabase
     .from('profiles')
@@ -308,11 +304,8 @@ async function createArtistDraft(
     .trim()
     .slice(0, 100) || 'Artist';
 
-  const phone = String(
-    payload.phone || ''
-  )
-    .trim()
-    .slice(0, 20);
+  const phoneDigits = normaliseIndianPhone(payload.phone || '');
+  const phone = /^[6-9]\d{9}$/.test(phoneDigits) ? `+91${phoneDigits}` : '';
 
   const { error } = await supabase
     .from('artists')

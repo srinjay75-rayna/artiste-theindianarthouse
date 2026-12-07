@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import crypto from 'node:crypto';
 import nodemailer from 'nodemailer';
 import { requireServiceRole } from '@/lib/supabase';
+import { normaliseIndianPhone } from '@/lib/india-address';
 import {
   cleanText,
   enforceRateLimit,
@@ -187,10 +188,7 @@ export async function POST(request) {
 
     const name = cleanText(body.name, 100);
 
-    const phoneDigits = String(body.phone || '')
-      .replace(/\D/g, '')
-      .replace(/^91/, '')
-      .slice(-10);
+    const phoneDigits = normaliseIndianPhone(body.phone);
 
     const creatorRole = normalizeCreatorRole(body.creatorRole);
 

@@ -3,10 +3,11 @@ import { ArrowUpRight, Instagram, Mail, MapPin, MessageCircle, Phone, ShieldChec
 import siteConfig from '@/lib/siteConfig';
 import ArtisteLogo from '@/components/ArtisteLogo';
 
-const phoneHref = `tel:${siteConfig.phoneNumber.replace(/[^+\d]/g, '')}`;
 const whatsappHref = `https://wa.me/${siteConfig.whatsappNumber}`;
 
-export default function EditorialFooter() {
+export default function EditorialFooter({ supportPhones = [] }) {
+  const phones = (supportPhones.length ? supportPhones : [siteConfig.phoneNumber]).filter(Boolean);
+  const phoneHrefFor = (phone) => `tel:${String(phone).replace(/[^+\d]/g, '')}`;
   return (
     <footer className="site-chrome site-footer relative overflow-hidden border-t border-[#D5C5AA] bg-[#F9F4EA] text-[#18221D]">
       <div className="pointer-events-none absolute -right-24 -top-28 h-72 w-72 rounded-full border border-[#c8b39a]/35" />
@@ -34,7 +35,7 @@ export default function EditorialFooter() {
           <p className="mt-5 text-sm leading-6 text-[#74695e]">Questions about an artwork, delivery or an order? We would be glad to help.</p>
           <div className="mt-4 grid gap-3 text-sm text-[#62584e]">
             <a href={`mailto:${siteConfig.supportEmail}`} className="inline-flex w-fit items-center gap-2 transition hover:text-[#A6722E]"><Mail size={15} /> {siteConfig.supportEmail}</a>
-            <a href={phoneHref} className="inline-flex w-fit items-center gap-2 transition hover:text-[#A6722E]"><Phone size={15} /> {siteConfig.phoneNumber}</a>
+            {phones.map((phone, index) => <a key={`${phone}-${index}`} href={phoneHrefFor(phone)} className="inline-flex w-fit items-center gap-2 transition hover:text-[#A6722E]"><Phone size={15} /> {phone}</a>)}
             <a href={whatsappHref} target="_blank" rel="noreferrer" className="inline-flex w-fit items-center gap-2 transition hover:text-[#A6722E]"><MessageCircle size={15} /> WhatsApp Support</a>
           </div>
           <Link href="/shipping-returns" className="mt-5 inline-flex items-center gap-2 text-[10px] font-bold uppercase tracking-[.14em] text-[#A6722E] hover:underline"><ShieldCheck size={14} /> Read our delivery promise <ArrowUpRight size={13} /></Link>

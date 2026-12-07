@@ -7,7 +7,7 @@ export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 function validText(value, max = 254) { return String(value ?? '').trim().slice(0, max); }
-function normalizeIndianContact(value) { const digits = String(value || '').replace(/\D/g, ''); return digits.length === 10 ? `91${digits}` : digits; }
+function normalizeIndianContact(value) { return toIndianPhone91(value); }
 
 export async function GET(request) {
   if (!(await isAdminRequest(request))) return NextResponse.json({ error: 'Admin authentication required.' }, { status: 401 });
@@ -33,9 +33,8 @@ export async function PATCH(request) {
     const state = validText(body.state, 100);
     const pincode = validText(body.pincode, 6);
     const instructions = validText(body.instructions, 1500);
-    const digits = (value) => value.replace(/\D/g, '');
-    if (phone && (digits(phone).length < 8 || digits(phone).length > 15)) return NextResponse.json({ error: 'Enter a valid partner phone number.' }, { status: 400 });
-    if (whatsapp && (digits(whatsapp).length < 8 || digits(whatsapp).length > 15)) return NextResponse.json({ error: 'Enter a valid WhatsApp number with country code.' }, { status: 400 });
+    if (validText(body.phone, 32) && !/^91[6-9]\d{9}$/.test(phone)) return NextResponse.json({ error: 'Enter a valid 10-digit Indian partner phone number. The +91 prefix is added automatically.' }, { status: 400 });
+    if (validText(body.whatsapp, 32) && !/^91[6-9]\d{9}$/.test(whatsapp)) return NextResponse.json({ error: 'Enter a valid 10-digit Indian WhatsApp number. The +91 prefix is added automatically.' }, { status: 400 });
     if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return NextResponse.json({ error: 'Enter a valid partner email address.' }, { status: 400 });
     if (pincode && !/^\d{6}$/.test(pincode)) return NextResponse.json({ error: 'Partner office PIN code must contain six digits.' }, { status: 400 });
     const supabase = requireServiceRole();

@@ -9,6 +9,7 @@ import {
   MessageCircle,
   PackageCheck,
   Palette,
+  Phone,
   Send,
   Sparkles,
   X,
@@ -99,7 +100,7 @@ function AvatarFallback({ compact = false }) {
   );
 }
 
-export default function ChatWidget() {
+export default function ChatWidget({ supportPhones = [] }) {
   const [open, setOpen] = useState(false);
   const [greetingDismissed, setGreetingDismissed] = useState(false);
   const [avatarFailed, setAvatarFailed] = useState(false);
@@ -121,6 +122,7 @@ export default function ChatWidget() {
 
   const whatsappUrl = `https://wa.me/${siteConfig.whatsappNumber}?text=${encodeURIComponent('Hello Artiste™ Support, I need help with: ')}`;
   const emailUrl = `mailto:${siteConfig.supportEmail}?subject=${encodeURIComponent('Artiste™ — Gallery Support')}`;
+  const phones = (supportPhones.length ? supportPhones : [siteConfig.phoneNumber]).filter(Boolean);
 
   const clearFarewellTimer = useCallback(() => {
     if (farewellTimerRef.current) {
@@ -391,7 +393,8 @@ export default function ChatWidget() {
 
             <div className="mt-2.5 flex items-center justify-between gap-2 border-t border-[#E7DDD0] pt-2.5">
               <span className="text-[10px] text-[#8A7E72]">Speak to our team</span>
-              <div className="flex gap-2">
+              <div className="flex flex-wrap justify-end gap-2">
+                {phones.map((phone, index) => <a key={`${phone}-${index}`} href={`tel:${String(phone).replace(/[^+\d]/g, '')}`} className="inline-flex items-center gap-1 rounded-full bg-[#EEE7DE] px-2.5 py-1.5 text-[10px] font-bold text-[#74503F]"><Phone size={11} /> {phone}</a>)}
                 <a href={whatsappUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 rounded-full bg-[#E8F0E5] px-2.5 py-1.5 text-[10px] font-bold text-[#46634A]"><MessageCircle size={11} /> WhatsApp</a>
                 <a href={emailUrl} className="inline-flex items-center gap-1 rounded-full bg-[#EEE7DE] px-2.5 py-1.5 text-[10px] font-bold text-[#74503F]"><Mail size={11} /> Email</a>
               </div>

@@ -5,6 +5,7 @@ import { calculatePhotographyPricing, calculatePhotographySizePricing, calculate
 import { PHOTOGRAPHY_SIZE_OPTIONS } from '@/lib/photography-pricing';
 import { calculatePaintingDiscountedPrice, effectivePaintingDiscountSettings } from '@/lib/painting-commerce';
 import { effectiveDiscountSettings, effectiveHostProfitOverrides, isDiscountCurrentlyActive } from '@/lib/photography-commerce';
+import { normaliseIndianPhone, toIndianPhone91 } from '@/lib/india-address';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -273,7 +274,7 @@ export async function POST(request) {
         return NextResponse.json({ ok: true, message: 'Painting discount settings saved successfully.', saved_at: patch.painting_discount_saved_at });
       }
       const partnerTextFields = [
-        ['support_phone', 24],
+        ['support_phone', 24], ['secondary_support_phone', 24],
         ['photo_stop_partner_name', 100], ['photo_stop_partner_contact_name', 120], ['photo_stop_partner_email', 254], ['photo_stop_partner_phone', 20], ['photo_stop_partner_whatsapp', 20],
         ['photo_stop_partner_warehouse_address', 1000], ['photo_stop_partner_landmark', 120], ['photo_stop_partner_locality', 120], ['photo_stop_partner_city', 100], ['photo_stop_partner_state', 100], ['photo_stop_partner_pincode', 6], ['photo_stop_partner_pickup_instructions', 1500],
         ['grade_5_vendor_name', 100], ['grade_5_vendor_contact_name', 120], ['grade_5_bespoke_partner_email', 254], ['grade_5_vendor_phone', 20], ['grade_5_vendor_whatsapp', 20],
@@ -284,17 +285,16 @@ export async function POST(request) {
         let value = String(body[key] || '').trim();
         if (value.length > max) throw new Error(`${key.replaceAll('_', ' ')} is too long.`);
         if (key.endsWith('_email') && value && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) throw new Error(`Enter a valid ${key.replaceAll('_', ' ')}.`);
-        if (key === 'support_phone') {
-          const digits = value.replace(/\D/g, '');
-          const local = digits.startsWith('91') && digits.length === 12 ? digits.slice(2) : digits;
-          const normalizedLocal = value ? local : '9748172985';
-          if (!/^[6-9]\d{9}$/.test(normalizedLocal)) throw new Error('Support phone must be a valid 10-digit Indian mobile number.');
-          value = `+91 ${normalizedLocal.slice(0, 5)} ${normalizedLocal.slice(5)}`;
+        if (key === 'support_phone' || key === 'secondary_support_phone') {
+          const local = normaliseIndianPhone(value);
+          const normalizedLocal = key === 'support_phone' && !value ? '9748172985' : local;
+          if (normalizedLocal && !/^[6-9]\d{9}$/.test(normalizedLocal)) throw new Error(`${key.replaceAll('_', ' ')} must be a valid 10-digit Indian mobile number.`);
+          if (key === 'support_phone' && !normalizedLocal) throw new Error('Primary support phone must be a valid 10-digit Indian mobile number.');
+          value = normalizedLocal ? `+91 ${normalizedLocal.slice(0, 5)} ${normalizedLocal.slice(5)}` : '';
         } else if (key.endsWith('_phone') || key.endsWith('_whatsapp')) {
-          const digits = value.replace(/\D/g, '');
-          const local = digits.startsWith('91') && digits.length === 12 ? digits.slice(2) : digits;
-          if (value && !/^[6-9]\d{9}$/.test(local)) throw new Error(`${key.replaceAll('_', ' ')} must be a valid 10-digit Indian mobile number.`);
-          value = value ? `91${local}` : '';
+          const normalized = value ? toIndianPhone91(value) : '';
+          if (value && !normalized) throw new Error(`${key.replaceAll('_', ' ')} must be a valid 10-digit Indian mobile number.`);
+          value = normalized;
         }
         if (key.endsWith('_pincode') && value && !/^\d{6}$/.test(value)) throw new Error(`${key.replaceAll('_', ' ')} must contain six digits.`);
         patch[key] = value;

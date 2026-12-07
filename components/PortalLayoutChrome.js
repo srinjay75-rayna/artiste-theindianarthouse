@@ -9,6 +9,7 @@ import ChatWidget from '@/components/ChatWidget';
 import SiteNavbar from '@/components/SiteNavbar';
 import StorefrontRibbon from '@/components/StorefrontRibbon';
 import ArtisteLogo from '@/components/ArtisteLogo';
+import siteConfig from '@/lib/siteConfig';
 import { clearPortalSession, getPortalSession, subscribePortalSession } from '@/lib/client-auth';
 
 function initials(value) {
@@ -29,6 +30,25 @@ export default function PortalLayoutChrome({ children }) {
   const [sessionResolved, setSessionResolved] = useState(false);
   const [artistSession, setArtistSession] = useState(null);
   const [signingOut, setSigningOut] = useState(false);
+  const [supportPhones, setSupportPhones] = useState([siteConfig.phoneNumber]);
+
+  useEffect(() => {
+    let active = true;
+    const refreshSupportPhones = () => {
+      fetch('/api/public/support-contacts', { cache: 'no-store' })
+        .then((response) => response.ok ? response.json() : null)
+        .then((data) => {
+          if (active && Array.isArray(data?.support_phones) && data.support_phones.length) setSupportPhones(data.support_phones);
+        })
+        .catch(() => {});
+    };
+    refreshSupportPhones();
+    window.addEventListener('artiste:support-contacts-updated', refreshSupportPhones);
+    return () => {
+      active = false;
+      window.removeEventListener('artiste:support-contacts-updated', refreshSupportPhones);
+    };
+  }, []);
 
   useEffect(() => {
     const syncSession = () => {
@@ -110,12 +130,12 @@ export default function PortalLayoutChrome({ children }) {
 
   return (
     <div className="flex min-h-screen flex-col">
-      <ContactBar />
+      <ContactBar supportPhones={supportPhones} />
       <SiteNavbar />
       <StorefrontRibbon />
       <div className="flex-1">{children}</div>
-      <EditorialFooter />
-      <ChatWidget />
+      <EditorialFooter supportPhones={supportPhones} />
+      <ChatWidget supportPhones={supportPhones} />
     </div>
   );
 }

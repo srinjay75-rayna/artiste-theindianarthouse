@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { setPortalSession } from '@/lib/client-auth';
 import PasswordInput from '@/components/PasswordInput';
+import { normaliseIndianPhone } from '@/lib/india-address';
 
 const RESEND_SECONDS = 30;
 const MAX_SERVER_COOLDOWN_SECONDS = 120;
@@ -516,12 +517,10 @@ export default function EmailOtpAuth({ accountType = 'customer', onSent }) {
                     autoComplete="tel-national"
                     required
                     pattern="[0-9]{10}"
-                    maxLength={10}
+                    maxLength={18}
                     disabled={otpSent || busy}
                     value={phone}
-                    onChange={(e) => setPhone(
-                      e.target.value.replace(/\D/g, '').slice(0, 10)
-                    )}
+                    onChange={(e) => setPhone(normaliseIndianPhone(e.target.value))}
                     placeholder="10-digit mobile number"
                   />
                 </div>

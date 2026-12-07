@@ -4,6 +4,7 @@ import crypto from 'node:crypto';
 import { requireServiceRole } from '@/lib/supabase';
 import { isAdminRequest } from '@/lib/admin-auth';
 import { cleanText, enforceRateLimit } from '@/lib/request-guard';
+import { normaliseIndianPhone } from '@/lib/india-address';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -49,11 +50,13 @@ export async function POST(request) {
   try {
     const form = await request.formData();
     const full_name = cleanText(form.get('full_name'), 120), email = cleanText(form.get('email'), 180).toLowerCase();
-    const phone = cleanText(form.get('phone'), 30), city = cleanText(form.get('city'), 100);
+    const phoneDigits = normaliseIndianPhone(cleanText(form.get('phone'), 30));
+    const phone = /^[6-9]\d{9}$/.test(phoneDigits) ? `+91${phoneDigits}` : '';
+    const city = cleanText(form.get('city'), 100);
     const discipline = cleanText(form.get('discipline'), 140), portfolio_url = cleanText(form.get('portfolio_url'), 500);
     const showcase_vision = cleanText(form.get('showcase_vision'), 2500);
     const files = form.getAll('media').filter((file) => file && typeof file.arrayBuffer === 'function' && file.size > 0);
-    if (full_name.length < 2 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || phone.replace(/\D/g, '').length < 10 || !city || !discipline || showcase_vision.length < 10) return NextResponse.json({ error: 'Please complete all required details and provide a valid email and phone number.' }, { status: 400 });
+    if (full_name.length < 2 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !phone || !city || !discipline || showcase_vision.length < 10) return NextResponse.json({ error: 'Please complete all required details and provide a valid email and phone number.' }, { status: 400 });
     if (portfolio_url && !/^https:\/\//i.test(portfolio_url)) return NextResponse.json({ error: 'Portfolio / social links must begin with https://.' }, { status: 400 });
     if (files.length > MAX_FILES) return NextResponse.json({ error: 'Attach no more than four photos or videos.' }, { status: 400 });
     for (const file of files) {

@@ -107,6 +107,158 @@ async function parseXlsx(file) {
   });
 }
 
+
+const RATE_CARD_HEADERS = ['Grade', 'Size', 'Retail Price', 'Display Name', 'Display Label', 'Paper Specs', 'Framing Specs', 'Description', 'Active'];
+
+function rateCardRows(config) {
+  const roman = { 1: 'I', 2: 'II', 3: 'III', 4: 'IV', 5: 'V' };
+  return [RATE_CARD_HEADERS, ...(config?.grades || []).flatMap((grade) => (grade.sizes || []).map((size) => [
+    `Grade ${roman[Number(grade.grade)] || grade.grade}`,
+    size.size || size.key,
+    '',
+    '',
+    '',
+    '',
+    '',
+    '',
+    Boolean(grade.active) ? 'true' : 'false',
+  ]))];
+}
+
+function csvEscape(value) {
+  const raw = String(value ?? '');
+  return /[",\r\n]/.test(raw) ? `"${raw.replace(/"/g, '""')}"` : raw;
+}
+
+function downloadBlob(filename, blob) {
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = filename;
+  anchor.style.display = 'none';
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function csvTemplateBlob(rows) {
+  const content = `\uFEFF${rows.map((row) => row.map(csvEscape).join(',')).join('\r\n')}`;
+  return new Blob([content], { type: 'text/csv;charset=utf-8' });
+}
+
+function xmlEscape(value) {
+  return String(value ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&apos;');
+}
+
+function excelColumnName(index) {
+  let value = index + 1;
+  let output = '';
+  while (value > 0) {
+    const remainder = (value - 1) % 26;
+    output = String.fromCharCode(65 + remainder) + output;
+    value = Math.floor((value - 1) / 26);
+  }
+  return output;
+}
+
+function crc32(bytes) {
+  let crc = 0xFFFFFFFF;
+  for (const byte of bytes) {
+    crc ^= byte;
+    for (let bit = 0; bit < 8; bit += 1) crc = (crc >>> 1) ^ ((crc & 1) ? 0xEDB88320 : 0);
+  }
+  return (crc ^ 0xFFFFFFFF) >>> 0;
+}
+
+function concatBytes(parts) {
+  const length = parts.reduce((sum, part) => sum + part.length, 0);
+  const result = new Uint8Array(length);
+  let offset = 0;
+  for (const part of parts) { result.set(part, offset); offset += part.length; }
+  return result;
+}
+
+function makeStoredZip(files) {
+  const encoder = new TextEncoder();
+  const localParts = [];
+  const centralParts = [];
+  let localOffset = 0;
+  for (const file of files) {
+    const name = encoder.encode(file.name);
+    const content = encoder.encode(file.content);
+    const checksum = crc32(content);
+    const local = new Uint8Array(30 + name.length);
+    const localView = new DataView(local.buffer);
+    localView.setUint32(0, 0x04034B50, true);
+    localView.setUint16(4, 20, true);
+    localView.setUint16(6, 0, true);
+    localView.setUint16(8, 0, true);
+    localView.setUint16(10, 0, true);
+    localView.setUint16(12, 0, true);
+    localView.setUint32(14, checksum, true);
+    localView.setUint32(18, content.length, true);
+    localView.setUint32(22, content.length, true);
+    localView.setUint16(26, name.length, true);
+    localView.setUint16(28, 0, true);
+    local.set(name, 30);
+    localParts.push(local, content);
+
+    const central = new Uint8Array(46 + name.length);
+    const centralView = new DataView(central.buffer);
+    centralView.setUint32(0, 0x02014B50, true);
+    centralView.setUint16(4, 20, true);
+    centralView.setUint16(6, 20, true);
+    centralView.setUint16(8, 0, true);
+    centralView.setUint16(10, 0, true);
+    centralView.setUint16(12, 0, true);
+    centralView.setUint16(14, 0, true);
+    centralView.setUint32(16, checksum, true);
+    centralView.setUint32(20, content.length, true);
+    centralView.setUint32(24, content.length, true);
+    centralView.setUint16(28, name.length, true);
+    centralView.setUint16(30, 0, true);
+    centralView.setUint16(32, 0, true);
+    centralView.setUint16(34, 0, true);
+    centralView.setUint16(36, 0, true);
+    centralView.setUint32(38, 0, true);
+    centralView.setUint32(42, localOffset, true);
+    central.set(name, 46);
+    centralParts.push(central);
+    localOffset += local.length + content.length;
+  }
+  const centralDirectory = concatBytes(centralParts);
+  const end = new Uint8Array(22);
+  const endView = new DataView(end.buffer);
+  endView.setUint32(0, 0x06054B50, true);
+  endView.setUint16(4, 0, true);
+  endView.setUint16(6, 0, true);
+  endView.setUint16(8, files.length, true);
+  endView.setUint16(10, files.length, true);
+  endView.setUint32(12, centralDirectory.length, true);
+  endView.setUint32(16, localOffset, true);
+  endView.setUint16(20, 0, true);
+  return concatBytes([...localParts, centralDirectory, end]);
+}
+
+function xlsxTemplateBlob(rows) {
+  const sheetRows = rows.map((row, rowIndex) => {
+    const cells = row.map((value, columnIndex) => {
+      const reference = `${excelColumnName(columnIndex)}${rowIndex + 1}`;
+      return `<c r="${reference}" t="inlineStr"><is><t xml:space="preserve">${xmlEscape(value)}</t></is></c>`;
+    }).join('');
+    return `<row r="${rowIndex + 1}">${cells}</row>`;
+  }).join('');
+  const files = [
+    { name: '[Content_Types].xml', content: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>' },
+    { name: '_rels/.rels', content: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>' },
+    { name: 'xl/workbook.xml', content: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Artiste Rate Card" sheetId="1" r:id="rId1"/></sheets></workbook>' },
+    { name: 'xl/_rels/workbook.xml.rels', content: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>' },
+    { name: 'xl/worksheets/sheet1.xml', content: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><sheetData>${sheetRows}</sheetData></worksheet>` },
+  ];
+  return new Blob([makeStoredZip(files)], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+}
+
 function gradeNumber(value) {
   const raw = String(value || '').trim().toUpperCase().replace(/^GRADE\s*/, '');
   const roman = { I: 1, II: 2, III: 3, IV: 4, V: 5 };
@@ -116,8 +268,8 @@ function gradeNumber(value) {
 function parseSizeKey(value, grade) {
   const raw = String(value || '').toLowerCase().replace(/\s/g, '').replace(/[×*]/g, 'x');
   if (grade === 5) {
-    if (raw.includes('large') || raw === '36x54' || raw === '36x54inches') return 'large';
-    if (raw.includes('small') || raw === '24x36' || raw === '24x36inches') return 'smaller';
+    if (raw.includes('large') || raw.includes('36x54')) return 'large';
+    if (raw.includes('small') || raw.includes('24x36')) return 'smaller';
   }
   const match = raw.match(/(8x12|12x18|16x24|20x30|24x36|30x40|36x48)/);
   return match?.[1] || null;
@@ -188,6 +340,7 @@ export default function PhotographyGradesController() {
   const [overrideSize, setOverrideSize] = useState('12x18');
   const [overridePrice, setOverridePrice] = useState('');
   const [rateImportNote, setRateImportNote] = useState('');
+  const [manualEntryMode, setManualEntryMode] = useState(false);
 
   const load = useCallback(async () => {
     setBusy('load'); setError('');
@@ -223,6 +376,19 @@ export default function PhotographyGradesController() {
     }) }));
   }
 
+  function updateSizeLabel(gradeNumber, sizeKey, value) {
+    setConfig((current) => ({ ...current, grades: current.grades.map((grade) => grade.grade !== gradeNumber ? grade : {
+      ...grade,
+      sizes: grade.sizes.map((size) => size.key === sizeKey ? { ...size, size: value.slice(0, 80) } : size),
+    }) }));
+  }
+
+  function downloadBlankRateCard(format) {
+    const rows = rateCardRows(config);
+    if (format === 'xlsx') downloadBlob('artiste-photography-rate-card-blank.xlsx', xlsxTemplateBlob(rows));
+    else downloadBlob('artiste-photography-rate-card-blank.csv', csvTemplateBlob(rows));
+  }
+
   async function importRateCard(file) {
     if (!file) return;
     setError(''); setNotice(''); setRateImportNote('');
@@ -246,7 +412,7 @@ export default function PhotographyGradesController() {
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error || 'Could not save photography grades.');
-      setConfig(data.config); setLocked(true); setEditing(false);
+      setConfig(data.config); setLocked(true); setEditing(false); setManualEntryMode(false);
       setNotice(data.message || 'Photography grades saved and locked.');
     } catch (saveError) { setError(saveError.message || 'Could not save the grade rate card.'); }
     finally { setBusy(''); }
@@ -279,13 +445,15 @@ export default function PhotographyGradesController() {
   return <section className="mb-5 rounded-2xl border border-[#D5C5AA] bg-[#ECE2D0] p-5 md:p-6">
     <div className="flex flex-wrap items-start justify-between gap-3">
       <div><p className="eyebrow">Host-controlled public rate card</p><h2 className="mt-1 font-display text-2xl">Photography Grades System Controller</h2><p className="mt-1 max-w-3xl text-xs leading-5 text-muted">Edit presentation specifications and collector retail rates. Artist income and payout shares are excluded from this controller and remain locked.</p></div>
-      <div className="flex items-center gap-2">{locked && !editing && <span className="rounded-full border border-[#A8B8A7] bg-white/70 px-3 py-1 text-[9px] font-bold uppercase tracking-wider text-[#2F4239]">Saved &amp; locked</span>}<button type="button" onClick={() => setEditing((value) => !value)} className="btn-secondary">{editing ? 'View locked card' : 'Edit configuration'}</button></div>
+      <div className="flex flex-wrap items-center gap-2">{locked && !editing && <span className="rounded-full border border-[#A8B8A7] bg-white/70 px-3 py-1 text-[9px] font-bold uppercase tracking-wider text-[#2F4239]">Saved &amp; locked</span>}<button type="button" onClick={() => { setEditing((value) => !value); setManualEntryMode(false); }} className="btn-secondary">{editing ? 'View locked card' : 'Edit configuration'}</button><button type="button" onClick={() => { setEditing(true); setManualEntryMode(true); }} className="btn-secondary">Manual Entry</button></div>
     </div>
 
     <div className="mt-4 flex flex-wrap items-end gap-3 rounded-xl border border-[#D5C5AA] bg-white/60 p-3">
-      <label className="label">Import rate card (.xlsx / .csv)<input type="file" accept=".xlsx,.csv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" className="mt-2 block w-full text-xs" disabled={!editing || Boolean(busy)} onChange={(event) => { importRateCard(event.target.files?.[0]); event.target.value = ''; }}/></label>
-      <p className="max-w-xl text-[10px] leading-5 text-muted">Required headings: Grade, Size (or Size Key), Retail Price. Optional: Display Name, Display Label, Paper Specs, Framing Specs, Description, Active. Use one row per size; repeat or leave the Grade field blank for subsequent rows.</p>
+      <label className="label min-w-[220px] flex-1">Import rate card (.xlsx / .csv)<input type="file" accept=".xlsx,.csv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" className="mt-2 block w-full text-xs" disabled={!editing || Boolean(busy)} onChange={(event) => { importRateCard(event.target.files?.[0]); event.target.value = ''; }}/></label>
+      <div className="flex flex-wrap gap-2"><button type="button" className="btn-secondary" onClick={() => downloadBlankRateCard('xlsx')} disabled={Boolean(busy)}>Download Blank Format (.XLSX / .CSV)</button><button type="button" className="btn-secondary" onClick={() => downloadBlankRateCard('csv')} disabled={Boolean(busy)}>Download CSV</button></div>
+      <p className="w-full text-[10px] leading-5 text-muted">Exact headers: Grade, Size, Retail Price, Display Name, Display Label, Paper Specs, Framing Specs, Description, Active. One row per grade-size combination. The blank template pre-fills every Grade and Size; complete the remaining columns, then upload the .XLSX or .CSV file. The import updates grade names, labels, specifications, descriptions, active state and size-wise retail prices.</p>
     </div>
+    {manualEntryMode && <div className="mt-3 rounded-xl border border-[#B9C8B5] bg-white/80 p-3"><p className="text-xs font-bold text-[#2F4239]">Manual Entry mode is active</p><p className="mt-1 text-[10px] leading-5 text-muted">Edit each grade name, display label, paper and framing specifications, description, size label and retail price directly in the fields below. Photographer payout shares are not present in this editor and cannot be changed here. Click Save &amp; Lock when finished.</p></div>}
     {rateImportNote && <p className="mt-2 text-xs text-[#2F4239]">{rateImportNote}</p>}
 
     <div className="mt-5 grid gap-4">
@@ -293,7 +461,7 @@ export default function PhotographyGradesController() {
         <div className="flex flex-wrap items-center justify-between gap-3"><div><p className="text-[9px] font-bold uppercase tracking-[.18em] text-[#8B6847]">{grade.label || `GRADE ${grade.grade}`}</p><h3 className="mt-1 font-display text-xl">{grade.name}</h3></div><label className="inline-flex items-center gap-2 text-xs font-semibold"><input type="checkbox" checked={Boolean(grade.active)} disabled={!editing || (grade.grade === 5 && !grade5Unlocked)} onChange={(event) => updateGrade(grade.grade, { active: event.target.checked })}/> Active on storefront</label></div>
         {grade.grade === 5 && <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#D5C5AA] bg-white/80 p-3"><div><b className="text-xs">Grade V — Bespoke / Sovereign Edition master lock</b><p className="mt-1 text-[10px] text-muted">Locked by default. Unlock only when both Sovereign size rates and presentation details are final.</p></div><label className="inline-flex items-center gap-2 text-xs font-semibold"><input type="checkbox" checked={grade5Unlocked} disabled={!editing} onChange={(event) => { setGrade5Unlocked(event.target.checked); updateGrade(5, { active: event.target.checked }); }}/> Unlock Grade V purchases</label></div>}
         <div className="mt-3 grid gap-3 md:grid-cols-2"><label className="label">Display name<input className="field mt-1" value={grade.name} disabled={!editing} maxLength={100} onChange={(event) => updateGrade(grade.grade, { name: event.target.value })}/></label><label className="label">Display label<input className="field mt-1" value={grade.label} disabled={!editing} maxLength={120} onChange={(event) => updateGrade(grade.grade, { label: event.target.value })}/></label><label className="label md:col-span-2">Paper / substrate specifications<textarea className="field mt-1 min-h-20" value={grade.substrate} disabled={!editing} maxLength={2000} onChange={(event) => updateGrade(grade.grade, { substrate: event.target.value })}/></label><label className="label md:col-span-2">Framing specifications<textarea className="field mt-1 min-h-20" value={grade.framing} disabled={!editing} maxLength={2000} onChange={(event) => updateGrade(grade.grade, { framing: event.target.value })}/></label><label className="label md:col-span-2">Collector description<textarea className="field mt-1 min-h-20" value={grade.description} disabled={!editing} maxLength={2000} onChange={(event) => updateGrade(grade.grade, { description: event.target.value })}/></label></div>
-        <div className="mt-4"><p className="text-[9px] font-bold uppercase tracking-wider text-[#8B6847]">Size-wise collector retail rates</p><div className="mt-2 grid gap-2 sm:grid-cols-2 xl:grid-cols-4">{grade.sizes.map((size) => <label className="label rounded-lg border border-[#E7DCCB] bg-white/70 p-2" key={size.key}>{size.size}<span className="mt-1 flex items-center gap-1"><span className="text-xs">₹</span><input className="field min-w-0" type="number" min="1" step="1" value={size.retail_price ?? ''} disabled={!editing} onChange={(event) => updateSize(grade.grade, size.key, event.target.value)}/></span></label>)}</div></div>
+        <div className="mt-4"><p className="text-[9px] font-bold uppercase tracking-wider text-[#8B6847]">Size-wise collector retail rates</p><div className="mt-2 grid gap-2 sm:grid-cols-2 xl:grid-cols-4">{grade.sizes.map((size) => <div className="rounded-lg border border-[#E7DCCB] bg-white/70 p-2" key={size.key}><label className="label">Display size<input className="field mt-1" value={size.size || ''} disabled={!editing} maxLength={80} onChange={(event) => updateSizeLabel(grade.grade, size.key, event.target.value)}/></label><label className="label mt-2">Retail price (₹)<input className="field mt-1 min-w-0" type="number" min="1" step="1" value={size.retail_price ?? ''} disabled={!editing} onChange={(event) => updateSize(grade.grade, size.key, event.target.value)}/></label></div>)}</div></div>
       </article>)}
     </div>
 

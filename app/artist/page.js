@@ -30,6 +30,7 @@ import PasswordInput from '@/components/PasswordInput';
 import { uploadArtworkFiles } from '@/lib/artwork-direct-upload';
 import { getBrowserSupabase } from '@/lib/supabase-browser';
 import { compressImageForUpload } from '@/lib/browser-image-compression';
+import { normaliseIndianPhone } from '@/lib/india-address';
 
 const ArtistPrivateEarnings = dynamic(
   () => import('@/components/ArtistPrivateEarnings'),
@@ -2304,19 +2305,21 @@ export default function ArtistPage() {
                           </label>
 
                           <label className="label">
-                            WhatsApp number
+                            WhatsApp number (+91)
 
-                            <input
-                              className="field mt-1"
-                              value={profile.whatsapp_number || artist?.whatsapp_number || pickup.phone || ''}
+                            <div className="mt-1 flex items-center rounded-xl border border-[#D5C5AA] bg-[#F9F4EA] px-3"><span className="mr-2 text-sm text-muted">+91</span><input
+                              className="w-full bg-transparent py-3 text-sm outline-none"
+                              value={normaliseIndianPhone(profile.whatsapp_number || artist?.whatsapp_number || pickup.phone || '')}
                               onChange={(e) => setProfile({
                                 ...profile,
-                                whatsapp_number: e.target.value,
+                                whatsapp_number: normaliseIndianPhone(e.target.value),
                               })}
                               placeholder="10-digit mobile number"
                               required
-                              inputMode="tel"
-                            />
+                              inputMode="numeric"
+                              autoComplete="tel-national"
+                              maxLength={18}
+                            /></div>
                           </label>
 
                           <label className="label">

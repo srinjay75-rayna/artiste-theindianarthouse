@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { lookupIndianPincode, normaliseIndianPhone } from '@/lib/india-address';
 import { ArrowUpRight, CheckCircle2, ClipboardList } from 'lucide-react';
 import { portalFetch } from '@/lib/client-auth';
 import { getBrowserSupabase } from '@/lib/supabase-browser';
@@ -19,7 +20,7 @@ const photographerAgreementItems = [
   ['promotion_permission', 'I permit Artiste™ to use approved photograph previews and promotional material to market my editions.'],
 ];
 
-const initial = { full_name: '', studio_name: '', whatsapp_number: '', instagram_handle: '', city: '', pincode: '', art_style_bio: '' };
+const initial = { full_name: '', studio_name: '', whatsapp_number: '', instagram_handle: '', city: '', state: '', pincode: '', art_style_bio: '' };
 
 export default function FoundingArtistApplication({ application = null, discipline = 'Painter' }) {
   const [values, setValues] = useState(initial);
@@ -37,6 +38,24 @@ export default function FoundingArtistApplication({ application = null, discipli
   const statusLabel = status === 'approved' ? 'Founding Artist Approved' : 'Application Submitted — Under Review';
   const allAgreementsAccepted = agreementItems.every(([key]) => agreements[key] === true);
   function update(key, value) { setValues((current) => ({ ...current, [key]: value })); }
+
+  useEffect(() => {
+    const pin = String(values.pincode || '');
+    if (!/^\d{6}$/.test(pin)) return undefined;
+    const controller = new AbortController();
+    let active = true;
+    const timer = setTimeout(async () => {
+      try {
+        const location = await lookupIndianPincode(pin, { signal: controller.signal });
+        if (active) setValues((current) => current.pincode === pin ? {
+          ...current,
+          city: location.city || current.city,
+          state: location.state || current.state,
+        } : current);
+      } catch { /* The application remains editable when the India Post service is unavailable. */ }
+    }, 350);
+    return () => { active = false; controller.abort(); clearTimeout(timer); };
+  }, [values.pincode]);
   async function cleanupUploads(paths) {
     if (!Array.isArray(paths) || paths.length === 0) return;
     try {
@@ -144,12 +163,13 @@ export default function FoundingArtistApplication({ application = null, discipli
         <label className="label">Artist / Studio name<input className="field mt-1" required value={values.studio_name} onChange={(e) => update('studio_name', e.target.value)}/></label>
       </fieldset>
       <fieldset className="grid gap-3 md:grid-cols-2"><legend className="mb-2 text-sm font-semibold">2. WhatsApp Number &amp; Instagram Handle</legend>
-        <label className="label">WhatsApp number<input className="field mt-1" required inputMode="numeric" maxLength={10} value={values.whatsapp_number} onChange={(e) => update('whatsapp_number', e.target.value.replace(/\D/g, '').slice(0,10))}/></label>
+        <label className="label">WhatsApp number<div className="mt-1 flex items-center rounded-xl border border-[#D5C5AA] bg-white px-3"><span className="mr-2 text-sm text-muted">+91</span><input className="w-full bg-transparent py-3 text-sm outline-none" required inputMode="numeric" autoComplete="tel-national" maxLength={18} value={normaliseIndianPhone(values.whatsapp_number)} onChange={(e) => update('whatsapp_number', normaliseIndianPhone(e.target.value))}/></div></label>
         <label className="label">Instagram handle (optional)<input className="field mt-1" placeholder="@yourstudio" value={values.instagram_handle} onChange={(e) => update('instagram_handle', e.target.value)}/></label>
       </fieldset>
-      <fieldset className="grid gap-3 md:grid-cols-2"><legend className="mb-2 text-sm font-semibold">3. City &amp; PIN Code</legend>
-        <label className="label">City<input className="field mt-1" required value={values.city} onChange={(e) => update('city', e.target.value)}/></label>
+      <fieldset className="grid gap-3 md:grid-cols-2"><legend className="mb-2 text-sm font-semibold">3. City / District, State &amp; PIN Code</legend>
+        <label className="label">City / District<input className="field mt-1" required maxLength={100} value={values.city} onChange={(e) => update('city', e.target.value)}/></label>
         <label className="label">6-digit PIN code<input className="field mt-1" required inputMode="numeric" pattern="[0-9]{6}" maxLength={6} value={values.pincode} onChange={(e) => update('pincode', e.target.value.replace(/\D/g,'').slice(0,6))}/></label>
+        <label className="label">State / Union Territory<input className="field mt-1" required maxLength={100} value={values.state} onChange={(e) => update('state', e.target.value)}/></label>
       </fieldset>
       <fieldset><legend className="mb-2 text-sm font-semibold">4. Short Bio</legend><textarea className="field min-h-28" required maxLength={1200} value={values.art_style_bio} onChange={(e) => update('art_style_bio', e.target.value)} placeholder="Describe your practice, inspirations and creative approach."/></fieldset>
       <fieldset><legend className="mb-2 text-sm font-semibold">5. Upload 3–5 clear portfolio photos</legend><input className="block w-full text-xs" type="file" accept="image/jpeg,image/png,image/webp,image/avif" multiple required onChange={(e) => setPhotos(Array.from(e.target.files || []).slice(0,5))}/><p className="mt-1 text-[10px] text-muted">JPG, PNG, WEBP or AVIF; automatically compressed in your browser before secure direct upload. {photos.length} photo(s) selected.</p></fieldset>

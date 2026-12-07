@@ -1,5 +1,6 @@
 "use client";
 import { hostFetch } from '@/lib/host-fetch';
+import { formatIndianPhone, lookupIndianPincode, normaliseIndianPhone } from '@/lib/india-address';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { BadgePercent, CheckCircle2, Crown, LockKeyhole, Plus, Save, ShieldCheck, Sparkles, Trash2 } from 'lucide-react';
 
@@ -40,7 +41,8 @@ export default function OwnerCommerceSettings({ paintings = [], initialView = 'p
   const [occasion, setOccasion] = useState({ enabled: false, message: '', starts: '', ends: '', scrollDuration: '14' });
   const [photoStop, setPhotoStop] = useState({ name: 'Photo Stop', contactName: '', email: '', phone: '', whatsapp: '', address: '', landmark: '', locality: '', city: '', state: '', pincode: '', instructions: '' });
   const [grade5Vendor, setGrade5Vendor] = useState({ name: '', contactName: '', email: '', phone: '', whatsapp: '', address: '', landmark: '', locality: '', city: '', state: '', pincode: '', instructions: '' });
-  const [supportPhone, setSupportPhone] = useState('+91 97481 72985');
+  const [supportPhone, setSupportPhone] = useState('9748172985');
+  const [secondarySupportPhone, setSecondarySupportPhone] = useState('');
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
@@ -52,7 +54,8 @@ export default function OwnerCommerceSettings({ paintings = [], initialView = 'p
     const data = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(data.error || 'Could not load private pricing settings.');
     setSnapshot({ global: data.global || {}, global_grades: data.global_grades || [], artworks: data.artworks || [], pricing_artists: data.pricing_artists || [], bundle_discounts: data.bundle_discounts || [] });
-    setSupportPhone(data.global?.support_phone || '+91 97481 72985');
+    setSupportPhone(normaliseIndianPhone(data.global?.support_phone || '+91 97481 72985'));
+    setSecondarySupportPhone(normaliseIndianPhone(data.global?.secondary_support_phone || ''));
     setPricingArtistId((current) => current || data.pricing_artists?.[0]?.id || '');
     setReleaseArtworkId((current) => current || data.artworks?.find((item) => item.category === 'Photography')?.id || '');
     setDiscountArtworkId((current) => current || data.artworks?.find((item) => item.category === 'Photography')?.id || '');
@@ -62,8 +65,8 @@ export default function OwnerCommerceSettings({ paintings = [], initialView = 'p
       name: data.global?.photo_stop_partner_name || 'Photo Stop',
       contactName: data.global?.photo_stop_partner_contact_name || '',
       email: data.global?.photo_stop_partner_email || '',
-      phone: data.global?.photo_stop_partner_phone || '',
-      whatsapp: data.global?.photo_stop_partner_whatsapp || '',
+      phone: normaliseIndianPhone(data.global?.photo_stop_partner_phone || ''),
+      whatsapp: normaliseIndianPhone(data.global?.photo_stop_partner_whatsapp || ''),
       address: data.global?.photo_stop_partner_warehouse_address || data.global?.honeycomb_hub_warehouse_address || '',
       landmark: data.global?.photo_stop_partner_landmark || '',
       locality: data.global?.photo_stop_partner_locality || '',
@@ -74,7 +77,7 @@ export default function OwnerCommerceSettings({ paintings = [], initialView = 'p
     });
     setGrade5Vendor({
       name: data.global?.grade_5_vendor_name || '', contactName: data.global?.grade_5_vendor_contact_name || '', email: data.global?.grade_5_bespoke_partner_email || '',
-      phone: data.global?.grade_5_vendor_phone || '', whatsapp: data.global?.grade_5_vendor_whatsapp || '',
+      phone: normaliseIndianPhone(data.global?.grade_5_vendor_phone || ''), whatsapp: normaliseIndianPhone(data.global?.grade_5_vendor_whatsapp || ''),
       address: data.global?.grade_5_vendor_warehouse_address || '', landmark: data.global?.grade_5_vendor_landmark || '', locality: data.global?.grade_5_vendor_locality || '', instructions: data.global?.grade_5_vendor_pickup_instructions || '', city: data.global?.grade_5_vendor_city || '',
       state: data.global?.grade_5_vendor_state || '', pincode: data.global?.grade_5_vendor_pincode || '',
     });
@@ -93,6 +96,34 @@ export default function OwnerCommerceSettings({ paintings = [], initialView = 'p
     load().catch((loadError) => { if (active) setError(loadError.message); }).finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, [load, refreshKey]);
+
+  useEffect(() => {
+    const pin = String(photoStop.pincode || '');
+    if (!/^\d{6}$/.test(pin)) return undefined;
+    const controller = new AbortController();
+    let active = true;
+    const timer = setTimeout(async () => {
+      try {
+        const location = await lookupIndianPincode(pin, { signal: controller.signal });
+        if (active) setPhotoStop((current) => current.pincode === pin ? { ...current, locality: location.locality || current.locality, city: location.district || current.city, state: location.state || current.state } : current);
+      } catch { /* Keep the Host's manual city / district / state fields editable when India Post is offline. */ }
+    }, 350);
+    return () => { active = false; controller.abort(); clearTimeout(timer); };
+  }, [photoStop.pincode]);
+
+  useEffect(() => {
+    const pin = String(grade5Vendor.pincode || '');
+    if (!/^\d{6}$/.test(pin)) return undefined;
+    const controller = new AbortController();
+    let active = true;
+    const timer = setTimeout(async () => {
+      try {
+        const location = await lookupIndianPincode(pin, { signal: controller.signal });
+        if (active) setGrade5Vendor((current) => current.pincode === pin ? { ...current, locality: location.locality || current.locality, city: location.district || current.city, state: location.state || current.state } : current);
+      } catch { /* Manual entry remains available if the PIN service is offline. */ }
+    }, 350);
+    return () => { active = false; controller.abort(); clearTimeout(timer); };
+  }, [grade5Vendor.pincode]);
 
   useEffect(() => {
     try {
@@ -226,6 +257,9 @@ export default function OwnerCommerceSettings({ paintings = [], initialView = 'p
       setNotice('✓ Saved Successfully');
       setSectionCollapsed(key, true);
       await load();
+      if (Object.prototype.hasOwnProperty.call(payload || {}, 'support_phone') || Object.prototype.hasOwnProperty.call(payload || {}, 'secondary_support_phone')) {
+        window.dispatchEvent(new CustomEvent('artiste:support-contacts-updated'));
+      }
       return true;
     } catch (saveError) { setError(saveError.message || 'Could not save these settings.'); return false; }
     finally { setBusy(''); }
@@ -409,13 +443,14 @@ export default function OwnerCommerceSettings({ paintings = [], initialView = 'p
     {notice && <p role="status" className="rounded-xl bg-green-50 p-3 text-sm text-green-800">{notice}</p>}
 
     <section className="rounded-3xl border border-[#D5C5AA] bg-[#F9F4EA] p-5 md:p-6">
-      {collapsedSections.supportPhone ? savedSummary('supportPhone', 'Official Host Support Phone', supportPhone || '+91 97481 72985') : <>
+      {collapsedSections.supportPhone ? savedSummary('supportPhone', 'Official Host Support Phones', [formatIndianPhone(supportPhone), secondarySupportPhone ? formatIndianPhone(secondarySupportPhone) : 'Second number not supplied'].filter(Boolean).join(' · ')) : <>
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div><p className="eyebrow">Printed on official customer Bills of Supply</p><h3 className="mt-1 font-display text-2xl">Host Support Contact</h3><p className="mt-1 text-xs leading-5 text-muted">This number appears in the bottom-left invoice footer. The default is +91 97481 72985.</p></div>
+          <div><p className="eyebrow">Printed on official customer Bills of Supply</p><h3 className="mt-1 font-display text-2xl">Host Support Contact</h3><p className="mt-1 text-xs leading-5 text-muted">Both numbers appear across the website and in the bottom-left official invoice footer. Enter 10-digit Indian mobile numbers only; +91 is added automatically.</p></div>
         </div>
-        <div className="mt-4 grid gap-3 sm:grid-cols-[1fr_auto] sm:items-end">
-          <label className="label">Official Support Phone<input className="field mt-1" type="tel" inputMode="tel" autoComplete="tel" maxLength={24} value={supportPhone} onChange={(event) => setSupportPhone(event.target.value)} placeholder="+91 97481 72985" /></label>
-          <button type="button" className="btn-primary" disabled={Boolean(busy)} onClick={() => save({ scope: 'global', support_phone: supportPhone }, 'supportPhone', 'Host support phone saved successfully.')}>{spin('supportPhone')} {busy === 'supportPhone' ? 'Saving…' : 'Save Support Phone'}</button>
+        <div className="mt-4 grid gap-3 sm:grid-cols-2 sm:items-end">
+          <label className="label">Official Support Phone<div className="mt-1 flex items-center rounded-xl border border-[#D5C5AA] bg-white px-3"><span className="mr-2 text-sm text-muted">+91</span><input className="w-full bg-transparent py-3 text-sm outline-none" type="tel" inputMode="numeric" autoComplete="tel-national" maxLength={18} value={supportPhone} onChange={(event) => setSupportPhone(normaliseIndianPhone(event.target.value))} placeholder="10-digit mobile number" /></div></label>
+          <label className="label">Secondary Support Phone<div className="mt-1 flex items-center rounded-xl border border-[#D5C5AA] bg-white px-3"><span className="mr-2 text-sm text-muted">+91</span><input className="w-full bg-transparent py-3 text-sm outline-none" type="tel" inputMode="numeric" autoComplete="tel-national" maxLength={18} value={secondarySupportPhone} onChange={(event) => setSecondarySupportPhone(normaliseIndianPhone(event.target.value))} placeholder="Optional second 10-digit number" /></div></label>
+          <button type="button" className="btn-primary sm:col-span-2 sm:justify-self-end" disabled={Boolean(busy)} onClick={() => save({ scope: 'global', support_phone: supportPhone, secondary_support_phone: secondarySupportPhone }, 'supportPhone', 'Both Host support phone numbers saved successfully.')}>{spin('supportPhone')} {busy === 'supportPhone' ? 'Saving…' : 'Save Both Support Numbers'}</button>
         </div>
       </>}
     </section>
@@ -523,19 +558,19 @@ export default function OwnerCommerceSettings({ paintings = [], initialView = 'p
     </section>
 
     <section className="rounded-3xl border border-[#D5C5AA] bg-[#F9F4EA] p-5 md:p-6" hidden={view !== 'photography'}>
-      {collapsedSections.photoStop ? savedSummary('photoStop', 'Photo Stop · Grades I–IV Production Partner', `${photoStop.name || 'Photo Stop'} · ${photoStop.email || 'No email saved'} · ${photoStop.pincode || 'No pickup PIN saved'}`) : <>
+      {collapsedSections.photoStop ? savedSummary('photoStop', 'Photo Stop · Grades I–IV Production Partner', `${photoStop.name || 'Photo Stop'} · ${formatIndianPhone(photoStop.phone) || 'No phone saved'} · ${formatIndianPhone(photoStop.whatsapp) || 'No WhatsApp saved'} · ${photoStop.email || 'No email saved'} · ${photoStop.pincode || 'No pickup PIN saved'}`) : <>
         <div className="flex items-center gap-3"><span className="rounded-full bg-[#ECE2D0] p-2 text-[#C69249]"><ShieldCheck size={18}/></span><div><p className="eyebrow">Grades I–IV only · Private dispatch routing</p><h3 className="font-display text-2xl">Photo Stop — Grades I to IV Production Partner Only</h3></div></div>
         <p className="mt-3 rounded-xl border border-[#D5C5AA] bg-[#ECE2D0] p-3 text-[11px] leading-5 text-[#51483D]">Host Vault is the single source of truth for Photo Stop. Saving these details automatically updates future Shiprocket pickup registrations, partner WhatsApp dispatches and production emails. No separate recipient edits are needed when contact details change.</p>
         <div className="mt-4 grid gap-3 md:grid-cols-2">
           <label className="label">Production Partner Name<input className="field mt-1" maxLength={100} value={photoStop.name} onChange={(event) => setPhotoStop((current) => ({ ...current, name: event.target.value }))}/></label>
           <label className="label">Primary Contact Person<input className="field mt-1" maxLength={120} value={photoStop.contactName} onChange={(event) => setPhotoStop((current) => ({ ...current, contactName: event.target.value }))} placeholder="Production / dispatch coordinator"/></label>
           <label className="label">Partner Email / Gmail<input className="field mt-1" type="email" maxLength={254} value={photoStop.email} onChange={(event) => setPhotoStop((current) => ({ ...current, email: event.target.value }))}/></label>
-          <label className="label">Primary Phone Number<input className="field mt-1" inputMode="tel" value={photoStop.phone} onChange={(event) => setPhotoStop((current) => ({ ...current, phone: event.target.value }))} placeholder="10-digit Indian mobile"/></label>
-          <label className="label">WhatsApp Number<input className="field mt-1" inputMode="tel" value={photoStop.whatsapp} onChange={(event) => setPhotoStop((current) => ({ ...current, whatsapp: event.target.value }))} placeholder="10-digit Indian WhatsApp"/></label>
+          <label className="label">Primary Phone Number<div className="mt-1 flex items-center rounded-xl border border-[#D5C5AA] bg-white px-3"><span className="mr-2 text-sm text-muted">+91</span><input className="w-full bg-transparent py-3 text-sm outline-none" inputMode="numeric" autoComplete="tel-national" maxLength={18} value={photoStop.phone} onChange={(event) => setPhotoStop((current) => ({ ...current, phone: normaliseIndianPhone(event.target.value) }))} placeholder="10-digit mobile"/></div></label>
+          <label className="label">WhatsApp Number<div className="mt-1 flex items-center rounded-xl border border-[#D5C5AA] bg-white px-3"><span className="mr-2 text-sm text-muted">+91</span><input className="w-full bg-transparent py-3 text-sm outline-none" inputMode="numeric" autoComplete="tel-national" maxLength={18} value={photoStop.whatsapp} onChange={(event) => setPhotoStop((current) => ({ ...current, whatsapp: normaliseIndianPhone(event.target.value) }))} placeholder="10-digit WhatsApp"/></div></label>
           <label className="label md:col-span-2">Production Hub Warehouse Address<textarea className="field mt-1 min-h-20" maxLength={1000} value={photoStop.address} onChange={(event) => setPhotoStop((current) => ({ ...current, address: event.target.value }))}/></label>
           <label className="label">Landmark<input className="field mt-1" maxLength={120} value={photoStop.landmark} onChange={(event) => setPhotoStop((current) => ({ ...current, landmark: event.target.value }))}/></label>
           <label className="label">Locality<input className="field mt-1" maxLength={120} value={photoStop.locality} onChange={(event) => setPhotoStop((current) => ({ ...current, locality: event.target.value }))}/></label>
-          <label className="label">City<input className="field mt-1" maxLength={100} value={photoStop.city} onChange={(event) => setPhotoStop((current) => ({ ...current, city: event.target.value }))}/></label>
+          <label className="label">City / District<input className="field mt-1" maxLength={100} value={photoStop.city} onChange={(event) => setPhotoStop((current) => ({ ...current, city: event.target.value }))}/></label>
           <label className="label">State<input className="field mt-1" maxLength={100} value={photoStop.state} onChange={(event) => setPhotoStop((current) => ({ ...current, state: event.target.value }))}/></label>
           <label className="label">Pickup Pincode<input className="field mt-1" inputMode="numeric" maxLength={6} value={photoStop.pincode} onChange={(event) => setPhotoStop((current) => ({ ...current, pincode: event.target.value.replace(/\D/g, '').slice(0, 6) }))}/></label>
           <label className="label md:col-span-2">Production & Courier Pickup Instructions<textarea className="field mt-1 min-h-20" maxLength={1500} value={photoStop.instructions} onChange={(event) => setPhotoStop((current) => ({ ...current, instructions: event.target.value }))} placeholder="Pickup hours, gate / floor details, contact sequence, handling or arrival notes"/></label>
@@ -545,10 +580,10 @@ export default function OwnerCommerceSettings({ paintings = [], initialView = 'p
     </section>
 
     <section className="rounded-3xl border border-[#D5C5AA] bg-[#F9F4EA] p-5 md:p-6" hidden={view !== 'photography'}>
-{collapsedSections.grade5 ? savedSummary('grade5', 'Sovereign Museum Edition · Grade V', `24 × 36: ${grade5.small || 'Not configured'} · 36 × 54: ${grade5.large || 'Not configured'}`) : <>
+{collapsedSections.grade5 ? savedSummary('grade5', 'Sovereign Museum Edition · Grade V', `${grade5Vendor.name || 'Vendor not configured'} · ${formatIndianPhone(grade5Vendor.phone) || 'No phone saved'} · ${formatIndianPhone(grade5Vendor.whatsapp) || 'No WhatsApp saved'} · ${grade5Vendor.email || 'No email saved'} · 24 × 36: ${grade5.small || 'Not configured'} · 36 × 54: ${grade5.large || 'Not configured'}`) : <>
       <div><p className="eyebrow">Host quotation · one shared 1 of 1 edition</p><h3 className="font-display text-2xl">Sovereign Museum Edition — Grade V (1 of 1) Complete Command Center</h3></div>
       <p className="mt-3 rounded-xl border border-[#D5C5AA] bg-[#ECE2D0] p-3 text-[11px] leading-5 text-[#51483D]">The Grade V bespoke vendor is managed separately from Photo Stop. Saving these details automatically updates future Grade V Shiprocket pickup registrations, WhatsApp dispatches and production email recipients.</p>
-      <div className="mt-4 rounded-2xl border border-[#D5C5AA] bg-white/70 p-4"><p className="eyebrow">Bespoke vendor / master framer · Grade V only</p><div className="mt-3 grid gap-3 md:grid-cols-2"><label className="label">Bespoke Vendor / Master Framer Name<input className="field mt-1" maxLength={100} value={grade5Vendor.name} onChange={(event) => setGrade5Vendor((current) => ({ ...current, name: event.target.value }))}/></label><label className="label">Primary Contact Person<input className="field mt-1" maxLength={120} value={grade5Vendor.contactName} onChange={(event) => setGrade5Vendor((current) => ({ ...current, contactName: event.target.value }))} placeholder="Bespoke production coordinator"/></label><label className="label">Grade V Vendor Email / Gmail<input className="field mt-1" type="email" maxLength={254} value={grade5Vendor.email} onChange={(event) => setGrade5Vendor((current) => ({ ...current, email: event.target.value }))}/></label><label className="label">Primary Phone Number<input className="field mt-1" inputMode="tel" value={grade5Vendor.phone} onChange={(event) => setGrade5Vendor((current) => ({ ...current, phone: event.target.value }))}/></label><label className="label">WhatsApp Number<input className="field mt-1" inputMode="tel" value={grade5Vendor.whatsapp} onChange={(event) => setGrade5Vendor((current) => ({ ...current, whatsapp: event.target.value }))}/></label><label className="label md:col-span-2">Grade V Warehouse / Studio Address<textarea className="field mt-1 min-h-20" maxLength={1000} value={grade5Vendor.address} onChange={(event) => setGrade5Vendor((current) => ({ ...current, address: event.target.value }))}/></label><label className="label">Landmark<input className="field mt-1" maxLength={120} value={grade5Vendor.landmark} onChange={(event) => setGrade5Vendor((current) => ({ ...current, landmark: event.target.value }))}/></label><label className="label">Locality<input className="field mt-1" maxLength={120} value={grade5Vendor.locality} onChange={(event) => setGrade5Vendor((current) => ({ ...current, locality: event.target.value }))}/></label><label className="label">City<input className="field mt-1" maxLength={100} value={grade5Vendor.city} onChange={(event) => setGrade5Vendor((current) => ({ ...current, city: event.target.value }))}/></label><label className="label">State<input className="field mt-1" maxLength={100} value={grade5Vendor.state} onChange={(event) => setGrade5Vendor((current) => ({ ...current, state: event.target.value }))}/></label><label className="label">Pickup Pincode<input className="field mt-1" inputMode="numeric" maxLength={6} value={grade5Vendor.pincode} onChange={(event) => setGrade5Vendor((current) => ({ ...current, pincode: event.target.value.replace(/\D/g, '').slice(0, 6) }))}/></label><label className="label md:col-span-2">Bespoke Production & Courier Pickup Instructions<textarea className="field mt-1 min-h-20" maxLength={1500} value={grade5Vendor.instructions} onChange={(event) => setGrade5Vendor((current) => ({ ...current, instructions: event.target.value }))} placeholder="Pickup appointment hours, security / entry details, bespoke handling or arrival notes"/></label></div></div>
+      <div className="mt-4 rounded-2xl border border-[#D5C5AA] bg-white/70 p-4"><p className="eyebrow">Bespoke vendor / master framer · Grade V only</p><div className="mt-3 grid gap-3 md:grid-cols-2"><label className="label">Bespoke Vendor / Master Framer Name<input className="field mt-1" maxLength={100} value={grade5Vendor.name} onChange={(event) => setGrade5Vendor((current) => ({ ...current, name: event.target.value }))}/></label><label className="label">Primary Contact Person<input className="field mt-1" maxLength={120} value={grade5Vendor.contactName} onChange={(event) => setGrade5Vendor((current) => ({ ...current, contactName: event.target.value }))} placeholder="Bespoke production coordinator"/></label><label className="label">Grade V Vendor Email / Gmail<input className="field mt-1" type="email" maxLength={254} value={grade5Vendor.email} onChange={(event) => setGrade5Vendor((current) => ({ ...current, email: event.target.value }))}/></label><label className="label">Primary Phone Number<div className="mt-1 flex items-center rounded-xl border border-[#D5C5AA] bg-white px-3"><span className="mr-2 text-sm text-muted">+91</span><input className="w-full bg-transparent py-3 text-sm outline-none" inputMode="numeric" autoComplete="tel-national" maxLength={18} value={grade5Vendor.phone} onChange={(event) => setGrade5Vendor((current) => ({ ...current, phone: normaliseIndianPhone(event.target.value) }))}/></div></label><label className="label">WhatsApp Number<div className="mt-1 flex items-center rounded-xl border border-[#D5C5AA] bg-white px-3"><span className="mr-2 text-sm text-muted">+91</span><input className="w-full bg-transparent py-3 text-sm outline-none" inputMode="numeric" autoComplete="tel-national" maxLength={18} value={grade5Vendor.whatsapp} onChange={(event) => setGrade5Vendor((current) => ({ ...current, whatsapp: normaliseIndianPhone(event.target.value) }))}/></div></label><label className="label md:col-span-2">Grade V Warehouse / Studio Address<textarea className="field mt-1 min-h-20" maxLength={1000} value={grade5Vendor.address} onChange={(event) => setGrade5Vendor((current) => ({ ...current, address: event.target.value }))}/></label><label className="label">Landmark<input className="field mt-1" maxLength={120} value={grade5Vendor.landmark} onChange={(event) => setGrade5Vendor((current) => ({ ...current, landmark: event.target.value }))}/></label><label className="label">Locality<input className="field mt-1" maxLength={120} value={grade5Vendor.locality} onChange={(event) => setGrade5Vendor((current) => ({ ...current, locality: event.target.value }))}/></label><label className="label">City / District<input className="field mt-1" maxLength={100} value={grade5Vendor.city} onChange={(event) => setGrade5Vendor((current) => ({ ...current, city: event.target.value }))}/></label><label className="label">State<input className="field mt-1" maxLength={100} value={grade5Vendor.state} onChange={(event) => setGrade5Vendor((current) => ({ ...current, state: event.target.value }))}/></label><label className="label">Pickup Pincode<input className="field mt-1" inputMode="numeric" maxLength={6} value={grade5Vendor.pincode} onChange={(event) => setGrade5Vendor((current) => ({ ...current, pincode: event.target.value.replace(/\D/g, '').slice(0, 6) }))}/></label><label className="label md:col-span-2">Bespoke Production & Courier Pickup Instructions<textarea className="field mt-1 min-h-20" maxLength={1500} value={grade5Vendor.instructions} onChange={(event) => setGrade5Vendor((current) => ({ ...current, instructions: event.target.value }))} placeholder="Pickup appointment hours, security / entry details, bespoke handling or arrival notes"/></label></div></div>
       <div className="mt-4 rounded-2xl border border-[#D5C5AA] bg-[#F9F4EA] p-4"><div className="flex flex-wrap items-center justify-between gap-3"><div><p className="text-[9px] font-bold uppercase tracking-[.16em] text-[#72583D]">Public price control</p><p className="mt-1 text-xs text-muted">When unpublished, both size prices stay hidden from collectors and checkout is locked.</p></div><label className="inline-flex items-center gap-2 text-xs font-semibold"><input type="checkbox" checked={grade5.pricesPublished} onChange={(event) => setGrade5((current) => ({ ...current, pricesPublished: event.target.checked }))} className="h-4 w-4 accent-[#A6722E]"/> Published Bespoke Prices</label></div><p className="mt-2 text-[10px] font-bold uppercase tracking-wider">{grade5.pricesPublished ? 'Published prices will display publicly' : 'Bespoke edition · Price yet to be announced'}</p></div>
       <div className="mt-4 grid gap-3 md:grid-cols-3"><label className="label">Collector Scale · 24 × 36 in final price<input className="field mt-1" type="number" min="0" step="100" value={grade5.small} onChange={(event) => setGrade5((current) => ({ ...current, small: event.target.value }))}/></label><label className="label">Monumental Scale · 36 × 54 in final price<input className="field mt-1" type="number" min="0" step="100" value={grade5.large} onChange={(event) => setGrade5((current) => ({ ...current, large: event.target.value }))}/></label><label className="label">Private vendor cost override (optional)<input className="field mt-1" type="number" min="0" step="100" value={grade5.cost} onChange={(event) => setGrade5((current) => ({ ...current, cost: event.target.value }))}/><small className="mt-1 block text-[9px] text-muted">Leave blank to retain the current V26 size-specific production estimates.</small></label></div>
       <label className="label mt-3">Material specification note<textarea className="field mt-1 min-h-20" maxLength={1200} value={grade5.note} onChange={(event) => setGrade5((current) => ({ ...current, note: event.target.value }))}/></label>

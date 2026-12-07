@@ -220,7 +220,7 @@ export default function AdminDashboard() {
       } catch {}
     };
     const timer = setInterval(refreshPending, 30000);
-    return () => { active = false; clearInterval(timer); };
+  return () => { active = false; clearInterval(timer); };
   }, []);
   useEffect(() => {
     let active = true;
@@ -427,6 +427,8 @@ export default function AdminDashboard() {
     } catch (e) { setError(e.message); } finally { setBusy(false); }
   }
 
+  const originalPaintings = (paintings || []).filter((painting) => String(painting.category || '').toLowerCase() !== 'photography' && String(painting.creator_role || '').toLowerCase() !== 'photographer' && painting.print_lab_managed !== true);
+
   return (
     <main className="paper-grain min-h-screen px-5 py-8 md:px-10">
       <div className="mx-auto max-w-7xl">
@@ -452,7 +454,7 @@ export default function AdminDashboard() {
         {notice && <p className="mb-4 rounded-xl bg-green-50 p-3 text-sm text-green-800">{notice}</p>}
       {error && <p className="mb-4 rounded-xl bg-red-50 p-3 text-sm text-red-800">{error}</p>}
 
-        {tab === 'Paintings' && <><section className="mb-6 rounded-3xl border border-[#D5C5AA] bg-[#F9F4EA] p-5 md:p-6"><div className="flex flex-wrap items-end justify-between gap-3"><div><p className="eyebrow">Original Paintings · pricing &amp; creator settlement</p><h2 className="mt-1 font-display text-2xl">Painting Commission &amp; Pricing Overview</h2><p className="mt-1 max-w-3xl text-xs leading-5 text-muted">Retail prices remain listed against each original work below. Creator settlement follows the approved Painter tier; the platform commission is not deducted from a guaranteed payout.</p></div><span className="pill">{paintings.length} listed artwork(s)</span></div><div className="mt-4 grid gap-3 sm:grid-cols-2"><div className="rounded-2xl border border-[#D5C5AA] bg-white/60 p-4"><p className="eyebrow">Founding Painters</p><p className="mt-1 font-display text-2xl">80% Painter · 20% Platform</p><p className="mt-1 text-xs text-muted">{foundingPainters} approved / registered founding Painter profile(s)</p></div><div className="rounded-2xl border border-[#D5C5AA] bg-white/60 p-4"><p className="eyebrow">Standard Painters</p><p className="mt-1 font-display text-2xl">75% Painter · 25% Platform</p><p className="mt-1 text-xs text-muted">{standardPainters} standard Painter profile(s)</p></div></div></section><div className="grid gap-8 lg:grid-cols-[.85fr_1.15fr]">
+        {tab === 'Paintings' && <><section className="mb-6 rounded-3xl border border-[#D5C5AA] bg-[#F9F4EA] p-5 md:p-6"><div className="flex flex-wrap items-end justify-between gap-3"><div><p className="eyebrow">Original Paintings · pricing &amp; creator settlement</p><h2 className="mt-1 font-display text-2xl">Painting Commission &amp; Pricing Overview</h2><p className="mt-1 max-w-3xl text-xs leading-5 text-muted">Retail prices remain listed against each original work below. Creator settlement follows the approved Painter tier; the platform commission is not deducted from a guaranteed payout.</p></div><span className="pill">{originalPaintings.length} listed artwork(s)</span></div><div className="mt-4 grid gap-3 sm:grid-cols-2"><div className="rounded-2xl border border-[#D5C5AA] bg-white/60 p-4"><p className="eyebrow">Founding Painters</p><p className="mt-1 font-display text-2xl">80% Painter · 20% Platform</p><p className="mt-1 text-xs text-muted">{foundingPainters} approved / registered founding Painter profile(s)</p></div><div className="rounded-2xl border border-[#D5C5AA] bg-white/60 p-4"><p className="eyebrow">Standard Painters</p><p className="mt-1 font-display text-2xl">75% Painter · 25% Platform</p><p className="mt-1 text-xs text-muted">{standardPainters} standard Painter profile(s)</p></div></div></section><div className="grid gap-8 lg:grid-cols-[.85fr_1.15fr]">
           <section className="h-fit rounded-3xl border border-[#D5C5AA] bg-[#F9F4EA] p-6 shadow-soft">
             <h2 className="font-display text-3xl">Add owner artwork</h2>
             <form onSubmit={upload} className="mt-5 grid gap-3">
@@ -462,8 +464,8 @@ export default function AdminDashboard() {
               <button disabled={busy} className="btn-primary">{busy ? 'Saving…' : 'Publish artwork'} <ArrowUpRight size={15}/></button>
             </form>
           </section>
-          <section><h2 className="mb-4 font-display text-3xl">All artworks <span className="text-muted">({paintings.length})</span></h2><div className="grid gap-3">
-            {paintings.map((p) => <article key={p.id} className="flex gap-3 rounded-2xl border border-[#D5C5AA] bg-[#F9F4EA] p-3"><img src={p.image_url} alt={p.title} className="h-24 w-20 rounded-xl object-cover"/><div className="min-w-0 flex-1"><div className="flex flex-wrap items-center gap-2"><b className="font-display text-xl">{p.title}</b><span className="pill">{p.is_sold ? 'Sold' : 'Available'}</span><span className="pill">{p.is_approved ? 'Approved' : 'Pending'}</span></div><p className="text-xs text-muted">Created by {p.artist_name || 'Artiste™ Studio'} · {money(p.price)}</p><div className="mt-2 flex flex-wrap gap-2"><button className="action-btn" disabled={busy} onClick={() => updatePainting(p, { is_sold: !p.is_sold })}>Mark {p.is_sold ? 'available' : 'sold'}</button><button className="action-btn" disabled={busy} onClick={() => updatePainting(p, { is_approved: !p.is_approved })}>{p.is_approved ? 'Unpublish' : 'Approve'}</button><button className="action-btn danger inline-flex items-center gap-1" disabled={busy} onClick={() => deletePainting(p)}><Trash2 size={13}/> Delete</button></div></div></article>)}
+          <section><h2 className="mb-4 font-display text-3xl">All artworks <span className="text-muted">({originalPaintings.length})</span></h2><div className="grid gap-3">
+            {originalPaintings.map((p) => <article key={p.id} className="flex gap-3 rounded-2xl border border-[#D5C5AA] bg-[#F9F4EA] p-3"><img src={p.image_url} alt={p.title} className="h-24 w-20 rounded-xl object-cover"/><div className="min-w-0 flex-1"><div className="flex flex-wrap items-center gap-2"><b className="font-display text-xl">{p.title}</b><span className="pill">{p.is_sold ? 'Sold' : 'Available'}</span><span className="pill">{p.is_approved ? 'Approved' : 'Pending'}</span></div><p className="text-xs text-muted">Created by {p.artist_name || 'Artiste™ Studio'} · {money(p.price)}</p><div className="mt-2 flex flex-wrap gap-2"><button className="action-btn" disabled={busy} onClick={() => updatePainting(p, { is_sold: !p.is_sold })}>Mark {p.is_sold ? 'available' : 'sold'}</button><button className="action-btn" disabled={busy} onClick={() => updatePainting(p, { is_approved: !p.is_approved })}>{p.is_approved ? 'Unpublish' : 'Approve'}</button><button className="action-btn danger inline-flex items-center gap-1" disabled={busy} onClick={() => deletePainting(p)}><Trash2 size={13}/> Delete</button></div></div></article>)}
           </div></section>
         </div><GaneshPartnerSettings refreshKey={refreshVersion}/></>}
 

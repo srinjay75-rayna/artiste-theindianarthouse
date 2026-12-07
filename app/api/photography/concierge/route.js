@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import nodemailer from 'nodemailer';
 import { requireServiceRole } from '@/lib/supabase';
 import { cleanText, enforceRateLimit } from '@/lib/request-guard';
+import { normaliseIndianPhone } from '@/lib/india-address';
 export const runtime = 'nodejs';
 export async function POST(request) {
   const rate = await enforceRateLimit(request, { scope: 'photography-concierge', limit: 5, windowSeconds: 3600 });
@@ -10,8 +11,11 @@ export async function POST(request) {
     const body = await request.json();
     const paintingId = String(body.painting_id || '');
     const fullName = cleanText(body.full_name, 120), email = cleanText(body.email, 180).toLowerCase();
-    const phone = cleanText(body.phone, 30), inquiry = cleanText(body.inquiry, 2500);
+    const phoneInput = cleanText(body.phone, 30), phoneDigits = normaliseIndianPhone(phoneInput);
+    const phone = phoneInput ? (/^[6-9]\d{9}$/.test(phoneDigits) ? `+91${phoneDigits}` : null) : '';
+    const inquiry = cleanText(body.inquiry, 2500);
     if (!/^[0-9a-f-]{20,40}$/i.test(paintingId) || fullName.length < 2 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || inquiry.length < 10) return NextResponse.json({ error: 'Please enter your name, a valid email and your commission details.' }, { status: 400 });
+    if (phone === null) return NextResponse.json({ error: 'Enter a valid 10-digit Indian mobile number. The +91 prefix is added automatically.' }, { status: 400 });
     const supabase = requireServiceRole();
     const { data: painting, error: paintingError } = await supabase.from('paintings').select('id,title,artist_id,artist_name,category').eq('id', paintingId).eq('category', 'Photography').maybeSingle();
     if (paintingError) throw paintingError;
