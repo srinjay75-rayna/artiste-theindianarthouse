@@ -243,6 +243,9 @@ export async function POST(request) {
       }
       if (body.action !== 'save' || !body.bundle || typeof body.bundle !== 'object') throw new Error('Choose a valid bundle offer action.');
       const source = body.bundle;
+      if (typeof source.enabled !== 'boolean') {
+        throw new Error('Choose whether the bundle offer is ON or OFF explicitly. New and reset offers must remain OFF until you enable them.');
+      }
       const name = String(source.name || '').trim();
       const category = String(source.category || '');
       const minimum = Number(source.minimum_quantity);
@@ -265,7 +268,7 @@ export async function POST(request) {
       }
       const id = String(source.id || '').trim();
       if (id && !/^[0-9a-f-]{20,40}$/i.test(id)) throw new Error('Invalid bundle offer identifier.');
-      const row = { ...(id ? { id } : {}), name, category, minimum_quantity: minimum, discount_percent: percent, enabled: Boolean(source.enabled), starts_at: startsAt, ends_at: endsAt, artwork_ids: artworkIds, availability_mode: availabilityMode, updated_at: new Date().toISOString() };
+      const row = { ...(id ? { id } : {}), name, category, minimum_quantity: minimum, discount_percent: percent, enabled: source.enabled === true, starts_at: startsAt, ends_at: endsAt, artwork_ids: artworkIds, availability_mode: availabilityMode, updated_at: new Date().toISOString() };
       const { data, error } = await supabase.from('curated_bundle_discounts').upsert(row, { onConflict: 'id' }).select('*').single();
       if (error) throw error;
       return NextResponse.json({ ok: true, bundle: data, message: 'Curated series / bundle discount saved.' });
