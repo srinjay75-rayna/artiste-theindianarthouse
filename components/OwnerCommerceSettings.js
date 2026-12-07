@@ -455,7 +455,7 @@ export default function OwnerCommerceSettings({ paintings = [], initialView = 'p
       </>}
     </section>
 
-    <section className="rounded-3xl border border-[#D5C5AA] bg-[#F9F4EA] p-5 md:p-6" hidden={view !== 'photography'}>
+    <section className="rounded-3xl border border-[#D5C5AA] bg-[#F9F4EA] p-5 md:p-6" hidden>
 {collapsedSections.profit ? savedSummary('profit', 'Pricing & Host Profit Engine', `${pricingArtistName || 'Selected Photographer'} · ${pricingTargetIds.length} photograph(s) · ${pricingMode === 'profit' ? 'Host profit' : 'final customer price'} updated`) : <>
       <div className="flex flex-wrap items-center justify-between gap-3"><div><p className="eyebrow">Fixed production cost · locked Photographer payout · Host pricing</p><h3 className="mt-1 font-display text-2xl">Pricing &amp; Host Profit Engine</h3></div><span className="pill"><ShieldCheck size={11} className="mr-1"/> Photographer payout locked</span></div>
       <div className="mt-4 grid gap-3 md:grid-cols-2">

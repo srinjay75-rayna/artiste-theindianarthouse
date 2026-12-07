@@ -30,8 +30,8 @@ function normaliseStories(value) {
       teaser,
       paragraphs,
       collectorBridge: {
-        label: cleanEditorialText(story?.collectorBridge?.label, 90) || 'Explore the collection',
-        collectionFilter,
+        label: /paintings|patterned/i.test(cleanEditorialText(story?.collectorBridge?.label, 90)) ? 'Discover artworks ↗' : (cleanEditorialText(story?.collectorBridge?.label, 90) || 'Discover artworks ↗'),
+        collectionFilter: /photograph/i.test(`${cleanEditorialText(story?.hookHeadline, 180)} ${cleanEditorialText(story?.teaser, 240)}`) ? 'Photography' : 'All Works',
       },
     };
   });
@@ -60,7 +60,7 @@ Each story must contain:
 - hookHeadline: a curiosity-sparking editorial headline (not clickbait).
 - teaser: a clean plain-text summary, 1–2 sentences.
 - paragraphs: exactly four rich, vivid, coherent storytelling paragraphs, suitable for all ages, about 45–80 words each.
-- collectorBridge: an object with a warm button label and collectionFilter. collectionFilter must be exactly one of "Paintings", "Photography", or "All Works". Use Photography for photography stories, Paintings for painting traditions, and All Works for interiors / broader collector stories.
+- collectorBridge: an object with a warm button label and collectionFilter. collectionFilter must be exactly one of "Paintings", "Photography", or "All Works". Use Photography for photography stories and All Works for painting traditions, interiors and broader collector stories.
 
 Output only valid JSON matching this shape:
 {"stories":[{"hookHeadline":"...","teaser":"...","paragraphs":["...","...","...","..."],"collectorBridge":{"label":"...","collectionFilter":"Paintings"}}]}

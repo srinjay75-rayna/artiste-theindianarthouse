@@ -423,7 +423,7 @@ export default function SiteNavbar() {
   return (
     <header className="site-navbar sticky top-0 z-50 border-b border-[#D5C5AA] shadow-[0_5px_22px_rgba(38,56,50,.045)]">
 
-      <div className="mx-auto flex min-h-[76px] max-w-7xl items-center justify-between gap-3 px-4 sm:px-5 md:px-10">
+      <div className="mx-auto flex min-h-[60px] max-w-7xl items-center justify-between gap-1 px-2.5 sm:min-h-[76px] sm:gap-3 sm:px-5 md:px-10">
 
         <ArtisteLogo
           size={48}
@@ -445,12 +445,12 @@ export default function SiteNavbar() {
           ))}
         </nav>
 
-        <div className="ml-auto flex shrink-0 items-center gap-2 sm:gap-3">
+        <div className="ml-auto flex shrink-0 items-center gap-1 sm:gap-3">
 
           <button
             type="button"
             onClick={() => setMobileOpen((open) => !open)}
-            className="flex h-10 w-10 items-center justify-center rounded-full border border-[#D5C5AA] text-[#18221D] md:hidden"
+            className="flex h-9 w-9 items-center justify-center rounded-full border border-[#D5C5AA] text-[#18221D] md:hidden sm:h-10 sm:w-10"
             aria-label={
               mobileOpen
                 ? 'Close navigation'
@@ -468,10 +468,10 @@ export default function SiteNavbar() {
             <button
               type="button"
               onClick={openCart}
-              className="inline-flex items-center gap-2 rounded-full border border-[#C69249]/70 bg-[#F9F4EA] px-3.5 py-2.5 text-[9px] font-bold uppercase tracking-[.13em] text-[#18221D] transition-colors duration-200 hover:border-[#C69249] hover:text-[#C69249] sm:px-4"
+              className="inline-flex h-9 w-9 items-center justify-center gap-1 rounded-full border border-[#C69249]/70 bg-[#F9F4EA] px-0 text-[9px] font-bold uppercase tracking-[.13em] text-[#18221D] transition-colors duration-200 hover:border-[#C69249] hover:text-[#C69249] sm:h-auto sm:w-auto sm:gap-2 sm:px-4 sm:py-2.5"
             >
               <ShoppingBag size={15} strokeWidth={1.8} />
-              <span>Cart</span>
+              <span className="hidden sm:inline">Cart</span>
               {cartCount > 0 && <span className="inline-flex min-w-5 h-5 items-center justify-center rounded-full bg-[#18221D] px-1.5 text-[10px] font-bold text-white">{cartCount}</span>}
             </button>
           )}
@@ -486,7 +486,7 @@ export default function SiteNavbar() {
             <button
               type="button"
               onClick={() => setProfileOpen((open) => !open)}
-              className="flex h-10 w-10 items-center justify-center overflow-hidden rounded-full border border-[#C69249] bg-[#F9F4EA] text-[#18221D] shadow-sm transition hover:ring-4 hover:ring-[#C69249]/20"
+              className="flex h-9 w-9 items-center justify-center overflow-hidden rounded-full border border-[#C69249] bg-[#F9F4EA] text-[#18221D] shadow-sm transition hover:ring-4 hover:ring-[#C69249]/20 sm:h-10 sm:w-10"
               aria-label="Open profile menu"
               aria-haspopup="menu"
               aria-expanded={profileOpen}

@@ -29,25 +29,29 @@ function ArtCard({ painting, onDetails, onAdd, onBuy, onArtistFilter, showCommer
       fetch(`/api/photography/prices?paintingId=${encodeURIComponent(painting.id)}`, { cache: 'no-store' })
         .then(async (response) => response.ok ? response.json() : null)
         .then((data) => {
-          if (!active || !data?.prices?.length) return;
+          if (!active || !data) return;
+          const masterRates = (data.master_matrix || []).flatMap((substrate) => (substrate.sizes || []).flatMap((size) => (size.formats || []).filter((format) => format.available).map((format) => ({ ...format, substrate }))));
+          masterRates.sort((a, b) => Number(a.collector_price) - Number(b.collector_price));
+          const firstMaster = masterRates[0];
+          if (firstMaster) {
+            setPhotographyPrice({
+              grade: firstMaster.substrate.grade,
+              collector_price: firstMaster.collector_price,
+              original_price: firstMaster.original_price,
+              discount_percent: firstMaster.discount_percent,
+              discount_active: firstMaster.discount_active,
+              gradeSpec: { name:firstMaster.substrate.name, label:firstMaster.substrate.label },
+            });
+            return;
+          }
+          if (!data.prices?.length) return;
           const allowed = Array.isArray(data.allowed_grades) ? data.allowed_grades.map(Number) : [1, 2, 3, 4];
           const firstGrade = allowed.find((grade) => grade >= 1 && grade <= 5);
           const first = data.prices.find((row) => Number(row.grade) === firstGrade);
           const configuredGrade = data.grade_config?.grades?.find((grade) => Number(grade.grade) === firstGrade);
           const gradeSpec = configuredGrade || PHOTOGRAPHY_GRADES.find((grade) => grade.grade === firstGrade);
-          const configuredSizeRate = firstGrade === 5
-            ? data.grade5_prices?.smaller
-            : data.size_prices?.find((row) => Number(row.grade) === firstGrade)?.sizes?.[0];
-          if (first && gradeSpec) setPhotographyPrice({
-            ...first,
-            ...(configuredSizeRate ? {
-              collector_price: configuredSizeRate.collector_price,
-              original_price: configuredSizeRate.original_price,
-              discount_percent: configuredSizeRate.discount_percent,
-              discount_active: configuredSizeRate.discount_active,
-            } : {}),
-            gradeSpec,
-          });
+          const configuredSizeRate = firstGrade === 5 ? data.grade5_prices?.smaller : data.size_prices?.find((row) => Number(row.grade) === firstGrade)?.sizes?.[0];
+          if (first && gradeSpec) setPhotographyPrice({ ...first, ...(configuredSizeRate || {}), gradeSpec });
         }).catch(() => {});
     } else if (painting.category !== 'Photography') {
       fetch(`/api/artwork-prices?paintingId=${encodeURIComponent(painting.id)}`, { cache: 'no-store' })
@@ -78,13 +82,13 @@ function ArtCard({ painting, onDetails, onAdd, onBuy, onArtistFilter, showCommer
   const handleQuickBuy = () => painting.category === 'Photography'
     ? onDetails(detailItem)
     : (paintingPrice ? onBuy(paintingActionItem) : onDetails(detailItem));
-  return <article className="art-card group overflow-hidden rounded-[22px] border border-[#D5C5AA] bg-[#F9F4EA] shadow-[0_10px_35px_rgba(65,48,32,.045)]">
-    <div className="relative">
-      <button className="block w-full overflow-hidden bg-[#e9ddce] text-left" onClick={() => onDetails(detailItem)} aria-label={`View ${painting.title}`}><div className="aspect-[4/4.7] overflow-hidden"><ArtImage src={painting.image_url} title={painting.title} /></div></button>
+  return <article className="art-card group overflow-hidden rounded-[22px] border-0 bg-[#FBF8F1] shadow-[0_8px_28px_rgba(47,66,57,.07)]">
+    <div className="art-card-media relative bg-[#E8DDCA]">
+      <button className="block w-full overflow-hidden bg-[#E8DDCA] text-left" onClick={() => onDetails(detailItem)} aria-label={`View ${painting.title}`}><div className="aspect-[4/4.7] overflow-hidden"><ArtImage src={painting.image_url} title={painting.title} /></div></button>
       <ArtworkShareButtons artworkId={painting.id} title={painting.title} artistName={painting.artist_name} price={painting.category === 'Photography' ? (photographyPrice?.collector_price ?? painting.price) : (paintingPrice?.collector_price ?? painting.price)} className="absolute right-3 top-3 z-10"/>
     </div>
-    <div className="p-5"><p className="text-[9px] font-bold uppercase tracking-[.18em] text-clay">{painting.medium}</p><button onClick={() => onDetails(detailItem)} className="mt-2 text-left font-display text-2xl leading-tight hover:text-clay">{painting.title}</button><p className="mt-2 text-xs text-muted">{painting.artwork_width_cm && painting.artwork_height_cm ? `${painting.artwork_width_cm} × ${painting.artwork_height_cm} cm` : painting.dimensions}</p>{showDiscount && <span className="discount-pill mt-2">{Math.round(Number(activePrice.discount_percent))}% DISCOUNT</span>}{painting.category === 'Photography' && (painting.edition_details || painting.print_details) && <p className="mt-1 text-[10px] text-muted">{[painting.edition_details, painting.print_details].filter(Boolean).join(' · ')}</p>}<div className="mt-3 flex items-center gap-2 text-xs text-muted"><span className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-full border border-[#e7d8c7] bg-[#f3e9dd]">{painting.avatar_url ? <img src={painting.avatar_url} alt={`${painting.artist_name || (painting.creator_role === 'Photographer' ? 'Photographer' : 'Artist')} profile`} className="h-full w-full object-cover" loading="lazy"/> : <UserRound size={14} className="text-clay"/>}</span><span>{painting.creator_role === 'Photographer' ? 'Photographed by' : 'Created by'} <button onClick={() => onArtistFilter(painting.artist_name || (painting.creator_role === 'Photographer' ? 'Photography Studio' : 'Artist Studio'))} className="font-semibold text-clay underline-offset-4 hover:underline">{painting.artist_name || (painting.creator_role === 'Photographer' ? 'Photography Studio' : 'Artist Studio')}</button></span></div>
-      <div className="mt-4 flex items-center justify-between border-t border-[#eee6db] pt-4"><div><span className="block text-[9px] font-bold uppercase tracking-wider text-muted">{painting.category === 'Photography' ? 'Edition Price' : 'Price'}</span><div className="flex flex-wrap items-baseline gap-2">{showDiscount && <del className="text-xs text-muted">{inr(activePrice.original_price)}</del>}<b className="font-display text-2xl">{painting.category === 'Photography' ? (photographyPrice ? inr(photographyPrice.collector_price) : 'Checking edition price…') : (paintingPrice ? inr(paintingPrice.collector_price) : 'Checking retail price…')}</b></div></div><span className="pill">{painting.category === 'Photography' ? 'Fine-Art Photography' : 'Original Painting'}</span></div>
+    <div className="art-card-details p-5"><p className="text-[9px] font-bold uppercase tracking-[.18em] text-clay">{painting.medium}</p><button onClick={() => onDetails(detailItem)} className="mt-2 text-left font-display text-2xl leading-tight hover:text-clay">{painting.title}</button><p className="mt-2 text-xs text-muted">{painting.artwork_width_cm && painting.artwork_height_cm ? `${painting.artwork_width_cm} × ${painting.artwork_height_cm} cm` : painting.dimensions}</p>{showDiscount && <span className="discount-pill mt-2">{Math.round(Number(activePrice.discount_percent))}% DISCOUNT</span>}{painting.category === 'Photography' && (painting.edition_details || painting.print_details) && <p className="mt-1 text-[10px] text-muted">{[painting.edition_details, painting.print_details].filter(Boolean).join(' · ')}</p>}<div className="mt-3 flex items-center gap-2 text-xs text-muted"><span className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-full border border-[#e7d8c7] bg-[#f3e9dd]">{painting.avatar_url ? <img src={painting.avatar_url} alt={`${painting.artist_name || (painting.creator_role === 'Photographer' ? 'Photographer' : 'Artist')} profile`} className="h-full w-full object-cover" loading="lazy"/> : <UserRound size={14} className="text-clay"/>}</span><span>{painting.creator_role === 'Photographer' ? 'Photographed by' : 'Created by'} <button onClick={() => onArtistFilter(painting.artist_name || (painting.creator_role === 'Photographer' ? 'Photography Studio' : 'Artist Studio'))} className="font-semibold text-clay underline-offset-4 hover:underline">{painting.artist_name || (painting.creator_role === 'Photographer' ? 'Photography Studio' : 'Artist Studio')}</button></span></div>
+      <div className="art-card-price mt-4 flex items-center justify-between rounded-xl px-3 py-3"><div><span className="block text-[9px] font-bold uppercase tracking-wider text-muted">{painting.category === 'Photography' ? 'Editions from' : 'Price'}</span><div className="flex flex-wrap items-baseline gap-2">{showDiscount && <del className="text-xs text-muted">{inr(activePrice.original_price)}</del>}<b className="font-display text-2xl">{painting.category === 'Photography' ? (photographyPrice ? inr(photographyPrice.collector_price) : 'Checking edition price…') : (paintingPrice ? inr(paintingPrice.collector_price) : 'Checking retail price…')}</b></div></div><span className="pill">{painting.category === 'Photography' ? 'Fine-Art Photography' : 'Original Painting'}</span></div>
       {showCommerceActions && (painting.category === 'Photography' ? (
         <button onClick={handleQuickAdd} className="btn-primary mt-4 inline-flex w-full items-center justify-center gap-2 !px-3 !py-3 text-[9px]"><ShoppingBag size={14}/> ARTISTE<sup className="text-[7px]">™</sup> CART</button>
       ) : (
@@ -337,7 +341,7 @@ export default function GalleryClient({ paintings = [], artists = [], galleryErr
     fetch('/api/cart-bundle-pricing', {
       method: 'POST', cache: 'no-store', signal: controller.signal,
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ items: cart.map((item) => ({ paintingId: item.id, edition_grade: Number(item.edition_grade || 1), edition_size_option: item.edition_size_option || '' })) }),
+      body: JSON.stringify({ items: cart.map((item) => ({ paintingId: item.id, edition_grade: Number(item.edition_grade || 1), edition_size_option: item.edition_size_option || '', photography_substrate_key: item.photography_substrate_key || '', photography_presentation_format: item.photography_presentation_format || '' })) }),
     }).then(async (response) => {
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error || 'Current cart offers are temporarily unavailable.');
@@ -526,7 +530,7 @@ export default function GalleryClient({ paintings = [], artists = [], galleryErr
       return;
     }
     const requestId = ++rateRequestRef.current;
-    const requestedItems = cart.map((p) => ({ paintingId: p.id, archival_print_requested: false, edition_grade: Number(p.edition_grade || 1), edition_size_option: p.edition_size_option || '', frame_finish_name: p.frame_finish_name || '', frame_finish_color: p.frame_finish_color || '' }));
+    const requestedItems = cart.map((p) => ({ paintingId: p.id, archival_print_requested: false, edition_grade: Number(p.edition_grade || 1), edition_size_option: p.edition_size_option || '', edition_size: p.edition_size || '', photography_substrate_key: p.photography_substrate_key || '', photography_presentation_format: p.photography_presentation_format || '', frame_finish_id: p.frame_finish_id || '', frame_catalogue_category: p.frame_catalogue_category || '', frame_finish_image_url: p.frame_finish_image_url || '', frame_finish_name: p.frame_finish_name || '', frame_finish_color: p.frame_finish_color || '' }));
     setError('');
     setMessage('');
     setRatesBusy(true);
@@ -555,7 +559,7 @@ export default function GalleryClient({ paintings = [], artists = [], galleryErr
   // prevents rerenders from sending duplicate Shiprocket requests.
   useEffect(() => {
     if (!drawer || gateStep !== 'cart' || !cart.length || !/^\d{6}$/.test(String(profile.pincode || ''))) return;
-    const artworkKey = cart.map((item) => `${item.id}:${false}:${Number(item.edition_grade || 1)}:${item.edition_size_option || ''}`).sort().join('|');
+    const artworkKey = cart.map((item) => `${item.id}:${false}:${Number(item.edition_grade || 1)}:${item.edition_size_option || ''}:${item.photography_substrate_key || ''}:${item.photography_presentation_format || ''}:${item.frame_finish_id || ''}`).sort().join('|');
     const quoteKey = `${profile.pincode}|${profile.city}|${profile.state}|${artworkKey}|${addressRefreshVersion}`;
     if (lastAutoRateKeyRef.current === quoteKey) return;
     lastAutoRateKeyRef.current = quoteKey;
@@ -573,7 +577,7 @@ export default function GalleryClient({ paintings = [], artists = [], galleryErr
       if (!rates.length || rates.some((group) => !chosen[group.groupKey])) throw new Error('Choose a courier for every Artist pickup location.');
       const headers = { 'Content-Type': 'application/json' };
       const couriers = rates.map((group) => ({ groupKey: group.groupKey, courierId: chosen[group.groupKey].courier_company_id, quotedRate: chosen[group.groupKey].rate }));
-      const response = await portalFetch('/api/create-order', { method: 'POST', credentials: 'include', headers, body: JSON.stringify({ items: cart.map((p) => ({ paintingId: p.id, archival_print_requested: false, edition_grade: Number(p.edition_grade || 1), edition_size_option: p.edition_size_option || '', frame_finish_name: p.frame_finish_name || '', frame_finish_color: p.frame_finish_color || '' })), deliveryPincode: profile.pincode, couriers, copyrightConsent: copyrightConsentAccepted }) });
+      const response = await portalFetch('/api/create-order', { method: 'POST', credentials: 'include', headers, body: JSON.stringify({ items: cart.map((p) => ({ paintingId: p.id, archival_print_requested: false, edition_grade: Number(p.edition_grade || 1), edition_size_option: p.edition_size_option || '', edition_size: p.edition_size || '', photography_substrate_key: p.photography_substrate_key || '', photography_presentation_format: p.photography_presentation_format || '', frame_finish_id: p.frame_finish_id || '', frame_catalogue_category: p.frame_catalogue_category || '', frame_finish_image_url: p.frame_finish_image_url || '', frame_finish_name: p.frame_finish_name || '', frame_finish_color: p.frame_finish_color || '' })), deliveryPincode: profile.pincode, couriers, copyrightConsent: copyrightConsentAccepted }) });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || 'Could not start payment.');
       if (!window.Razorpay) throw new Error('Razorpay Checkout did not load. Refresh and try again.');

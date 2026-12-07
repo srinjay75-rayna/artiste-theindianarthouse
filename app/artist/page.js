@@ -130,7 +130,6 @@ export default function ArtistPage() {
   const [signatureCropSource, setSignatureCropSource] = useState(null);
   const [signatureBusy, setSignatureBusy] = useState(false);
   const [signatureStatus, setSignatureStatus] = useState('');
-  const [photographyPayouts, setPhotographyPayouts] = useState([]);
   const [experienceSaving, setExperienceSaving] = useState(false);
 
   const [form, setForm] = useState(artworkBlank);
@@ -276,7 +275,6 @@ export default function ArtistPage() {
         body: JSON.stringify({ experience_years_15_plus: value === 'true', grade_1_artist_fee: form.artist_fee_grade_1 }),
       });
       setArtist((current) => current ? { ...current, experience_years_15_plus: result.experience_years_15_plus, grade_1_artist_fee: result.grade_1_artist_fee } : current);
-      setPhotographyPayouts([]);
       setNotice(result.message || 'Photography experience saved.');
     } catch (err) {
       setError(err.message || 'Could not update photography experience.');
@@ -285,28 +283,6 @@ export default function ArtistPage() {
     }
   }
 
-  useEffect(() => {
-    if (artist?.creator_role !== 'Photographer') {
-      setPhotographyPayouts([]);
-      return undefined;
-    }
-    const fee = Number(form.artist_fee_grade_1);
-    const cap = artist.experience_years_15_plus ? 2000 : 1500;
-    if (!Number.isFinite(fee) || fee < 1000 || fee > cap) {
-      setPhotographyPayouts([]);
-      return undefined;
-    }
-    let active = true;
-    const timer = setTimeout(async () => {
-      try {
-        const result = await api(`/api/artist/photography-pricing?grade_1_artist_fee=${encodeURIComponent(fee)}`);
-        if (active) setPhotographyPayouts(result.payouts || []);
-      } catch {
-        if (active) setPhotographyPayouts([]);
-      }
-    }, 250);
-    return () => { active = false; clearTimeout(timer); };
-  }, [form.artist_fee_grade_1, artist?.id, artist?.creator_role, artist?.experience_years_15_plus]);
 
   /* ==========================================
      LOAD ARTIST PROFILE AND STUDIO DATA
@@ -450,7 +426,6 @@ export default function ArtistPage() {
       setAchievements([]);
       setSignatureFile(null);
       setSignatureStatus('');
-      setPhotographyPayouts([]);
       setPayoutAccount(null);
       setPayoutForm(payoutBlank);
       setVerifiedIfsc(null);
@@ -811,7 +786,7 @@ export default function ArtistPage() {
     const minimumPhotos = photographerStudio ? 1 : (form.framed_status === 'Framed' ? 2 : 1);
     if (photographerStudio) {
       const gradeOneFee = Number(form.artist_fee_grade_1);
-      const maximumFee = artist?.experience_years_15_plus ? 2000 : 1500;
+      const maximumFee = artist?.experience_years_15_plus ? 1000000 : 1500;
       if (!Number.isFinite(gradeOneFee) || gradeOneFee < 1000 || gradeOneFee > maximumFee) {
         setError(`Your Grade I Artist Fee must be between ₹1,000 and ₹${maximumFee.toLocaleString('en-IN')} for the selected experience band.`);
         return;
@@ -1050,7 +1025,6 @@ export default function ArtistPage() {
       setAchievements([]);
       setSignatureFile(null);
       setSignatureStatus('');
-      setPhotographyPayouts([]);
       setPayoutAccount(null);
       setPayoutForm(payoutBlank);
       setVerifiedIfsc(null);
@@ -1279,14 +1253,14 @@ export default function ArtistPage() {
                       <form onSubmit={uploadArtwork} className="mt-5 grid gap-4">
                         <div className="rounded-2xl border border-[#D5C5AA] bg-white/70 p-4">
                           <p className="eyebrow">Fine-Art Photography · Simple listing</p>
-                          <p className="mt-1 text-xs leading-5 text-muted">Choose your professional experience band, then enter only your desired Grade I Artist Fee. Your guaranteed payout for each edition is shown below.</p>
+                          <p className="mt-1 text-xs leading-5 text-muted">Choose your professional experience band, then enter only your desired Grade I Artist Fee. Artiste™ applies the appropriate edition-tier calculation automatically.</p>
                         </div>
                         <label className="label">Professional Photography Experience
                           <select className="field mt-1" value={artist?.experience_years_15_plus ? 'true' : 'false'} disabled={experienceSaving || isSuspended} onChange={(event) => updatePhotographerExperience(event.target.value)}>
                             <option value="false">Under 15 Years</option>
                             <option value="true">15 Years or More</option>
                           </select>
-                          <small className="mt-1 block text-muted">{experienceSaving ? 'Saving experience band…' : artist?.experience_years_15_plus ? 'Grade I Artist Fee ceiling: ₹2,000' : 'Grade I Artist Fee ceiling: ₹1,500'}</small>
+                          <span className={`mt-2 inline-flex w-fit items-center rounded-full px-3 py-1 text-[9px] font-bold uppercase tracking-wider ${experienceSaving ? 'bg-[#EEE7DA] text-[#75634B]' : artist?.experience_years_15_plus ? 'bg-[#E6EFE7] text-[#2F4239]' : 'bg-[#F5EBDD] text-[#8B5D2F]'}`}>{experienceSaving ? 'Validating experience band…' : artist?.experience_years_15_plus ? 'Fee validation · custom Grade I fee enabled' : 'Fee validation · Grade I maximum ₹1,500'}</span>
                         </label>
                         <input type="hidden" name="category" value="Photography" />
                         <label className="label">Photograph Title
@@ -1300,10 +1274,9 @@ export default function ArtistPage() {
                           <small className="mt-1 block text-muted">Upload exactly 1 JPG, PNG, WEBP, AVIF or TIFF master photograph · up to 50 MB. Full-resolution master uploads directly with resumable progress; a compressed preview is created automatically. {photos.length} selected.</small>
                         </label>
                         <label className="label">Your Desired Artist Fee for Grade I (12 × 18 in · Edition of 30) in ₹
-                          <input className="field mt-1" type="number" min="1000" max={artist?.experience_years_15_plus ? 2000 : 1500} step="1" required value={form.artist_fee_grade_1} onChange={(e) => setForm((current) => ({ ...current, artist_fee_grade_1: e.target.value }))} placeholder="₹1,000 minimum" />
-                          <small className="mt-1 block text-muted">Minimum ₹1,000 · Maximum ₹{(artist?.experience_years_15_plus ? 2000 : 1500).toLocaleString('en-IN')}</small>
+                          <input className="field mt-1" type="number" min="1000" max={artist?.experience_years_15_plus ? 1000000 : 1500} step="1" required value={form.artist_fee_grade_1} onChange={(e) => setForm((current) => ({ ...current, artist_fee_grade_1: e.target.value }))} placeholder="₹1,000 minimum" />
+                          <small className="mt-1 block text-muted">Minimum ₹1,000 · {artist?.experience_years_15_plus ? 'No ₹1,500 experience cap · custom Grade I fee' : 'Maximum ₹1,500 for under 15 years'}</small>
                         </label>
-                        {photographyPayouts.length > 0 && <div className="rounded-2xl border border-[#D5C5AA] bg-[#F9F4EA] p-4"><p className="eyebrow">Your guaranteed artist payout</p><div className="mt-3 grid gap-2">{photographyPayouts.map((grade) => <div key={grade.grade} className="flex flex-wrap items-center justify-between gap-2 border-b border-[#e9dfd2] pb-2 text-xs"><span><b>Grade {['I','II','III','IV','V'][grade.grade - 1]}</b> · {['The Cotton Sheet','The Etching Frame','The Daguerre Canvas','The Baryta Floating Edition','The Sovereign Museum Edition (Single Edition 1 of 1)'][grade.grade - 1]}<small className="block text-muted">{['12 × 18 in · Signature · Edition of 30','16 × 24 in · Signature · Edition of 20','24 × 36 in · Signature · Edition of 10','36 × 48 in · Signature · Edition of 5','24 × 36 in / 36 × 54 in · Shared Single Edition 1 of 1'][grade.grade - 1]}</small></span><b className="text-base text-clay">{money(grade.artist_payout)}</b></div>)}</div></div>}
                         {uploadProgress && <div className="rounded-xl border border-[#D5C5AA] bg-white p-3" role="status" aria-live="polite"><div className="flex items-center justify-between gap-3 text-xs"><span>{uploadProgress.label}</span><b className="tabular-nums">{uploadProgress.percent}%</b></div><div className="mt-2 h-2 overflow-hidden rounded-full bg-[#eee5d9]"><div className="h-full rounded-full bg-[#C69249] transition-[width] duration-200" style={{ width: `${uploadProgress.percent}%` }}/></div></div>}
                         <button disabled={busy || isSuspended} aria-busy={busy} className="btn-primary inline-flex items-center justify-center gap-2">{busy ? <><span className="inline-spinner"/> Publishing…</> : isSuspended ? 'Studio suspended' : <>Publish Photography <ArrowUpRight size={15}/></>}</button>
                       </form>
@@ -2069,7 +2042,6 @@ export default function ArtistPage() {
                         <ArtistPrivateEarnings
                           ledger={ledger}
                           creatorRole={artist?.creator_role || 'Painter'}
-                          photographyPayouts={photographyPayouts}
                           isFoundingArtist={Boolean(artist?.is_founding_artist)}
                           showLedger
                         />

@@ -5,6 +5,7 @@ import { ArrowLeft, ArrowUpRight, CheckCircle2, Download, RefreshCw, ShieldCheck
 import OwnerCommerceSettings from '@/components/OwnerCommerceSettings';
 import { ArtisteLogoMark } from '@/components/ArtisteLogo';
 import GaneshPartnerSettings from '@/components/GaneshPartnerSettings';
+import MasterGradationController from '@/components/MasterGradationController';
 import { hostFetch } from '@/lib/host-fetch';
 
 const money = (v) => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }).format(Number(v || 0));
@@ -12,7 +13,7 @@ const blank = { title: '', medium: '', dimensions: '', price: '', weight_kg: '0.
 const workspaceTabs = {
   'Fine-Art Photography': ['Photography Pricing & Releases'],
   'Original Paintings': ['Paintings'],
-  'Consolidated Discounts & Offers': ['Photography Pricing & Releases'],
+  'Consolidated Discounts & Offers': ['Discounts & Offers'],
   'Orders, Artists & Vault Ledger': ['Orders', 'Artists', 'Founding Applications', 'Open Creative Entries', 'ACCOUNTS & LEDGER'],
 };
 const workspaceNames = Object.keys(workspaceTabs);
@@ -220,7 +221,7 @@ export default function AdminDashboard() {
       } catch {}
     };
     const timer = setInterval(refreshPending, 30000);
-  return () => { active = false; clearInterval(timer); };
+    return () => { active = false; clearInterval(timer); };
   }, []);
   useEffect(() => {
     let active = true;
@@ -469,7 +470,8 @@ export default function AdminDashboard() {
           </div></section>
         </div><GaneshPartnerSettings refreshKey={refreshVersion}/></>}
 
-        <OwnerCommerceSettings paintings={paintings} initialView={workspace === 'Consolidated Discounts & Offers' ? 'discounts' : 'photography'} workspaceVisible={tab === 'Photography Pricing & Releases'} refreshKey={refreshVersion}/>
+        {workspace === 'Fine-Art Photography' && tab === 'Photography Pricing & Releases' && <MasterGradationController />}
+        <OwnerCommerceSettings paintings={paintings} initialView={workspace === 'Consolidated Discounts & Offers' ? 'discounts' : 'photography'} workspaceVisible={workspace === 'Consolidated Discounts & Offers' ? tab === 'Discounts & Offers' : tab === 'Photography Pricing & Releases'} refreshKey={refreshVersion}/>
 
         {tab === 'Artists' && <section>
           <h2 className="mb-4 font-display text-3xl">Artist applications <span className="text-muted">({artists.length})</span></h2>

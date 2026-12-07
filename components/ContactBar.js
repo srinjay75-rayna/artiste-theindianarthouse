@@ -8,15 +8,15 @@ export default function ContactBar({ supportPhones = [] }) {
   const phoneHrefFor = (phone) => `tel:${String(phone).replace(/[^+\d]/g, '')}`;
   return (
     <div className="site-chrome site-contact-bar relative z-30 border-b border-[#2F4239] bg-[#2F4239] text-[#F7F2E7]">
-      <div className="mx-auto flex min-h-9 max-w-7xl items-center justify-end gap-5 px-5 py-1.5 text-[9px] font-semibold uppercase tracking-[.16em] md:px-10">
-        <span className="mr-auto hidden text-[8px] tracking-[.2em] text-[#F7F2E7] sm:block">A considered Indian art house</span>
+      <div className="mx-auto flex min-h-9 max-w-7xl flex-wrap items-center justify-center gap-x-3 gap-y-1 px-3 py-2 text-[8px] font-semibold uppercase tracking-[.10em] sm:justify-end sm:gap-x-5 sm:px-5 sm:py-1.5 sm:text-[9px] sm:tracking-[.16em] md:px-10">
+        <span className="mr-auto hidden whitespace-nowrap text-[8px] tracking-[.2em] text-[#F7F2E7] sm:block">A considered Indian art house</span>
         <span aria-hidden="true" className="hidden text-[#F7F2E7] sm:inline">·</span>
-        {phones.map((phone, index) => <a key={`${phone}-${index}`} href={phoneHrefFor(phone)} className="inline-flex items-center gap-1.5 transition hover:text-white" aria-label={`Call Artiste™ Support at ${phone}`}>
-          {index === 0 && <Phone size={12} strokeWidth={1.8} />} <span>{index === 0 ? 'Call Us' : 'Support'} · {phone}</span>
+        {phones.map((phone, index) => <a key={`${phone}-${index}`} href={phoneHrefFor(phone)} className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap transition hover:text-white" aria-label={`Call Artiste™ Support at ${phone}`}>
+          {index === 0 && <Phone size={11} strokeWidth={1.8} />} <span>{index === 0 ? 'Call Us' : 'Support'} · {phone}</span>
         </a>)}
-        <span aria-hidden="true" className="text-[#F7F2E7]">·</span>
-        <a href={whatsappHref} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 transition hover:text-white" aria-label="WhatsApp Artiste™ Support">
-          <MessageCircle size={13} strokeWidth={1.8} /> <span>WhatsApp Support</span>
+        <span aria-hidden="true" className="hidden text-[#F7F2E7] sm:inline">·</span>
+        <a href={whatsappHref} target="_blank" rel="noreferrer" className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap transition hover:text-white" aria-label="WhatsApp Artiste™ Support">
+          <MessageCircle size={12} strokeWidth={1.8} /> <span>WhatsApp Support</span>
         </a>
       </div>
     </div>

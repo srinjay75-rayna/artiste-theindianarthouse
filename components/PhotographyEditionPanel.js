@@ -1,233 +1,145 @@
-"use client";
+'use client';
+
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ShieldCheck, ShoppingBag } from 'lucide-react';
-import { GRADE_II_FRAME_FINISHES, GRADE_IV_FRAME_FINISHES, PHOTOGRAPHY_GRADES } from '@/lib/photography-pricing';
+import { ShoppingBag, ShieldCheck } from 'lucide-react';
 import FrameVisualizer from '@/components/FrameVisualizer';
 
 const money = (value) => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }).format(Number(value || 0));
-const DEFAULT_GRADE_ORDER = [2, 4, 5, 1, 3];
+const DIMENSION = (value) => { const match = String(value || '').match(/(\d+(?:\.\d+)?)\s*[×x]\s*(\d+(?:\.\d+)?)/i); return match ? { width:Number(match[1]), height:Number(match[2]) } : { width:0, height:0 }; };
 
 export default function PhotographyEditionPanel({ painting, onAdd, onBuy, showPurchaseActions = true }) {
-  const [selectedGrade, setSelectedGrade] = useState(2);
-  const [grade5Size, setGrade5Size] = useState('smaller');
-  const [sizePrices, setSizePrices] = useState({});
-  const [selectedSizeKeys, setSelectedSizeKeys] = useState({ 1: '12x18', 2: '16x24', 3: '24x36', 4: '36x48' });
-  const [frameFinishIds, setFrameFinishIds] = useState({ 2: GRADE_II_FRAME_FINISHES[0].id, 4: GRADE_IV_FRAME_FINISHES[0].id });
-  const [hostGrade5Finishes, setHostGrade5Finishes] = useState([]);
+  const [catalogue, setCatalogue] = useState([]);
+  const [frames, setFrames] = useState({ standard:[], floating_canvas:[] });
   const [editionCounts, setEditionCounts] = useState({});
-  const [prices, setPrices] = useState({});
+  const [selectedSubstrate, setSelectedSubstrate] = useState('grade_2');
+  const [selectedSizeKey, setSelectedSizeKey] = useState('16x24_20x20');
+  const [selectedVariant, setSelectedVariant] = useState('16 × 24 in');
+  const [selectedFormat, setSelectedFormat] = useState('only_print');
+  const [selectedFrameId, setSelectedFrameId] = useState('');
   const [sourceImageUrl, setSourceImageUrl] = useState('');
-  const [allowedGrades, setAllowedGrades] = useState([1, 2, 3, 4]);
-  const [gradeCatalogue, setGradeCatalogue] = useState([]);
-  const [grade5Unlocked, setGrade5Unlocked] = useState(false);
-  const [releaseLoaded, setReleaseLoaded] = useState(false);
-  const [releaseNote, setReleaseNote] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
-  const refreshAvailability = useCallback(async (showLoading = false) => {
+  const refresh = useCallback(async (showLoading = false) => {
     if (showLoading) setLoading(true);
     try {
-      const [editionResponse, priceResponse] = await Promise.all([
-        fetch(`/api/photography/editions?paintingId=${encodeURIComponent(painting.id)}`, { cache: 'no-store' }),
-        fetch(`/api/photography/prices?paintingId=${encodeURIComponent(painting.id)}`, { cache: 'no-store' }),
+      const [priceResponse, editionResponse] = await Promise.all([
+        fetch(`/api/photography/prices?paintingId=${encodeURIComponent(painting.id)}`, { cache:'no-store' }),
+        fetch(`/api/photography/editions?paintingId=${encodeURIComponent(painting.id)}`, { cache:'no-store' }),
       ]);
-      const [editionData, priceData] = await Promise.all([editionResponse.json(), priceResponse.json()]);
+      const priceData = await priceResponse.json().catch(() => ({}));
+      const editionData = await editionResponse.json().catch(() => ({}));
+      if (!priceResponse.ok) throw new Error(priceData.error || 'Photography prices are temporarily unavailable.');
       if (!editionResponse.ok) throw new Error(editionData.error || 'Edition availability is temporarily unavailable.');
-      if (!priceResponse.ok) throw new Error(priceData.error || 'Edition prices are temporarily unavailable.');
-      const nextCounts = Object.fromEntries((editionData.editions || []).map((row) => [Number(row.grade), { limit: Number(row.edition_limit), sold: Number(row.sold_count) }]));
-      const nextAllowed = Array.isArray(priceData.allowed_grades)
-        ? priceData.allowed_grades.map(Number).filter((grade) => grade >= 1 && grade <= 5)
-        : [1, 2, 3, 4, 5];
-      const nextPrices = Object.fromEntries((priceData.prices || []).map((row) => [Number(row.grade), row]));
-      const nextSizePrices = Object.fromEntries((priceData.size_prices || []).map((row) => [Number(row.grade), Array.isArray(row.sizes) ? row.sizes : []]));
-      if (priceData.grade5_prices) nextPrices[5] = { sizes: priceData.grade5_prices, material_note: priceData.grade5_material_note || '', published: Boolean(priceData.grade5_prices_published) };
+      const nextCatalogue = Array.isArray(priceData.master_matrix) ? priceData.master_matrix.filter((row) => row && ['grade_1','grade_2','grade_2_canvas','grade_3','grade_4'].includes(row.key)) : [];
+      setCatalogue(nextCatalogue);
+      setFrames(priceData.frame_catalogue || { standard:[], floating_canvas:[] });
+      setEditionCounts(Object.fromEntries((editionData.editions || []).map((row) => [Number(row.grade), { limit:Number(row.edition_limit), sold:Number(row.sold_count) }])));
       setSourceImageUrl(priceData.original_image_url || painting.image_url || '');
-      setEditionCounts(nextCounts);
-      setPrices(nextPrices);
-      setSizePrices(nextSizePrices);
-      setHostGrade5Finishes(Array.isArray(priceData.grade5_frame_finishes) ? priceData.grade5_frame_finishes : []);
-      setAllowedGrades(nextAllowed);
-      setGradeCatalogue(Array.isArray(priceData.grade_config?.grades) ? priceData.grade_config.grades : []);
-      setGrade5Unlocked(Boolean(priceData.grade5_unlocked));
-      setReleaseNote(String(priceData.edition_release_note || ''));
-      setReleaseLoaded(true);
-      setSelectedGrade((current) => {
-        if (nextAllowed.includes(current)) return current;
-        return DEFAULT_GRADE_ORDER.find((grade) => nextAllowed.includes(grade)) || nextAllowed[0] || 2;
-      });
+      setSelectedSubstrate((current) => nextCatalogue.some((row) => row.key === current) ? current : (nextCatalogue.find((row) => row.key === 'grade_2')?.key || nextCatalogue[0]?.key || ''));
       setError('');
-    } catch (err) {
-      setAllowedGrades([]);
-      setPrices({});
-      setReleaseLoaded(true);
-      setError(err.message || 'Could not refresh edition availability.');
-    } finally {
-      if (showLoading) setLoading(false);
-    }
-  }, [painting.id]);
+    } catch (loadError) {
+      setCatalogue([]); setError(loadError.message || 'Could not load the current photography portfolio.');
+    } finally { if (showLoading) setLoading(false); }
+  }, [painting.id, painting.image_url]);
 
   useEffect(() => {
-    refreshAvailability(true);
-    const timer = window.setInterval(() => refreshAvailability(false), 15000);
-    const handlePaymentConfirmed = () => refreshAvailability(false);
-    window.addEventListener('artiste:payment-confirmed', handlePaymentConfirmed);
-    return () => {
-      window.clearInterval(timer);
-      window.removeEventListener('artiste:payment-confirmed', handlePaymentConfirmed);
-    };
-  }, [refreshAvailability]);
+    refresh(true);
+    const timer = window.setInterval(() => refresh(false), 20000);
+    const handlePayment = () => refresh(false);
+    window.addEventListener('artiste:payment-confirmed', handlePayment);
+    return () => { window.clearInterval(timer); window.removeEventListener('artiste:payment-confirmed', handlePayment); };
+  }, [refresh]);
 
-  const selected = useMemo(() => {
-    const base = PHOTOGRAPHY_GRADES.find((grade) => grade.grade === selectedGrade) || PHOTOGRAPHY_GRADES[1];
-    const configured = gradeCatalogue.find((grade) => Number(grade.grade) === selectedGrade) || {};
-    return { ...base, ...configured, grade: selectedGrade };
-  }, [selectedGrade, gradeCatalogue]);
-  const publicGradeCatalogue = useMemo(() => PHOTOGRAPHY_GRADES.map((base) => ({
-    ...base,
-    ...(gradeCatalogue.find((grade) => Number(grade.grade) === base.grade) || {}),
-  })), [gradeCatalogue]);
-  const basePrice = selectedGrade === 5 ? (prices[5]?.sizes?.[grade5Size] || null) : (prices[selectedGrade] || null);
-  const selectedSizeKey = selectedSizeKeys[selectedGrade] || ({ 1: '12x18', 2: '16x24', 3: '24x36', 4: '36x48' })[selectedGrade];
-  const selectedSize = selectedGrade <= 4 ? (sizePrices[selectedGrade] || []).find((item) => item.key === selectedSizeKey) || null : null;
-  const requestedWidth = Number(selectedSize?.width_inches || selected.width_inches);
-  const requestedHeight = Number(selectedSize?.height_inches || selected.height_inches);
-  const selectedPrice = selectedGrade === 5 ? basePrice : selectedSize;
-  const remaining = (grade) => Math.max(0, Number(editionCounts[grade.grade]?.limit ?? grade.edition) - Number(editionCounts[grade.grade]?.sold || 0));
-  const selectedFinish = useMemo(() => {
-    if (selectedGrade === 2) return GRADE_II_FRAME_FINISHES.find((finish) => finish.id === frameFinishIds[2]) || GRADE_II_FRAME_FINISHES[0];
-    if (selectedGrade === 4) return GRADE_IV_FRAME_FINISHES.find((finish) => finish.id === frameFinishIds[4]) || GRADE_IV_FRAME_FINISHES[0];
-    if (selectedGrade === 5) return hostGrade5Finishes.find((finish) => finish.id === frameFinishIds[5]) || hostGrade5Finishes[0] || null;
-    return null;
-  }, [selectedGrade, frameFinishIds, hostGrade5Finishes]);
-  const validCustomSize = selectedGrade === 5 || Boolean(selectedSize);
-  const soldOut = remaining(selected) <= 0 || !validCustomSize || !selectedPrice || ([2, 4, 5].includes(selectedGrade) && !selectedFinish);
-  const visibleFinishes = selectedGrade === 2 ? GRADE_II_FRAME_FINISHES : selectedGrade === 4 ? GRADE_IV_FRAME_FINISHES : selectedGrade === 5 ? hostGrade5Finishes : [];
+  const substrate = catalogue.find((row) => row.key === selectedSubstrate) || null;
+  const size = substrate?.sizes?.find((row) => row.key === selectedSizeKey) || substrate?.sizes?.[0] || null;
+  const formats = size?.formats || [];
+  const format = formats.find((row) => row.key === selectedFormat) || formats.find((row) => row.available) || null;
+  const dimension = DIMENSION(selectedVariant);
+  const needsFrame = ['print_1_frame','margin_2_frame','floating_frame'].includes(selectedFormat);
+  const frameCategory = selectedFormat === 'floating_frame' ? 'floating_canvas' : 'standard';
+  const visibleFrames = needsFrame ? (frames[frameCategory] || []) : [];
+  const selectedFrame = visibleFrames.find((row) => row.id === selectedFrameId) || null;
+  const currentPrice = format?.available ? format : null;
+  const edition = editionCounts[Number(substrate?.grade)] || {};
+  const editionLimit = Number(edition.limit || 0);
+  const soldCount = Number(edition.sold || 0);
+  const remaining = editionLimit > 0 ? Math.max(0, editionLimit - soldCount) : null;
+  const gradeLabel = substrate?.label || '';
 
-  const framingDossier = useMemo(() => {
-    if (selected.grade === 1) return `${selected.framing} The sheet is supplied unframed. No glazing or hanging hardware is included.`;
-    if (selected.grade === 3) return `${selected.framing} The wrapped canvas is presented without an external frame.`;
-    if (selected.grade === 2) return `${selected.framing} A deep, woodgrain-finished gallery moulding with a stepped bevel, conservation mount and subtle glazing reflection.`;
-    if (selected.grade === 4) return `${selected.framing} A deep L-profile floating frame with a clear, even shadow gap around the print; the selected finish changes the frame profile, not the source artwork.`;
-    return selected.framing;
-  }, [selected]);
+  useEffect(() => {
+    if (!substrate) return;
+    const nextSize = substrate.sizes?.some((row) => row.key === selectedSizeKey) ? selectedSizeKey : substrate.sizes?.[0]?.key;
+    if (nextSize && nextSize !== selectedSizeKey) setSelectedSizeKey(nextSize);
+  }, [substrate, selectedSizeKey]);
+  useEffect(() => {
+    const variants = size?.variants || [];
+    if (variants.length && !variants.includes(selectedVariant)) setSelectedVariant(variants[0]);
+  }, [size, selectedVariant]);
+  useEffect(() => {
+    if (!formats.some((row) => row.key === selectedFormat && row.available)) {
+      setSelectedFormat(formats.find((row) => row.available)?.key || 'only_print');
+    }
+  }, [formats, selectedFormat]);
+  useEffect(() => {
+    setSelectedFrameId('');
+  }, [selectedSubstrate, selectedSizeKey, selectedFormat]);
+
+  const frameRequired = needsFrame;
+  const frameReady = !frameRequired || Boolean(selectedFrame);
+  const soldOut = remaining === 0;
+  const selectedPrice = currentPrice ? money(currentPrice.collector_price) : 'Price unavailable';
+  const framingText = useMemo(() => {
+    if (!substrate) return '';
+    if (selectedFormat === 'only_print') return 'Archival print supplied unframed, with the original artwork proportions preserved.';
+    if (selectedFormat === 'gallery_wrap') return 'Canvas presentation with a gallery-wrapped construction; no paper-grade frame option is used.';
+    if (selectedFormat === 'floating_frame') return 'Grade II Canvas-exclusive floating frame, selected from the Host-approved visual catalogue.';
+    return substrate.framing_specs || 'Host-approved standard frame finish with the selected archival presentation format.';
+  }, [substrate, selectedFormat]);
 
   const acquireItem = () => ({
     ...painting,
-    price: selectedPrice?.collector_price ?? painting.price,
-    category: 'Photography',
-    edition_grade: selected.grade,
-    edition_grade_name: selected.name,
-    edition_size: selectedGrade === 5 ? selected.sizes.find((item) => item.key === grade5Size)?.size : `${requestedWidth} × ${requestedHeight} Inches`,
-    edition_size_option: selectedGrade === 5 ? grade5Size : selectedSizeKey,
-    edition_width_inches: selectedGrade === 5 ? undefined : requestedWidth,
-    edition_height_inches: selectedGrade === 5 ? undefined : requestedHeight,
-    edition_limit: selected.edition,
-    substrate_specs: selectedGrade === 5 && prices[5]?.material_note ? prices[5].material_note : selected.substrate,
-    framing_specs: selected.framing,
-    frame_finish_name: selectedFinish?.name || '',
-    frame_finish_color: selectedFinish?.color || '',
-    frame_finish_inner_lip: selectedFinish?.innerLip || '',
-    frame_finish_profile: selectedFinish?.profile || '',
-    print_lab_managed: true,
+    price:currentPrice?.collector_price ?? painting.price,
+    category:'Photography', creator_role:'Photographer', print_lab_managed:true,
+    edition_grade:Number(substrate.grade), edition_grade_name:substrate.label,
+    edition_size:selectedVariant, edition_size_option:selectedSizeKey,
+    edition_width_inches:dimension.width, edition_height_inches:dimension.height,
+    edition_limit:editionLimit || undefined,
+    substrate_specs:substrate.specs,
+    framing_specs:framingText,
+    photography_substrate_key:substrate.key,
+    photography_presentation_format:selectedFormat,
+    frame_finish_id:selectedFrame?.id || '',
+    frame_catalogue_category:selectedFrame?.category || '',
+    frame_finish_image_url:selectedFrame?.image_url || '',
+    frame_finish_name:selectedFrame?.name || '',
+    frame_finish_color:selectedFrame?.color || '',
+    photography_discount_percent:currentPrice?.discount_percent || 0,
   });
 
-  const stockLabel = (grade, sold) => grade.grade === 5
-    ? (sold ? 'SOLD OUT — SINGLE EDITION 1 OF 1 ACQUIRED' : 'SINGLE EDITION · ONE SHARED 1 OF 1 POOL')
-    : (sold ? 'Sold Out — Edition Complete' : `${remaining(grade)} left out of ${grade.edition}`);
+  return <section className="mt-5 space-y-4" aria-label="Fine-Art Photography portfolio selector">
+    <div className="rounded-2xl border border-[#D5C5AA] bg-[#ECE2D0] p-4 md:p-5">
+      <div className="flex flex-wrap items-end justify-between gap-3"><div><p className="text-[9px] font-bold uppercase tracking-[.2em] text-[#8B6847]">The Artiste™ Collector Editions</p><h3 className="mt-1 font-display text-2xl">Build Your Photography Edition</h3></div><span className="pill">Five archival substrates · seven size groups</span></div>
+      {sourceImageUrl && <div className="mt-4 overflow-hidden rounded-xl bg-[#E8DDCA] p-3"><FrameVisualizer image={sourceImageUrl} title={painting.title} grade={Number(substrate?.grade || 2)} customWidth={dimension.width} customHeight={dimension.height} frameFinish={selectedFrame} /></div>}
+      {loading && <p className="mt-3 text-xs text-muted">Loading the current Host-approved portfolio and prices…</p>}
+      {error && <p role="alert" className="mt-3 rounded-lg bg-red-50 p-3 text-xs text-red-800">{error}</p>}
 
-  return <section className="mt-5 space-y-4" aria-label="Fine-Art Photography edition selector">
-    <div className="rounded-2xl border border-[#C69249] bg-[#ECE2D0] p-4 md:p-5">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div><p className="text-[9px] font-bold uppercase tracking-[.2em] text-[#8B6847]">The Artiste™ Collector Editions</p><h3 className="mt-1 font-display text-2xl">Choose Your Edition</h3></div>
-        <span className="rounded-full border border-[#D8C29D] px-3 py-1 text-[9px] font-semibold uppercase tracking-wider text-[#72583D]">{allowedGrades.length === 5 ? '5 museum grades' : `${allowedGrades.length} curated grades released`}</span>
-      </div>
-      {releaseLoaded ? <FrameVisualizer image={sourceImageUrl || painting.image_url} title={painting.title} grade={selectedGrade} frameFinish={selectedFinish} grade5Size={grade5Size} customWidth={requestedWidth} customHeight={requestedHeight} /> : <div className="mt-5 flex min-h-[310px] items-center justify-center rounded-xl border border-[#D5C5AA] bg-[#EEE5D9] text-xs text-muted">Preparing the gallery presentation…</div>}
+      <div className="mt-5"><p className="eyebrow">01 · Select archival substrate</p><div className="mt-2 grid gap-2 sm:grid-cols-2">{catalogue.map((entry) => <button key={entry.key} type="button" aria-pressed={selectedSubstrate === entry.key} onClick={() => { setSelectedSubstrate(entry.key); setSelectedSizeKey(entry.sizes?.[0]?.key || ''); }} className={`rounded-xl p-3 text-left transition-colors ${selectedSubstrate === entry.key ? 'bg-[#F7F1E8] shadow-[inset_0_0_0_1px_#B88746]' : 'bg-white/60 hover:bg-white'}`}><span className="text-[9px] font-bold uppercase tracking-[.16em] text-[#8B6847]">{entry.label}</span><span className="mt-1 block font-display text-lg text-[#231F1E]">{entry.name}</span><span className="mt-1 block text-[10px] leading-4 text-muted">{entry.specs}</span></button>)}</div></div>
 
-      {visibleFinishes.length > 0 && (
-        <div className="mt-3 rounded-xl border border-[#E0D2BD] bg-white/80 p-3">
-          <p className="text-[9px] font-bold uppercase tracking-[.16em] text-[#8B6847]">{selectedGrade === 4 ? 'Choose your floating-frame finish' : 'Choose your gallery-frame finish'}</p>
-          <div className="mt-2 flex flex-wrap gap-3" role="group" aria-label="Choose frame colour">
-            {visibleFinishes.map((finish) => (
-              <button key={finish.id} type="button" onClick={() => setFrameFinishIds((current) => ({ ...current, [selectedGrade]: finish.id }))} aria-pressed={selectedFinish?.id === finish.id} title={finish.name} className={`group flex min-w-[92px] flex-col items-center gap-1 rounded-lg border px-2 py-2 transition-colors duration-200 ${selectedFinish?.id === finish.id ? 'border-[#C69249] bg-[#F3E9DA] ring-1 ring-[#C69249]' : 'border-transparent hover:border-[#E0D2BD] hover:bg-[#F7F1E8]'}`}>
-                <span className="h-9 w-12 rounded-md border border-black/15 shadow-inner" style={{ background: finish.profile === 'metal' ? `linear-gradient(115deg, rgba(255,255,255,.62), transparent 35%, rgba(0,0,0,.22) 70%), ${finish.color}` : finish.profile === 'ornate' ? `repeating-linear-gradient(135deg, rgba(255,255,255,.28) 0 2px, transparent 2px 5px), ${finish.color}` : finish.profile === 'wood' ? `repeating-linear-gradient(8deg, rgba(255,255,255,.14) 0 1px, transparent 1px 5px), ${finish.color}` : `linear-gradient(135deg, rgba(255,255,255,.4), transparent 48%, rgba(0,0,0,.12)), ${finish.color}` }} />
-                <span className="max-w-[104px] text-center text-[8px] leading-3 text-[#5E5144]">{finish.name}</span>
-              </button>
-            ))}
-          </div>
+      {substrate && <>
+        <div className="mt-5"><p className="eyebrow">02 · Select size</p><div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">{(substrate.sizes || []).map((entry) => <button key={entry.key} type="button" aria-pressed={selectedSizeKey === entry.key} onClick={() => { setSelectedSizeKey(entry.key); setSelectedVariant(entry.variants?.[0] || ''); }} className={`rounded-lg px-3 py-3 text-left transition-colors ${selectedSizeKey === entry.key ? 'bg-[#F7F1E8] shadow-[inset_0_0_0_1px_#B88746]' : 'bg-white/60 hover:bg-white'}`}><span className="block font-display text-base">{entry.label}</span><span className="mt-1 block text-[9px] text-muted">{entry.variants?.length > 1 ? 'Choose exact dimensions below' : 'Exact print dimensions'}</span></button>)}</div>
+          {(size?.variants || []).length > 1 && <div className="mt-3 flex flex-wrap gap-2">{size.variants.map((variant) => <button key={variant} type="button" aria-pressed={selectedVariant === variant} onClick={() => setSelectedVariant(variant)} className={`rounded-full px-4 py-2 text-[10px] font-semibold ${selectedVariant === variant ? 'bg-[#2F4239] text-[#F9F4EA]' : 'bg-white/75 text-[#2F4239]'}`}>{variant}</button>)}</div>}
         </div>
-      )}
 
-      {selectedGrade >= 1 && selectedGrade <= 4 && (
-        <div className="mt-3 rounded-xl border border-[#D5C5AA] bg-white/80 p-3">
-          <p className="text-[9px] font-bold uppercase tracking-[.16em] text-[#8B6847]">Choose your print size · Grades I–IV</p>
-          <p className="mt-1 text-[10px] leading-5 text-muted">Your selected size does not change the edition count. Every available copy may be produced in the same size or in different sizes.</p>
-          <label className="label mt-2 block">Available print sizes<select className="field mt-1" value={selectedSizeKey} onChange={(event) => setSelectedSizeKeys((current) => ({ ...current, [selectedGrade]: event.target.value }))}>{(sizePrices[selectedGrade] || []).map((size) => <option key={size.key} value={size.key}>{size.size} · {money(size.collector_price)}</option>)}</select></label>
-          <p className="mt-2 text-[10px] text-[#72583D]">Your edition price: <strong>{money(selectedPrice?.collector_price)}</strong> <span className="text-muted">· one unit deducted from this grade's shared edition stock</span></p>
-        </div>
-      )}
+        <div className="mt-5"><p className="eyebrow">03 · Choose presentation format</p><div className="mt-2 grid gap-2 sm:grid-cols-2">{formats.map((entry) => <button key={entry.key} type="button" disabled={!entry.available} aria-pressed={selectedFormat === entry.key} onClick={() => setSelectedFormat(entry.key)} className={`rounded-lg px-3 py-3 text-left text-xs transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${selectedFormat === entry.key ? 'bg-[#F7F1E8] shadow-[inset_0_0_0_1px_#B88746]' : 'bg-white/65 hover:bg-white'}`}><span className="block font-semibold">{entry.label}</span><span className="mt-1 block text-[10px] text-muted">{entry.available ? (entry.discount_active ? `${Math.round(entry.discount_percent)}% collector discount applied` : 'Available') : 'Not offered for this substrate / size'}</span></button>)}</div></div>
 
-      {selectedGrade === 5 && (
-        <div className="mt-3 rounded-xl border border-[#D5C5AA] bg-white/80 p-3">
-          <p className="text-[9px] font-bold uppercase tracking-[.16em] text-[#8B6847]">Sovereign edition size</p>
-          <div className="mt-2 grid grid-cols-2 gap-2">
-            {selected.sizes.map((size) => {
-              const selectedSize = grade5Size === size.key;
-              return <button key={size.key} type="button" aria-pressed={selectedSize} onClick={() => setGrade5Size(size.key)} className={`rounded-lg border p-3 text-left transition-colors duration-200 ${selectedSize ? 'border-[#C69249] bg-[#F4EBDD]' : 'border-[#E4D8C8] bg-white hover:border-[#C69249]'}`}>
-                <span className="block text-[8px] font-bold uppercase tracking-wider text-[#8B6847]">{size.label}</span>
-                <span className="mt-1 block font-display text-lg">{size.size}</span>
-                <span className="mt-1 block text-[9px] font-semibold uppercase tracking-wide text-[#8B6847]">{prices[5]?.published && prices[5]?.sizes?.[size.key]?.collector_price ? money(prices[5].sizes[size.key].collector_price) : 'BESPOKE EDITION · PRICE YET TO BE ANNOUNCED'}</span>
-              </button>;
-            })}
-          </div>
-          <p className="mt-2 text-[10px] leading-5 text-muted">Both sizes share the same single worldwide 1-of-1 edition. Acquiring either size closes both options permanently.</p>
-        </div>
-      )}
+        {frameRequired && <div className="mt-5"><p className="eyebrow">04 · Select the exact frame finish</p><p className="mt-1 text-[10px] leading-5 text-muted">Every option below uses its Host-uploaded reference photograph. The chosen finish is recorded on your order and production instructions.</p>{visibleFrames.length ? <div className="mt-2 grid grid-cols-2 gap-3 sm:grid-cols-3">{visibleFrames.map((frame) => <button key={frame.id} type="button" aria-pressed={selectedFrameId === frame.id} onClick={() => setSelectedFrameId(frame.id)} className={`overflow-hidden rounded-xl text-left transition-colors ${selectedFrameId === frame.id ? 'bg-[#F7F1E8] shadow-[inset_0_0_0_1px_#B88746]' : 'bg-white/65 hover:bg-white'}`}><div className="flex h-28 items-center justify-center bg-[#E8DDCA] p-2">{frame.image_url ? <img src={frame.image_url} alt={frame.name} className="h-full w-full object-contain"/> : <span className="h-full w-full rounded" style={{ background:frame.color }}/>}</div><div className="p-2"><span className="block text-[10px] font-semibold">{frame.name}</span><span className="mt-1 block text-[9px] text-muted">{frame.category === 'floating_canvas' ? 'Canvas floating frame' : 'Standard frame'}</span></div></button>)}</div> : <p className="mt-2 rounded-lg bg-white/70 p-3 text-xs text-muted">Frame selections will appear here once the Host publishes reference photographs in the Frame Gallery.</p>}</div>}
 
-      {releaseNote && allowedGrades.length < 5 && <aside className="mt-4 rounded-xl border border-[#C69249] bg-[#ECE2D0] px-4 py-3 text-center"><p className="font-sans text-[9px] font-bold uppercase tracking-[.2em] text-[#8B6847]">Curatorial Release Note</p><p className="mt-1 font-display text-lg italic text-[#5E4B37]">{releaseNote}</p></aside>}
-
-      <div className="mt-4 grid gap-3">
-        {releaseLoaded ? publicGradeCatalogue.filter((grade) => allowedGrades.includes(grade.grade)).map((grade) => {
-          const rowPrice = grade.grade === 5 ? prices[5]?.sizes?.[grade5Size] : prices[grade.grade];
-          const isSold = remaining(grade) === 0;
-          return <button key={grade.grade} type="button" aria-pressed={selectedGrade === grade.grade} onClick={() => setSelectedGrade(grade.grade)} className={`rounded-xl border p-3 text-left transition-colors duration-200 ${selectedGrade === grade.grade ? 'border-[#C69249] bg-[#F0E6D8] shadow-sm' : 'border-[#E2D6C5] bg-white/70 hover:border-[#C69249]'}`}>
-            <div className="flex flex-wrap items-start justify-between gap-2"><span className="text-[9px] font-bold uppercase tracking-[.16em] text-[#8B6847]">{grade.label}</span><span className={`text-xs font-bold ${isSold ? 'text-[#8A4D3D]' : 'text-[#231F1E]'}`}>{stockLabel(grade, isSold)}</span></div>
-            <div className="mt-1 flex flex-wrap items-center justify-between gap-2"><span className="font-display text-xl">{grade.name}</span><span className="text-right"><small className="block text-[8px] font-bold uppercase tracking-wider text-muted">Edition Price</small><span className="flex flex-wrap items-baseline justify-end gap-2">{rowPrice?.discount_active && <del className="text-xs text-muted">{money(rowPrice.original_price)}</del>}<b className="text-lg text-[#8B6847]">{grade.grade === 5 && !prices[5]?.published ? 'BESPOKE EDITION · PRICE YET TO BE ANNOUNCED' : rowPrice ? money(rowPrice.collector_price) : 'Price unavailable'}</b></span></span></div>
-            {grade.grade === 5 && <span className="mt-2 inline-flex rounded-full border border-[#C69249] bg-[#18221D] px-3 py-1 text-[8px] font-bold uppercase tracking-[.16em] text-[#F9F4EA]">FLAGSHIP RARE EDITION · 1 OF 1</span>}
-            {rowPrice?.discount_active && <span className="discount-pill mt-2">{Math.round(rowPrice.discount_percent)}% DISCOUNT</span>}
-            <p className="mt-1 text-[10px] font-semibold tracking-wide text-muted">{grade.size} · {grade.grade === 5 ? 'SINGLE EDITION 1 OF 1 · TWO SIZE CHOICES · ONE SHARED LOCK' : `EDITION OF ${grade.edition}`}</p>
-            <p className="mt-2 text-[11px] leading-5 text-muted">{grade.substrate}</p>
-            <p className="mt-2 text-xs leading-5 text-[#65584B]">{grade.framing}</p>
-            {(grade.description || grade.copy) && <p className="mt-2 text-[11px] leading-5 text-[#65584B]">{grade.description || grade.copy}</p>}
-          </button>;
-        }) : <p className="rounded-xl border border-dashed border-[#D5C5AA] p-4 text-xs text-muted">Loading released photography editions…</p>}
-        {releaseLoaded && !grade5Unlocked && <aside className="rounded-xl border border-[#C69249] bg-[#ECE2D0] p-4 text-center" aria-label="Grade V coming soon">
-          <p className="text-[9px] font-bold uppercase tracking-[.2em] text-[#8B6847]">Grade V · Bespoke / Sovereign Edition</p>
-          <h4 className="mt-1 font-display text-2xl">Coming Soon</h4>
-          <p className="mx-auto mt-2 max-w-xl text-xs leading-5 text-[#65584B]">The Sovereign Edition is being held for its private curatorial release. It is not available to purchase until the Host unlocks this grade.</p>
-        </aside>}
-      </div>
-
-      {error && <p role="status" className="mt-3 text-xs text-red-700">{error}</p>}
-      {loading && <p className="mt-3 text-[10px] text-muted">Checking live edition availability and retail prices…</p>}
-
-      <section className="mt-4 rounded-xl border border-[#D5C5AA] bg-white/75 p-4" aria-label="Selected edition luxury specification dossier">
-        <div className="mb-3 flex items-center gap-2"><ShieldCheck size={17} className="text-[#C69249]"/><div><p className="text-[9px] font-bold uppercase tracking-[.17em] text-[#8B6847]">SELECTED EDITION DOSSIER</p><h4 className="mt-0.5 font-display text-xl">{selected.name}</h4></div></div>
-        <div className="grid gap-3">
-          {(selected.description || selected.copy) && <p className="text-xs leading-5 text-[#65584B]">{selected.description || selected.copy}</p>}
-          <div className="rounded-lg border border-[#D5C5AA] bg-[#F9F4EA] px-3 py-2"><p className="text-[9px] font-bold uppercase tracking-wider text-[#72583D]">Selected edition size · price</p><p className="mt-1 text-xs font-semibold text-[#18221D]">{selectedGrade === 5 ? selected.sizes.find((size) => size.key === grade5Size)?.size : `${requestedWidth} × ${requestedHeight} Inches`}</p><p className="mt-1 text-sm font-semibold text-[#18221D]">{selectedGrade === 5 && !prices[5]?.published ? 'BESPOKE EDITION · PRICE YET TO BE ANNOUNCED' : selectedPrice ? money(selectedPrice.collector_price) : 'Price unavailable'}</p></div>
-          <div className="grid grid-cols-[32px_1fr] gap-2 border-b border-[#EEE5D9] pb-3"><span className="font-display text-xl text-[#C69249]">01</span><div><p className="text-[9px] font-bold uppercase tracking-wider text-[#72583D]">Archival Substrate &amp; Print Permanence</p><p className="mt-1 text-xs leading-5 text-[#65584B]">{selectedGrade === 5 && prices[5]?.material_note ? prices[5].material_note : selected.substrate}. {selected.permanence}</p></div></div>
-          <div className="grid grid-cols-[32px_1fr] gap-2 border-b border-[#EEE5D9] pb-3"><span className="font-display text-xl text-[#C69249]">02</span><div><p className="text-[9px] font-bold uppercase tracking-wider text-[#72583D]">Presentation &amp; Framing Construction</p><p className="mt-1 text-xs leading-5 text-[#65584B]">{framingDossier}</p></div></div>
-          <div className="grid grid-cols-[32px_1fr] gap-2 border-b border-[#EEE5D9] pb-3"><span className="font-display text-xl text-[#C69249]">03</span><div><p className="text-[9px] font-bold uppercase tracking-wider text-[#72583D]">Provenance &amp; In-Box Luxury Dossier</p><p className="mt-1 text-xs leading-5 text-[#65584B]">{selected.provenance}</p></div></div>
-          <div className="grid grid-cols-[32px_1fr] gap-2"><span className="font-display text-xl text-[#C69249]">04</span><div><p className="text-[9px] font-bold uppercase tracking-wider text-[#72583D]">Insured Doorstep Transit &amp; Guarantee</p><p className="mt-1 text-xs leading-5 text-[#65584B]">{selected.insurance}</p></div></div>
-        </div>
-      </section>
-
-      {showPurchaseActions && <button type="button" disabled={loading || !allowedGrades.includes(selectedGrade) || soldOut || !selectedPrice} onClick={() => onAdd(acquireItem())} className="btn-primary mt-4 inline-flex w-full items-center justify-center gap-2 rounded-full"><ShoppingBag size={16}/> ARTISTE<sup className="text-[8px]">™</sup> CART</button>}
-      {selectedGrade === 5 && !prices[5]?.published && <p className="mt-2 text-center text-[9px] font-bold uppercase tracking-[.14em] text-[#8B6847]">BESPOKE EDITION · PRICE YET TO BE ANNOUNCED</p>}
+        <section className="mt-5 rounded-xl bg-[#F9F4EA] p-4" aria-label="Selected edition price summary"><div className="flex items-center gap-2"><ShieldCheck size={16} className="text-[#B88746]"/><p className="eyebrow">Your selected edition</p></div><h4 className="mt-2 font-display text-xl">{substrate.name}</h4><p className="mt-1 text-xs text-muted">{selectedVariant} · {formats.find((row) => row.key === selectedFormat)?.label || 'Select a format'}</p><p className="mt-1 text-xs leading-5 text-muted">{substrate.description || substrate.specs}</p>{selectedFrame && <p className="mt-2 text-xs text-[#2F4239]">Frame selected: <b>{selectedFrame.name}</b></p>}<div className="mt-3 flex flex-wrap items-end justify-between gap-2 border-t border-[#E6D9C7] pt-3"><div><span className="text-[9px] font-bold uppercase tracking-wider text-muted">Collector price</span>{currentPrice?.discount_active && <del className="ml-2 text-xs text-muted">{money(currentPrice.original_price)}</del>}<p className="font-display text-3xl text-[#231F1E]">{selectedPrice}</p>{currentPrice?.discount_active && <span className="discount-pill">{Math.round(currentPrice.discount_percent)}% DISCOUNT</span>}</div><span className="text-right text-[9px] text-muted">{remaining === null ? 'Limited edition' : `${remaining} remaining in this grade`}</span></div><p className="mt-3 text-[10px] leading-5 text-muted">{framingText} All substrates receive Artiste™'s center gold-sealed Certificate of Authenticity and white cotton art-handling gloves. Shipping is quoted separately.</p></section>
+        {soldOut && <p className="mt-2 text-xs text-red-700">This edition allocation is currently sold out.</p>}
+        {showPurchaseActions && <button type="button" disabled={loading || !currentPrice || soldOut || !frameReady || !dimension.width || !dimension.height} onClick={() => onAdd(acquireItem())} className="btn-primary mt-4 inline-flex w-full items-center justify-center gap-2 rounded-full"><ShoppingBag size={16}/> ADD SELECTED EDITION TO CART</button>}
+      </>}
     </div>
-
-    <section className="rounded-xl border border-[#D5C5AA] bg-white/70 p-4"><p className="text-[9px] font-bold uppercase tracking-wider text-[#8B6847]">Delivery &amp; Framing Timeline</p><p className="mt-2 text-xs leading-5 text-muted">Archival production, presentation and protective packing are coordinated for the selected grade. The dispatch window and live courier estimate are confirmed with your order.</p></section>
-
+    <section className="rounded-xl border border-[#D5C5AA] bg-white/70 p-4"><p className="text-[9px] font-bold uppercase tracking-wider text-[#8B6847]">Production &amp; delivery</p><p className="mt-2 text-xs leading-5 text-muted">Archival printing, presentation, protective packing, the centre gold-sealed Artiste™ Certificate of Authenticity and white cotton handling gloves are coordinated for the selected edition. Live courier charges are confirmed separately.</p></section>
   </section>;
 }

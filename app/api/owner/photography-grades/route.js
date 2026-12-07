@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { isAdminRequest } from '@/lib/admin-auth';
 import { requireServiceRole } from '@/lib/supabase';
 import { sanitisePhotographyGradeConfig, validatePhotographyGradeConfig } from '@/lib/photography-grade-config';
+import { defaultMasterGradationMatrix, defaultPhotographyFrameCatalogue, defaultPhotographyProfitEngine, sanitiseMasterGradationMatrix, sanitisePhotographyFrameCatalogue, sanitisePhotographyProfitEngine, validateMasterGradation } from '@/lib/photography-master-gradation';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -11,7 +12,7 @@ export async function GET(request) {
   try {
     const supabase = requireServiceRole();
     const [{ data: settings, error: settingsError }, { data: artworks, error: artworksError }] = await Promise.all([
-      supabase.from('photography_global_settings').select('photography_grade_config,photography_grade_config_locked,grade_5_unlocked,grade_5_prices_published').eq('id', 1).maybeSingle(),
+      supabase.from('photography_global_settings').select('*').eq('id', 1).maybeSingle(),
       supabase.from('paintings').select('id,title,artist_name,is_approved').eq('category', 'Photography').eq('is_approved', true).order('title'),
     ]);
     if (settingsError) throw settingsError;
@@ -26,6 +27,9 @@ export async function GET(request) {
     }
     return NextResponse.json({
       config,
+      masterMatrix: sanitiseMasterGradationMatrix(settings?.photography_master_gradation_matrix),
+      profitEngine: sanitisePhotographyProfitEngine(settings?.photography_profit_engine),
+      frameCatalogue: sanitisePhotographyFrameCatalogue(settings?.photography_frame_catalogue),
       locked: Boolean(settings?.photography_grade_config_locked),
       grade5Unlocked: Boolean(settings?.grade_5_unlocked),
       artworks: (artworks || []).map((row) => ({ ...row, grade_config_overrides: artworkSettings.get(String(row.id)) || {} })),
@@ -40,6 +44,19 @@ export async function POST(request) {
   try {
     const body = await request.json().catch(() => ({}));
     const supabase = requireServiceRole();
+    if (body.action === 'save_master_matrix') {
+      const validated = validateMasterGradation(body.masterMatrix, body.profitEngine);
+      const frameCatalogue = sanitisePhotographyFrameCatalogue(body.frameCatalogue);
+      const { error } = await supabase.from('photography_global_settings').upsert({
+        id: 1,
+        photography_master_gradation_matrix: validated.matrix,
+        photography_profit_engine: validated.profit,
+        photography_frame_catalogue: frameCatalogue,
+        updated_at: new Date().toISOString(),
+      }, { onConflict: 'id' });
+      if (error) throw error;
+      return NextResponse.json({ ok: true, masterMatrix: validated.matrix, profitEngine: validated.profit, frameCatalogue, message: 'Master gradation matrix, Host profit engine and frame catalogues saved and locked.' });
+    }
     if (body.action === 'artwork_override') {
       const paintingId = String(body.paintingId || '').trim();
       if (!/^[0-9a-f-]{20,40}$/i.test(paintingId)) return NextResponse.json({ error: 'Choose a valid photograph.' }, { status: 400 });

@@ -5,6 +5,7 @@ import { PHOTOGRAPHY_SIZE_OPTIONS, photographyGrade } from '@/lib/photography-pr
 import { applyConfiguredPhotographyRetail, effectiveDiscountSettings, effectiveHostProfitOverrides, isDiscountCurrentlyActive, isPhotographyGradePurchasable } from '@/lib/photography-commerce';
 import { calculatePaintingDiscountedPrice, effectivePaintingDiscountSettings } from '@/lib/painting-commerce';
 import { applyCuratedBundleDiscounts } from '@/lib/bundle-discounts';
+import { calculateMasterGradationPrice, sanitiseMasterGradationMatrix } from '@/lib/photography-master-gradation';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -51,15 +52,25 @@ export async function POST(request) {
       if (!artist || !artist.is_approved) throw new Error(`The creator for “${painting.title || 'this artwork'}” is not currently approved.`);
       const isPhotographer = artist.creator_role === 'Photographer' && painting.category === 'Photography';
       if (isPhotographer) {
-        const grade = photographyGrade(requestMap.get(String(painting.id))?.edition_grade || 1);
+        const requestItem = requestMap.get(String(painting.id)) || {};
+        const grade = photographyGrade(requestItem.edition_grade || 1);
         const artwork = photoMap.get(String(painting.id)) || {};
         const settings = { global: global || {}, artwork };
-        if (!isPhotographyGradePurchasable(settings, grade.grade)) throw new Error(`Grade ${grade.grade} is not currently available for “${painting.title}”.`);
+        const substrateKey = String(requestItem.photography_substrate_key || '');
+        if (!substrateKey && !isPhotographyGradePurchasable(settings, grade.grade)) throw new Error(`Grade ${grade.grade} is not currently available for “${painting.title}”.`);
         const discount = effectiveDiscountSettings(settings);
         const active = isDiscountCurrentlyActive(discount);
         const fee = validateGradeOneArtistFee(artist.grade_1_artist_fee ?? painting.grade_1_artist_fee ?? painting.artist_fee_grade_1 ?? 1000, Boolean(artist.experience_years_15_plus));
         const sizeKey = String(requestMap.get(String(painting.id))?.edition_size_option || ({ 1: '12x18', 2: '16x24', 3: '24x36', 4: '36x48', 5: 'smaller' })[grade.grade]);
         let pricing;
+        const presentationFormat = String(requestItem.photography_presentation_format || '');
+        if (substrateKey) {
+          const matrix = sanitiseMasterGradationMatrix(global?.photography_master_gradation_matrix);
+          const sizeGroup = matrix.find((row) => row.key === substrateKey)?.sizes?.find((row) => row.key === sizeKey);
+          if (!sizeGroup) throw new Error('Choose an available photography size.');
+          const pricing = calculateMasterGradationPrice({ matrix, profit:global?.photography_profit_engine, artistBaseFee:fee, substrateKey, sizeKey, formatKey:presentationFormat, discountPercent:active ? discount.percent : 0, experienceYears15Plus:Boolean(artist.experience_years_15_plus) });
+          return { ...painting, category:'Photography', creator_role:'Photographer', price:pricing.collector_price, photographyPricing:pricing };
+        }
         if (grade.grade === 5) {
           if (!global?.grade_5_prices_published) throw new Error('The Sovereign Edition price is yet to be announced by the Host.');
           if (!['smaller', 'large'].includes(sizeKey)) throw new Error('Choose a valid Sovereign Edition size.');

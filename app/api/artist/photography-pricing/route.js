@@ -1,12 +1,7 @@
 import { NextResponse } from 'next/server';
 import { requireServiceRole } from '@/lib/supabase';
 import { getUserFromRequest } from '@/lib/auth-server';
-import { PHOTOGRAPHY_GRADES } from '@/lib/photography-pricing';
-import {
-  buildPhotographerPayoutPreview,
-  maximumGradeOneArtistFee,
-  validateGradeOneArtistFee,
-} from '@/lib/pricingEngine';
+import { maximumGradeOneArtistFee, validateGradeOneArtistFee } from '@/lib/pricingEngine';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -31,27 +26,15 @@ export async function GET(request) {
     const experienceYears15Plus = Boolean(artist.experience_years_15_plus);
     const maximumFee = maximumGradeOneArtistFee(experienceYears15Plus);
     const requestedFee = new URL(request.url).searchParams.get('grade_1_artist_fee');
-    let payouts = [];
-    if (requestedFee !== null && requestedFee !== '') {
-      const fee = validateGradeOneArtistFee(requestedFee, experienceYears15Plus);
-      const amounts = buildPhotographerPayoutPreview(fee);
-      payouts = amounts.map((entry, index) => ({
-        grade: entry.grade,
-        label: PHOTOGRAPHY_GRADES[index].label,
-        name: PHOTOGRAPHY_GRADES[index].name,
-        size: PHOTOGRAPHY_GRADES[index].size,
-        edition: PHOTOGRAPHY_GRADES[index].edition,
-        artist_payout: entry.artist_payout,
-      }));
-    }
+    if (requestedFee !== null && requestedFee !== '') validateGradeOneArtistFee(requestedFee, experienceYears15Plus);
     return NextResponse.json({
       experience_years_15_plus: experienceYears15Plus,
       minimum_grade_1_artist_fee: 1000,
       maximum_grade_1_artist_fee: maximumFee,
-      payouts,
+      fee_valid: requestedFee === null || requestedFee === '' ? null : true,
     }, { headers: { 'Cache-Control': 'no-store, max-age=0' } });
   } catch (error) {
-    return NextResponse.json({ error: error.message || 'Could not load photographer payout preview.' }, { status: 400 });
+    return NextResponse.json({ error: error.message || 'Could not validate the Grade I fee.' }, { status: 400 });
   }
 }
 

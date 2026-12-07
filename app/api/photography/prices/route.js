@@ -3,6 +3,7 @@ import { requireServiceRole } from '@/lib/supabase';
 import { calculatePhotographyPricing, calculatePhotographySizePricing, calculateSovereignPhotographyPricing, validateGradeOneArtistFee } from '@/lib/pricingEngine';
 import { PHOTOGRAPHY_SIZE_OPTIONS } from '@/lib/photography-pricing';
 import { GRADE_II_FRAME_FINISHES, GRADE_IV_FRAME_FINISHES } from '@/lib/photography-pricing';
+import { publicMasterGradationCatalogue, publicFrameCatalogue } from '@/lib/photography-master-gradation';
 import {
   applyConfiguredPhotographyRetail,
   effectiveDiscountSettings,
@@ -62,6 +63,14 @@ export async function GET(request) {
       packingCostsByGradeSize: commerce.global?.photography_packing_costs_by_grade_size || {},
     });
     const release = publicReleaseSettings(commerce);
+    const masterMatrix = publicMasterGradationCatalogue({
+      matrix: commerce.global?.photography_master_gradation_matrix,
+      profit: commerce.global?.photography_profit_engine,
+      artistBaseFee: fee,
+      experienceYears15Plus,
+      discountPercent: discountActive ? discount.percent : 0,
+    });
+    const masterFrameCatalogue = publicFrameCatalogue(commerce.global?.photography_frame_catalogue);
     const sizePrices = [1, 2, 3, 4].map((grade) => ({ grade, sizes: PHOTOGRAPHY_SIZE_OPTIONS.map((size) => {
       const settings = { global: commerce.global || {}, artwork: commerce.artwork || {} };
       const row = applyConfiguredPhotographyRetail(calculatePhotographySizePricing(grade, size.key, fee, { hostProfitOverrides: effectiveHostProfitOverrides(commerce), discountPercent: discountActive ? discount.percent : 0, packingCostsByGradeSize: commerce.global?.photography_packing_costs_by_grade_size || {} }), settings, grade, size.key, discountActive ? discount.percent : 0);
@@ -100,6 +109,8 @@ export async function GET(request) {
       grade5_prices_published: grade5PricesPublished,
       grade5_unlocked: Boolean(commerce.global?.grade_5_unlocked),
       grade_config: commerce.global?.photography_grade_config || null,
+      master_matrix: masterMatrix,
+      frame_catalogue: masterFrameCatalogue,
       grade5_frame_finishes: grade5Finishes,
       grade5_material_note: String(commerce.global?.grade_5_material_note || '').slice(0, 1200),
       grade2_frame_finishes: GRADE_II_FRAME_FINISHES,

@@ -2,7 +2,7 @@
 import { Package, Wallet } from 'lucide-react';
 const money = (value) => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 2 }).format(Number(value || 0));
 
-export default function ArtistPrivateEarnings({ ledger = [], isFoundingArtist = false, creatorRole = 'Painter', photographyPayouts = [], showLedger = true }) {
+export default function ArtistPrivateEarnings({ ledger = [], isFoundingArtist = false, creatorRole = 'Painter', showLedger = true }) {
   const isPhotographer = creatorRole === 'Photographer';
   const fallbackCommission = isPhotographer ? 0 : (isFoundingArtist ? 0.20 : 0.25);
   const gross = ledger.reduce((sum, row) => sum + Number(row.gross_amount || 0), 0);
@@ -10,11 +10,8 @@ export default function ArtistPrivateEarnings({ ledger = [], isFoundingArtist = 
   const earnings = ledger.reduce((sum, row) => sum + Number(row.artist_payout ?? (isPhotographer ? 0 : Number(row.gross_amount || 0) * (1 - Number(row.commission_rate ?? fallbackCommission)))), 0);
   const paid = ledger.reduce((sum, row) => sum + (Number(row.payout_paid_amount || 0) || (['Paid', 'paid'].includes(String(row.payout_status || '')) ? Number(row.artist_payout || 0) : 0)), 0);
   const pending = Math.max(0, earnings - paid);
-  const gradeNames = ['The Cotton Sheet', 'The Etching Frame', 'The Daguerre Canvas', 'The Baryta Floating Edition', 'The Sovereign Museum Edition (Single Edition 1 of 1)'];
-  const gradeAmounts = photographyPayouts.length ? photographyPayouts : [1000, 2000, 3500, 6000, 9500].map((artist_payout, index) => ({ grade: index + 1, artist_payout }));
   return showLedger ? <section id="earnings" className="mt-8">
     <div className="flex flex-wrap items-end justify-between gap-3"><div><p className="eyebrow flex items-center gap-2"><Wallet size={13}/> Private Creator earnings &amp; payouts</p><h2 className="mt-2 font-display text-3xl">Your sales &amp; net payout ledger</h2></div>{!isPhotographer && <span className="pill">Artist share {isFoundingArtist ? 80 : 75}% · Platform share {isFoundingArtist ? 20 : 25}%</span>}</div>
-    {isPhotographer && <div className="mt-4 rounded-2xl border border-[#D5C5AA] bg-[#F9F4EA] p-4"><p className="eyebrow">Your guaranteed Grade I–V artist payouts</p><div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-5">{gradeAmounts.map((grade, index) => <div key={grade.grade || index} className="rounded-xl bg-white/80 p-3"><p className="text-[10px] font-bold uppercase tracking-wider">Grade {['I','II','III','IV','V'][(Number(grade.grade) || index + 1) - 1]}</p><p className="mt-1 text-xs text-muted">{gradeNames[(Number(grade.grade) || index + 1) - 1]}</p><p className="mt-2 font-display text-xl text-clay">{money(grade.artist_payout)}</p></div>)}</div></div>}
     <div className={`mt-4 grid gap-3 ${isPhotographer ? 'sm:grid-cols-2 lg:grid-cols-3' : 'sm:grid-cols-2 lg:grid-cols-4'}`}>
       <div className="rounded-2xl border border-[#D5C5AA] bg-[#F9F4EA] p-5"><p className="eyebrow">Gross artwork sales</p><p className="mt-2 font-display text-3xl">{money(gross)}</p></div>
       {!isPhotographer && <div className="rounded-2xl border border-[#D5C5AA] bg-[#F9F4EA] p-5"><p className="eyebrow">Platform share</p><p className="mt-2 font-display text-3xl">{money(totalFee)}</p></div>}
