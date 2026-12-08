@@ -23,7 +23,7 @@ const createEmptyBundleDraft = () => ({
   category: 'Photography',
   mode: 'series',
   minimum_quantity: '2',
-  discount_percent: '10',
+  discount_percent: '0',
   availability_mode: 'individual_and_bundle',
   enabled: false,
   starts: '',
@@ -360,9 +360,9 @@ export default function OwnerCommerceSettings({ paintings = [], initialView = 'p
   function resetDiscount() {
     if (discountScope === 'artwork' && !selectedDiscountArtwork) return;
     const resetValues = discountScope === 'artwork'
-      ? { scope: 'artwork', category: discountCategory, painting_id: selectedDiscountArtwork.id, remove_discount_override: true }
+      ? { scope: 'artwork', category: discountCategory, painting_id: selectedDiscountArtwork.id, discount_enabled: false, discount_percent: 0, discount_starts_at: null, discount_ends_at: null }
       : { scope: 'global', category: discountCategory, discount_enabled: false, discount_percent: 0, discount_starts_at: null, discount_ends_at: null };
-    save(resetValues, 'discount', 'Discount reset.');
+    save(resetValues, 'discount', 'Discount reset to 0% and switched OFF.');
   }
 
   function saveRelease() {
@@ -514,7 +514,11 @@ export default function OwnerCommerceSettings({ paintings = [], initialView = 'p
         <label className="label">End date &amp; time<input className="field mt-1" type="datetime-local" value={discount.ends} onChange={(event) => setDiscount((current) => ({ ...current, ends: event.target.value }))}/></label>
       </div>
       <div className="mt-4 flex flex-wrap items-center justify-between gap-3"><label className="inline-flex items-center gap-3 text-xs font-semibold"><input type="checkbox" checked={discount.enabled} onChange={(event) => setDiscount((current) => ({ ...current, enabled: event.target.checked }))} className="h-4 w-4 accent-[#C69249]"/> Discount ON</label><div className="flex gap-2"><button type="button" className="btn-secondary" disabled={Boolean(busy) || (discountScope === 'artwork' && !selectedDiscountArtwork)} onClick={resetDiscount}>Reset / Remove</button><button type="button" className="btn-primary" disabled={Boolean(busy) || (discountScope === 'artwork' && !selectedDiscountArtwork)} onClick={saveDiscount} aria-busy={busy === 'discount'}>{spin('discount')} {busy === 'discount' ? 'Saving…' : 'SAVE & LOCK DISCOUNT'}</button></div></div>
-      <p className="mt-3 text-[10px] leading-5 text-muted">Painting discounts are capped at the platform commission margin; the Painter's original guaranteed payout remains unchanged. Photography discounts do not reduce the Photographer's fixed payout. Only active date windows are advertised or charged.</p>
+      <p className="mt-3 text-[10px] leading-5 text-muted">Painting discounts are capped at the platform commission margin; the Painter's original guaranteed payout remains unchanged. Photography discounts do not reduce the Photographer's fixed payout. Only active date windows are advertised or charged. A 0% setting never produces a discount badge or crossed-out price.</p>
+      <div className="mt-5 border-t border-[#D5C5AA] pt-4">
+        <div className="flex flex-wrap items-center justify-between gap-2"><div><p className="eyebrow">Individual artwork overrides</p><h4 className="font-display text-lg">Currently Active Artwork Discounts</h4></div><span className="text-[10px] text-muted">{snapshot.artworks.filter((item) => { const settings = item.settings || {}; const enabled = settings.discount_enabled !== null && settings.discount_enabled !== undefined ? Boolean(settings.discount_enabled) : Boolean(snapshot.global.discount_enabled); const percent = Number(settings.discount_percent ?? snapshot.global.discount_percent ?? 0); const start = settings.discount_starts_at ?? snapshot.global.discount_starts_at; const end = settings.discount_ends_at ?? snapshot.global.discount_ends_at; const now = Date.now(); return enabled && percent > 0 && (!start || new Date(start).getTime() <= now) && (!end || new Date(end).getTime() >= now); }).length} active</span></div>
+        <div className="mt-3 grid gap-2">{snapshot.artworks.filter((item) => { const settings = item.settings || {}; const hasOverride = settings.discount_enabled !== null && settings.discount_enabled !== undefined; const enabled = hasOverride ? Boolean(settings.discount_enabled) : Boolean(snapshot.global.discount_enabled); const percent = Number(settings.discount_percent ?? snapshot.global.discount_percent ?? 0); const start = settings.discount_starts_at ?? snapshot.global.discount_starts_at; const end = settings.discount_ends_at ?? snapshot.global.discount_ends_at; const now = Date.now(); return hasOverride && enabled && percent > 0 && (!start || new Date(start).getTime() <= now) && (!end || new Date(end).getTime() >= now); }).map((item) => <article key={item.id} className="flex flex-wrap items-center gap-3 rounded-xl border border-[#D5C5AA] bg-white/70 p-3"><div className="min-w-0 flex-1"><p className="text-xs font-semibold">{item.title || 'Untitled artwork'} · {Number(item.settings.discount_percent || 0)}% OFF</p><p className="mt-1 text-[10px] text-muted">{item.category} · {item.artist_name || 'Artist'} · artwork-level override</p></div><button type="button" className="btn-secondary" disabled={Boolean(busy)} onClick={() => save({ scope: 'artwork', category: item.category === 'Painting' ? 'painting' : 'photography', painting_id: item.id, discount_enabled: false, discount_percent: 0, discount_starts_at: null, discount_ends_at: null }, 'discount', `Discount for ${item.title || 'artwork'} reset to 0%.`)}>Reset to 0%</button></article>)}{!snapshot.artworks.some((item) => { const settings = item.settings || {}; const hasOverride = settings.discount_enabled !== null && settings.discount_enabled !== undefined; const enabled = hasOverride ? Boolean(settings.discount_enabled) : Boolean(snapshot.global.discount_enabled); const percent = Number(settings.discount_percent ?? snapshot.global.discount_percent ?? 0); const start = settings.discount_starts_at ?? snapshot.global.discount_starts_at; const end = settings.discount_ends_at ?? snapshot.global.discount_ends_at; const now = Date.now(); return hasOverride && enabled && percent > 0 && (!start || new Date(start).getTime() <= now) && (!end || new Date(end).getTime() >= now); }) && <p className="rounded-xl border border-dashed border-[#D5C5AA] p-3 text-xs text-muted">No active individual artwork discounts. Global discounts are managed separately above.</p>}</div>
+      </div>
 
       </>}
     </section>

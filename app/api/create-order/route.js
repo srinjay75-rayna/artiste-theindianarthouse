@@ -62,6 +62,7 @@ export async function POST(request) {
     const photographyFormatById = new Map(requestedItems.map((item) => [String(item.paintingId || item.id || '').trim(), String(item.photography_presentation_format || '')]));
     const photographyFrameMetaById = new Map(requestedItems.map((item) => [String(item.paintingId || item.id || '').trim(), { id:String(item.frame_finish_id || ''), category:String(item.frame_catalogue_category || ''), imageUrl:String(item.frame_finish_image_url || ''), sizeLabel:String(item.edition_size || '') }]));
     const photographyFrameById = new Map(requestedItems.map((item) => [String(item.paintingId || item.id || '').trim(), { id:String(item.frame_finish_id || ''), category:String(item.frame_catalogue_category || ''), imageUrl:String(item.frame_finish_image_url || ''), name: String(item.frame_finish_name || '').trim(), color: String(item.frame_finish_color || '').trim(), innerLip: String(item.frame_finish_inner_lip || '').trim(), profile: String(item.frame_finish_profile || '').trim() }]));
+    const presentationKeyById = new Map(requestedItems.map((item) => [String(item.paintingId || item.id || '').trim(), String(item.presentation_key || '').trim().toLowerCase()]));
     if (!ids.length || ids.length > 20 || ids.some((id) => !/^[0-9a-f-]{20,40}$/i.test(id))) {
       return NextResponse.json({ error: 'Your cart is empty or contains an invalid artwork.' }, { status: 400 });
     }
@@ -70,7 +71,7 @@ export async function POST(request) {
     const [{ data: profile, error: profileError }, { data: paintings, error: paintingError }] = await Promise.all([
       supabase.from('profiles').select('*').eq('id', user.id).maybeSingle(),
       supabase.from('paintings')
-        .select('id,title,medium,dimensions,price,weight_kg,length_cm,breadth_cm,height_cm,image_url,is_sold,is_approved,stock_quantity,artist_id,artist_name,category,edition_details,print_details,description,framed_status,certificate_id,gallery_images,high_res_storage_path,master_storage_paths,delivery_format,delivery_format_other,packing_mode,artist_fee_grade_1,grade_1_artist_fee,print_lab_managed,host_profit_markup_pct')
+        .select('id,title,medium,dimensions,price,weight_kg,length_cm,breadth_cm,height_cm,image_url,is_sold,is_approved,stock_quantity,artist_id,artist_name,category,edition_details,print_details,description,framed_status,certificate_id,gallery_images,high_res_storage_path,master_storage_paths,delivery_format,delivery_format_other,packing_mode,artist_fee_grade_1,grade_1_artist_fee,print_lab_managed,host_profit_markup_pct,presentation_options')
         .in('id', ids).eq('is_sold', false).gt('stock_quantity', 0).eq('is_approved', true),
     ]);
     if (profileError) throw profileError;
@@ -221,10 +222,20 @@ export async function POST(request) {
         }
         if (!/^\d{6}$/.test(String(artist.pickup_pincode || ''))) throw new Error(`The Artist “${artist.artist_name}” has not completed a valid pickup PIN code.`);
         const commissionRate = Number(artist.commission_rate ?? (artist.is_founding_artist ? 0.20 : 0.25));
+        let selectedPresentation = null;
+        let baseArtworkPrice = Number(painting.price);
+        if (painting.category !== 'Photography' && painting.presentation_options && Array.isArray(painting.presentation_options.options) && painting.presentation_options.options.length) {
+          const available = validatePaintingPresentationOptions(painting.presentation_options, { framed_status: painting.framed_status, delivery_format: painting.delivery_format, delivery_format_other: painting.delivery_format_other, price: painting.price });
+          selectedPresentation = available.options.find((option) => option.key === (presentationKeyById.get(String(painting.id)) || available.default_key));
+          if (!selectedPresentation) return NextResponse.json({ error: `The selected presentation for “${painting.title}” is no longer available. Refresh your cart.` }, { status: 409 });
+          baseArtworkPrice = selectedPresentation.price;
+        }
         const discountSettings = effectivePaintingDiscountSettings(globalCommerce || {}, paintingDiscountMap.get(String(painting.id)) || {});
-        const paintingPricing = painting.category === 'Photography' ? null : calculatePaintingDiscountedPrice(painting.price, commissionRate, discountSettings, new Date(), painting.host_profit_markup_pct);
+        const paintingPricing = painting.category === 'Photography' ? null : calculatePaintingDiscountedPrice(baseArtworkPrice, commissionRate, discountSettings, new Date(), painting.host_profit_markup_pct);
         return {
-          ...painting, ...(paintingPricing ? { price: paintingPricing.collector_price, paintingPricing } : {}),
+          ...painting,
+          ...(selectedPresentation ? { framed_status: selectedPresentation.framed_status, delivery_format: selectedPresentation.delivery_format, delivery_format_other: selectedPresentation.delivery_format_other, presentation_key: selectedPresentation.key, presentation_label: selectedPresentation.label } : {}),
+          ...(paintingPricing ? { price: paintingPricing.collector_price, paintingPricing } : {}),
           artist_name: artist.artist_name, creator_role: artist.creator_role || 'Painter',
           is_founding_artist: Boolean(artist.is_founding_artist), commission_rate: commissionRate,
           pickup_pincode: artist.pickup_pincode, pickup_location: artist.pickup_location || process.env.SHIPROCKET_PICKUP_LOCATION || 'Primary',
@@ -307,7 +318,7 @@ export async function POST(request) {
           framing_specs: item.selectedPhotographyGrade?.framing || '',
           photography_artist_fee: item.photographyPricing?.artist_payout || null,
           print_lab_managed: Boolean(item.print_lab_managed),
-          delivery_format: item.delivery_format || '', delivery_format_other: item.delivery_format_other || '',
+          delivery_format: item.delivery_format || '', delivery_format_other: item.delivery_format_other || '', presentation_key: item.presentation_key || '', presentation_label: item.presentation_label || '',
           packing_mode: item.print_lab_managed ? 'print_lab' : (item.packing_mode || 'self'),
           partner_packing_amount: money(item.partner_packing_amount), price: money(item.price),
           bundle_discount_amount: money(item.bundleDiscountAmount), bundle_discount_percent: money(item.bundleDiscountPercent), bundle_discount_rule_id: item.bundleDiscountRuleId || null, bundle_discount_name: item.bundleDiscountName || '',
@@ -344,10 +355,12 @@ export async function POST(request) {
         framed_status: painting.framed_status || 'Unframed',
         delivery_format: painting.delivery_format || 'Stretched Canvas (Gallery-Wrapped, Unframed)',
         delivery_format_other: painting.delivery_format_other || '',
+        presentation_key: painting.presentation_key || '',
+        presentation_label: painting.presentation_label || '',
         packing_mode: isPhotographerPrint ? 'print_lab' : (painting.packing_mode || 'self'),
         partner_packing_amount: money(painting.partner_packing_amount),
         pickup_snapshot: { pickup_contact_name: painting.dispatchSnapshot?.pickup_contact_name || painting.artist_name || 'Artiste™ Studio', artist_name: painting.artist_name || 'Artiste™ Studio', pickup_phone: painting.dispatchSnapshot?.pickup_phone || '', pickup_address: painting.dispatchSnapshot?.pickup_address || '', pickup_landmark: painting.dispatchSnapshot?.pickup_landmark || '', pickup_locality: painting.dispatchSnapshot?.pickup_locality || '', pickup_city: painting.dispatchSnapshot?.pickup_city || '', pickup_state: painting.dispatchSnapshot?.pickup_state || '', pickup_pincode: painting.pickup_pincode, pickup_location: painting.pickup_location || '', partner_type: painting.dispatchSnapshot?.partner_type || '' },
-        certificate_id: painting.certificate_id || '',
+        certificate_id: isPhotographerPrint ? (painting.certificate_id || '') : '',
         price,
         platform_fee: platformFee,
         artist_payout: isPhotographerPrint ? money(painting.photographyPricing.artist_payout) : (painting.paintingPricing ? money(painting.paintingPricing.artist_payout) : money(price - platformFee)),

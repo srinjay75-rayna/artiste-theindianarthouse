@@ -27,6 +27,7 @@ export async function POST(request) {
     const supabase = requireServiceRole();
     const artist = await findCurrentArtist(supabase, user);
     if (!artist) return NextResponse.json({ error: 'Artist profile not found.' }, { status: 404 });
+    if (artist.creator_role !== 'Photographer') return NextResponse.json({ error: 'Certificates of Authenticity are issued only for Fine-Art Photography.' }, { status: 403 });
     if (artist.is_suspended || !(await isArtistFoundingApproved(supabase, artist))) {
       return NextResponse.json({ error: 'Signature upload is available after Artist Studio approval.' }, { status: 403 });
     }
@@ -67,6 +68,7 @@ export async function DELETE(request) {
     const supabase = requireServiceRole();
     const artist = await findCurrentArtist(supabase, user);
     if (!artist) return NextResponse.json({ error: 'Artist profile not found.' }, { status: 404 });
+    if (artist.creator_role !== 'Photographer') return NextResponse.json({ error: 'Certificates of Authenticity are issued only for Fine-Art Photography.' }, { status: 403 });
     if (artist.signature_storage_path) {
       const { error: removeError } = await supabase.storage.from('coa-assets').remove([artist.signature_storage_path]);
       if (removeError) throw removeError;

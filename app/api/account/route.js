@@ -72,7 +72,7 @@ export async function GET(request) {
         price: item.price, image_url: item.image_url, artist_name: item.artist_name,
         category: item.category, creator_role: item.creator_role, print_lab_managed: Boolean(item.print_lab_managed),
         edition_grade: item.edition_grade, edition_number: item.edition_number, edition_total: item.edition_total,
-        coa_serial: item.coa_serial || item.certificate_id || '',
+        coa_serial: item.category === 'Photography' && item.print_lab_managed ? (item.coa_serial || item.certificate_id || '') : '',
         archival_print_requested: Boolean(item.archival_print_requested), framed_status: item.framed_status || 'Unframed',
       })) : [],
     }));

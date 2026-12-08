@@ -3,6 +3,7 @@ import { isAdminRequest } from '@/lib/admin-auth';
 import { requireServiceRole } from '@/lib/supabase';
 import { sanitisePhotographyGradeConfig, validatePhotographyGradeConfig } from '@/lib/photography-grade-config';
 import { defaultMasterGradationMatrix, defaultPhotographyFrameCatalogue, defaultPhotographyProfitEngine, sanitiseMasterGradationMatrix, sanitisePhotographyFrameCatalogue, sanitisePhotographyProfitEngine, validateMasterGradation } from '@/lib/photography-master-gradation';
+import { effectiveDiscountSettings, isDiscountCurrentlyActive } from '@/lib/photography-commerce';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -29,9 +30,9 @@ export async function GET(request) {
     const artworkSettings = new Map();
     const ids = (artworks || []).map((row) => row.id);
     if (ids.length) {
-      const { data, error } = await supabase.from('photography_artwork_settings').select('painting_id,grade_config_overrides').in('painting_id', ids);
+      const { data, error } = await supabase.from('photography_artwork_settings').select('painting_id,grade_config_overrides,discount_enabled,discount_percent,discount_starts_at,discount_ends_at').in('painting_id', ids);
       if (error) throw error;
-      for (const row of data || []) artworkSettings.set(String(row.painting_id), row.grade_config_overrides || {});
+      for (const row of data || []) artworkSettings.set(String(row.painting_id), row);
     }
     return NextResponse.json({
       config,
@@ -40,7 +41,19 @@ export async function GET(request) {
       frameCatalogue: sanitisePhotographyFrameCatalogue(settings?.photography_frame_catalogue),
       locked: Boolean(settings?.photography_grade_config_locked),
       grade5Unlocked: Boolean(settings?.grade_5_unlocked),
-      artworks: (artworks || []).map((row) => { const artist = artistsById.get(String(row.artist_id)) || {}; return { ...row, creator_role: artist.creator_role || 'Photographer', artist_base_fee: Number(artist.grade_1_artist_fee || 1000), experience_years_15_plus: Boolean(artist.experience_years_15_plus), grade_config_overrides: artworkSettings.get(String(row.id)) || {} }; }),
+      artworks: (artworks || []).map((row) => {
+        const artist = artistsById.get(String(row.artist_id)) || {};
+        const savedArtworkSettings = artworkSettings.get(String(row.id)) || {};
+        const discount = effectiveDiscountSettings({ global: settings || {}, artwork: savedArtworkSettings });
+        return {
+          ...row,
+          creator_role: artist.creator_role || 'Photographer',
+          artist_base_fee: Number(artist.grade_1_artist_fee || 1000),
+          experience_years_15_plus: Boolean(artist.experience_years_15_plus),
+          grade_config_overrides: savedArtworkSettings.grade_config_overrides || {},
+          active_discount_percent: isDiscountCurrentlyActive(discount) ? Number(discount.percent || 0) : 0,
+        };
+      }),
     }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (error) {
     return NextResponse.json({ error: error.message || 'Could not load the photography grades controller.' }, { status: 500 });

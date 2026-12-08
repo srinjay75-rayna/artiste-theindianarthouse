@@ -99,7 +99,7 @@ export async function GET(request, { params }) {
       delivery_format: item.delivery_format || 'Stretched Canvas (Gallery-Wrapped, Unframed)',
       delivery_format_other: item.delivery_format_other || '',
       packing_mode: item.packing_mode || 'self',
-      certificate_id: item.certificate_id || '',
+      certificate_id: item.category === 'Photography' && item.print_lab_managed ? (item.certificate_id || '') : '',
       description: item.description || '',
       quantity: Number(item.quantity || 1),
       medium: item.medium || '',
@@ -113,7 +113,7 @@ export async function GET(request, { params }) {
       edition_size: item.edition_size || '',
       edition_number: Number(item.edition_number || 0) || null,
       edition_total: Number(item.edition_total || item.edition_limit || 0) || null,
-      coa_serial: item.coa_serial || item.certificate_id || '',
+      coa_serial: item.category === 'Photography' && item.print_lab_managed ? (item.coa_serial || item.certificate_id || '') : '',
       substrate_specs: item.substrate_specs || '',
       framing_specs: item.framing_specs || '',
       print_lab_managed: Boolean(item.print_lab_managed),
@@ -138,7 +138,7 @@ export async function GET(request, { params }) {
       const certificateByItem = new Map((certificateRows || []).map((row) => [String(row.order_item_id), row]));
       for (const item of safeItems) {
         const certificate = certificateByItem.get(String(item.id || ''));
-        if (!certificate?.storage_path) continue;
+        if (item.category !== 'Photography' || !item.print_lab_managed || !certificate?.storage_path) continue;
         const { data: signed, error: signedError } = await supabase.storage.from('coa-assets')
           .createSignedUrl(certificate.storage_path, 60 * 60, { download: `COA-${certificate.serial_no}.pdf` });
         if (!signedError && signed?.signedUrl) {

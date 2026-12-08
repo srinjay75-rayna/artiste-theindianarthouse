@@ -6,6 +6,7 @@ import { applyConfiguredPhotographyRetail, effectiveDiscountSettings, effectiveH
 import { calculatePaintingDiscountedPrice, effectivePaintingDiscountSettings } from '@/lib/painting-commerce';
 import { applyCuratedBundleDiscounts } from '@/lib/bundle-discounts';
 import { calculateMasterGradationPrice, sanitiseMasterGradationMatrix } from '@/lib/photography-master-gradation';
+import { validatePaintingPresentationOptions } from '@/lib/artist-presentation';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -23,7 +24,7 @@ export async function POST(request) {
     const requestMap = new Map(requested.map((item) => [String(item.paintingId || item.id || '').trim(), item]));
     const supabase = requireServiceRole();
     const [{ data: paintings, error: paintingsError }, { data: global, error: globalError }, { data: bundles, error: bundlesError }] = await Promise.all([
-      supabase.from('paintings').select('id,title,price,is_approved,is_sold,stock_quantity,artist_id,category,artist_fee_grade_1,grade_1_artist_fee,host_profit_markup_pct').in('id', ids),
+      supabase.from('paintings').select('id,title,price,is_approved,is_sold,stock_quantity,artist_id,category,artist_fee_grade_1,grade_1_artist_fee,host_profit_markup_pct,presentation_options,framed_status,delivery_format,delivery_format_other').in('id', ids),
       supabase.from('photography_global_settings').select('*').eq('id', 1).maybeSingle(),
       supabase.from('curated_bundle_discounts').select('*').eq('enabled', true),
     ]);
@@ -82,10 +83,19 @@ export async function POST(request) {
         if (!pricing) throw new Error('The selected photography price is unavailable.');
         return { ...painting, category: 'Photography', creator_role: 'Photographer', price: pricing.collector_price, photographyPricing: pricing };
       }
+      const requestItem = requestMap.get(String(painting.id)) || {};
+      let selectedPresentation = null;
+      let baseArtworkPrice = Number(painting.price);
+      if (painting.presentation_options && Array.isArray(painting.presentation_options.options) && painting.presentation_options.options.length) {
+        const available = validatePaintingPresentationOptions(painting.presentation_options, { framed_status: painting.framed_status, delivery_format: painting.delivery_format, delivery_format_other: painting.delivery_format_other, price: painting.price });
+        selectedPresentation = available.options.find((option) => option.key === String(requestItem.presentation_key || available.default_key));
+        if (!selectedPresentation) throw new Error(`Choose an available presentation for “${painting.title}”.`);
+        baseArtworkPrice = selectedPresentation.price;
+      }
       const rate = Number(artist.commission_rate ?? (artist.is_founding_artist ? 0.20 : 0.25));
       const settings = effectivePaintingDiscountSettings(global || {}, paintingMap.get(String(painting.id)) || {});
-      const pricing = calculatePaintingDiscountedPrice(painting.price, rate, settings, new Date(), painting.host_profit_markup_pct);
-      return { ...painting, category: painting.category || 'Painting', creator_role: artist.creator_role || 'Painter', price: pricing.collector_price, paintingPricing: { ...pricing, platform_fee: pricing.platform_fee } };
+      const pricing = calculatePaintingDiscountedPrice(baseArtworkPrice, rate, settings, new Date(), painting.host_profit_markup_pct);
+      return { ...painting, ...(selectedPresentation ? { framed_status: selectedPresentation.framed_status, delivery_format: selectedPresentation.delivery_format, delivery_format_other: selectedPresentation.delivery_format_other, presentation_key: selectedPresentation.key, presentation_label: selectedPresentation.label } : {}), category: painting.category || 'Painting', creator_role: artist.creator_role || 'Painter', price: pricing.collector_price, paintingPricing: { ...pricing, platform_fee: pricing.platform_fee } };
     });
 
     const priced = applyCuratedBundleDiscounts(enriched, bundles || []);
@@ -100,6 +110,10 @@ export async function POST(request) {
         bundle_discount_amount: money(item.bundleDiscountAmount || 0),
         bundle_discount_percent: money(item.bundleDiscountPercent || 0),
         bundle_discount_name: item.bundleDiscountName || '',
+        presentation_key: item.presentation_key || '',
+        presentation_label: item.presentation_label || '',
+        framed_status: item.framed_status || '',
+        delivery_format: item.delivery_format || '',
       };
       subtotal += finalPrice;
     }

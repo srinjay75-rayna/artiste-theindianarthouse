@@ -4,6 +4,7 @@ import { requireServiceRole } from '@/lib/supabase';
 import { getUserFromRequest } from '@/lib/auth-server';
 import { isArtistFoundingApproved } from '@/lib/artist-approval';
 import { calculatePhotographyGrade, validateGradeOneArtistFee } from '@/lib/pricingEngine';
+import { PAINTING_DELIVERY_FORMATS, validateArtistVideoUrls, validatePaintingPresentationOptions } from '@/lib/artist-presentation';
 
 export const runtime = 'nodejs';
 const IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/avif', 'image/tiff']);
@@ -114,17 +115,51 @@ export async function POST(request) {
     const title = String(body.title || '').trim();
     const medium = photographerStudio ? 'Fine-Art Photography' : String(body.medium || '').trim();
     const description = String(body.description || '').trim().slice(0, 3000);
-    const framedStatus = photographerStudio ? 'Unframed' : (body.framed_status === 'Framed' ? 'Framed' : 'Unframed');
-    if (!photographerStudio && framedStatus === 'Framed' && galleryImages.length < 2) {
-      return NextResponse.json({ error: 'A framed painting requires two photos: first the clean artwork, then the actual framed painting.' }, { status: 400 });
+    const deliveryFormats = PAINTING_DELIVERY_FORMATS;
+    let presentationOptions = null;
+    let framedStatus = photographerStudio ? 'Unframed' : (body.framed_status === 'Framed' ? 'Framed' : 'Unframed');
+    let deliveryFormat = photographerStudio ? 'Rolled Canvas (Unstretched, Shipped in Protective Tube)' : String(body.delivery_format || deliveryFormats[0]).trim();
+    let deliveryFormatOther = String(body.delivery_format_other || '').trim().slice(0, 160);
+    if (!photographerStudio) {
+      try {
+        presentationOptions = validatePaintingPresentationOptions(body.presentation_options, { framed_status: framedStatus, delivery_format: deliveryFormat, delivery_format_other: deliveryFormatOther, price: body.price });
+      } catch (presentationError) { return NextResponse.json({ error: presentationError.message }, { status: 400 }); }
+      const defaultPresentation = presentationOptions.options.find((option) => option.key === presentationOptions.default_key);
+      framedStatus = defaultPresentation.framed_status;
+      deliveryFormat = defaultPresentation.delivery_format;
+      deliveryFormatOther = defaultPresentation.delivery_format_other;
+      body.price = String(defaultPresentation.price);
     }
-    const deliveryFormats = ['Stretched Canvas (Gallery-Wrapped, Unframed)', 'Framed Artwork (Canvas or Paper, Ready to Hang)', 'Rolled Canvas (Unstretched, Shipped in Protective Tube)', 'Unframed Fine-Art Paper / Print (Flat or Tube)', 'Rigid Panel / Canvas Board / Wood / Metal', 'Other (Specify exact format)'];
-    const deliveryFormat = photographerStudio ? deliveryFormats[3] : String(body.delivery_format || deliveryFormats[0]).trim();
-    const deliveryFormatOther = String(body.delivery_format_other || '').trim().slice(0, 160);
     const packingMode = photographerStudio ? 'self' : String(body.packing_mode || 'self').trim();
     if (!deliveryFormats.includes(deliveryFormat)) return NextResponse.json({ error: 'Choose a supported artwork presentation format.' }, { status: 400 });
     if (deliveryFormat === 'Other (Specify exact format)' && !deliveryFormatOther) return NextResponse.json({ error: 'Specify the exact presentation and packing format.' }, { status: 400 });
     if (!['self', 'partner'].includes(packingMode)) return NextResponse.json({ error: 'Choose self-packing or Ganesh partner packing.' }, { status: 400 });
+
+    let videoUrls = [];
+    let seriesCollection = '';
+    let captureLocation = '';
+    let captureYear = null;
+    let cameraCaptureNotes = '';
+    let photoOrientation = '';
+    let editionCap = null;
+    try {
+      videoUrls = validateArtistVideoUrls(body.video_urls);
+      if (photographerStudio) {
+        seriesCollection = String(body.series_collection || '').trim().slice(0, 160);
+        captureLocation = String(body.capture_location || '').trim().slice(0, 180);
+        cameraCaptureNotes = String(body.camera_capture_notes || '').trim().slice(0, 1000);
+        photoOrientation = String(body.photo_orientation || '').trim().toLowerCase();
+        if (photoOrientation && !['portrait', 'landscape', 'square', 'panoramic'].includes(photoOrientation)) throw new Error('Choose Portrait, Landscape, Square or Panoramic orientation.');
+        if (body.capture_year !== undefined && String(body.capture_year).trim() !== '') {
+          captureYear = Number(body.capture_year);
+          if (!Number.isInteger(captureYear) || captureYear < 1800 || captureYear > 3000) throw new Error('Enter a valid capture year.');
+        }
+        if (body.edition_cap !== undefined && String(body.edition_cap).trim() !== '') {
+          editionCap = Number(body.edition_cap);
+          if (!Number.isInteger(editionCap) || editionCap < 1 || editionCap > 10000) throw new Error('Edition cap must be a whole number from 1 to 10,000.');
+        }
+      }
+    } catch (metadataError) { return NextResponse.json({ error: metadataError.message }, { status: 400 }); }
 
     const numeric = {};
     let artistFeeGrade1 = null;
@@ -166,9 +201,13 @@ export async function POST(request) {
     const { data, error } = await supabase.from('paintings').insert({
       title, medium, dimensions, artwork_width_cm: artworkWidthCm, artwork_height_cm: artworkHeightCm, description, framed_status: framedStatus, delivery_format: deliveryFormat, delivery_format_other: deliveryFormatOther,
       packing_mode: packingMode, gallery_images: galleryImages,
+      presentation_options: photographerStudio ? {} : presentationOptions,
+      video_urls: videoUrls,
+      series_collection: seriesCollection, capture_location: captureLocation, capture_year: captureYear,
+      camera_capture_notes: cameraCaptureNotes, photo_orientation: photoOrientation, edition_cap: editionCap,
       framed_image_url: framedStatus === 'Framed' ? galleryImages[1] : null,
       framed_storage_path: framedStatus === 'Framed' ? masterPaths[1] : null,
-      certificate_id: `ART-COA-${crypto.randomUUID().replaceAll('-', '').slice(0, 12).toUpperCase()}`,
+      certificate_id: photographerStudio ? `ART-COA-${crypto.randomUUID().replaceAll('-', '').slice(0, 12).toUpperCase()}` : null,
       category, ...numeric, image_url: galleryImages[0], stock_quantity: stockQuantity,
       high_res_storage_path: masterPaths[0], master_storage_paths: masterPaths,
       edition_details: photographerStudio ? 'Limited edition · 30 / 20 / 10 / 5 / 1 copy by grade' : editionDetails,

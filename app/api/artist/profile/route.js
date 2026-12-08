@@ -77,7 +77,7 @@ export async function GET(request) {
         artist = photographerArtist;
       }
       artist = { ...artist, avatar_url: artist.avatar_url || artist.profile_photo_url || '' };
-      if (artist.signature_storage_path) {
+      if (creatorRole === 'Photographer' && artist.signature_storage_path) {
         const { data: signedSignature } = await supabase.storage.from('coa-assets').createSignedUrl(artist.signature_storage_path, 60 * 60);
         artist.signature_preview_url = signedSignature?.signedUrl || '';
       }

@@ -3,9 +3,9 @@
 import { useCallback, useEffect, useState } from 'react';
 import { hostFetch } from '@/lib/host-fetch';
 import ArtworkProfitOverride from '@/components/ArtworkProfitOverride';
+import { calculateMasterGradationPrice } from '@/lib/photography-master-gradation';
 
 const money = (value) => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }).format(Number(value || 0));
-const priceFor = (vendorCost, ratio, markup) => { if (vendorCost === null || vendorCost === undefined || vendorCost === '') return null; const cost = Number(vendorCost); if (!Number.isFinite(cost) || cost < 0) return null; const payout = 1000 * Number(ratio || 1); return { selling: Math.round((cost + payout) * (1 + Number(markup || 0) / 100)), payout }; };
 const localMonthKey = () => { const date = new Date(); return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`; };
 const FORMATS = [
   { key: 'only_print', label: 'Only Print' },
@@ -51,6 +51,7 @@ export default function MasterGradationController() {
   const [savedProfit, setSavedProfit] = useState({ markups: DEFAULT_MARKUPS });
   const [frames, setFrames] = useState({ standard: [], floating_canvas: [] });
   const [artworks, setArtworks] = useState([]);
+  const [previewArtworkId, setPreviewArtworkId] = useState('');
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
@@ -76,6 +77,7 @@ export default function MasterGradationController() {
       setSavedProfit(nextProfit);
       setFrames(data.frameCatalogue || { standard: [], floating_canvas: [] });
       setArtworks(data.artworks || []);
+      setPreviewArtworkId((current) => (data.artworks || []).some((artwork) => String(artwork.id) === String(current)) ? current : (data.artworks?.[0]?.id || ''));
     } catch (loadError) { setError(loadError.message || 'Could not load the Host pricing controller.'); }
     finally { setLoading(false); }
   }, []);
@@ -284,6 +286,28 @@ export default function MasterGradationController() {
     </section>;
   };
 
+  const previewArtwork = artworks.find((artwork) => String(artwork.id) === String(previewArtworkId)) || null;
+  const previewFee = Number(previewArtwork?.artist_base_fee || 1000);
+  const previewDiscount = Number(previewArtwork?.active_discount_percent || 0);
+  const previewMarkupOverride = previewArtwork?.host_profit_markup_pct ?? null;
+  const masterQuote = (substrate, sizeKey, formatKey, profitConfig) => {
+    try {
+      return calculateMasterGradationPrice({
+        matrix,
+        profit: profitConfig,
+        artistBaseFee: previewFee,
+        substrateKey: substrate.key,
+        sizeKey,
+        formatKey,
+        discountPercent: previewDiscount,
+        experienceYears15Plus: Boolean(previewArtwork?.experience_years_15_plus),
+        hostProfitMarkupPercent: previewMarkupOverride,
+      });
+    } catch {
+      return null;
+    }
+  };
+
   if (loading) return <section className="rounded-3xl border border-[#D5C5AA] bg-[#F9F4EA] p-5"><p className="text-sm text-muted">Loading Host Master Gradation Matrix…</p></section>;
   return <section className="rounded-3xl border border-[#D5C5AA] bg-[#F9F4EA] p-5 md:p-6">
     <div className="flex flex-wrap items-start justify-between gap-3"><div><p className="eyebrow">Photo Stop B2B costing · GST-inclusive vendor rates</p><h2 className="mt-1 font-display text-2xl">Master Gradation Matrix &amp; Frame Gallery</h2><p className="mt-1 max-w-3xl text-xs leading-5 text-muted">Five substrates · seven size groups · vendor costs are managed only through the CSV rate-card flow. Photographer fee scaling remains automatic and private.</p></div><span className="pill">Host-only costing</span></div>
@@ -293,6 +317,10 @@ export default function MasterGradationController() {
       <span className="text-[9px] text-muted">Only this CSV flow can change Photo Stop vendor base costs. All vendor rates include 18% GST.</span>
     </div>
     {notice && <p role="status" className="mt-3 rounded-xl bg-green-50 p-3 text-xs text-green-800">{notice}</p>}{error && <p role="alert" className="mt-3 rounded-xl bg-red-50 p-3 text-xs text-red-800">{error}</p>}
+    <div className="mt-4 grid gap-2 rounded-xl border border-[#D5C5AA] bg-white/75 p-3 md:grid-cols-[minmax(240px,1fr)_auto] md:items-end">
+      <label className="label">Exact storefront preview · Photographer / artwork<select className="field mt-1" value={previewArtworkId} onChange={(event) => setPreviewArtworkId(event.target.value)}><option value="">Standard base fee preview · ₹1,000</option>{artworks.map((artwork) => <option key={artwork.id} value={artwork.id}>{artwork.title || 'Untitled photograph'} · {artwork.artist_name || 'Photographer'} · {money(artwork.artist_base_fee || 1000)} Grade I fee</option>)}</select></label>
+      <p className="text-[10px] leading-5 text-muted">{previewArtwork ? `Saved Grade I fee ${money(previewFee)} · fee scale 1 : 2 : 3 : 5 (Grade II Canvas shares Grade II) · active artwork discount ${previewDiscount}%` : 'Select a photograph to preview its saved Grade I fee and individual active discount.'}</p>
+    </div>
 
     <section className="mt-4 rounded-2xl border border-[#CFC0A8] bg-[#FAF5EB] p-4">
       <div className="flex flex-wrap items-start justify-between gap-3"><div><h3 className="font-display text-xl text-[#24332C]">Gloves &amp; Certificates Monthly Expense</h3><p className="mt-1 text-[10px] leading-5 text-muted">Recorded as an operating expense in the Host Profit &amp; Loss statement. It is not included in artwork selling prices.</p></div><div className="flex items-center gap-2"><span className="rounded-full bg-[#24332C] px-2.5 py-1 text-[8px] font-bold tracking-[.14em] text-[#FAF5EB]">{editingExpense ? 'EDITING' : 'LOCKED'}</span><button type="button" className="action-btn" onClick={() => { if (editingExpense) { setExpenseDraft({ gloves: String(expense.white_gloves_expense), certificates: String(expense.gold_foil_certificates_expense) }); setEditingExpense(false); } else { setExpenseDraft({ gloves: String(expense.white_gloves_expense), certificates: String(expense.gold_foil_certificates_expense) }); setEditingExpense(true); setEditingGrades({}); setEditingCategories({ standard: false, floating_canvas: false }); setEditingFrames({}); setFrameDrafts({}); } }}>{editingExpense ? 'CANCEL' : 'EDIT'}</button></div></div>
@@ -311,7 +339,7 @@ export default function MasterGradationController() {
           <button type="button" className="btn-primary" disabled={Boolean(busy)} onClick={() => saveGrade(substrate)}>{busy === `grade-${substrate.key}` ? 'Saving…' : 'SAVE & LOCK GRADE'}</button>
         </div>}
         {!editing && <p className="mt-2 text-xs font-semibold text-[#24332C]">HOST PROFIT MARKUP: {Number(markup)}% · {substrate.active === false ? 'Inactive on storefront' : 'Active on storefront'}</p>}
-        <div className="mt-4 overflow-x-auto"><table className="w-full min-w-[1180px] text-left text-xs"><thead><tr className="border-b border-[#D8C7AA] text-[9px] uppercase tracking-wider text-muted"><th className="p-2">Size</th>{FORMATS.map((format) => <th key={format.key} className="p-2">{format.label}<br/><span className="normal-case font-normal">Vendor cost · saved retail · live retail / profit</span></th>)}</tr></thead><tbody>{(substrate.sizes || []).map((size) => <tr key={size.key} className="border-b border-[#EEE5D9]"><th className="p-2 font-semibold">{size.label}</th>{FORMATS.map((format) => { const cost = size.costs?.[format.key]; const savedMarkup = Number(savedProfit.markups?.[substrate.key] ?? DEFAULT_MARKUPS[substrate.key]); const liveMarkup = Number(markup || 0); const savedQuote = priceFor(cost, substrate.ratio, savedMarkup); const liveQuote = priceFor(cost, substrate.ratio, liveMarkup); return <td key={format.key} className="p-2 align-top">{!savedQuote || !liveQuote ? <span className="inline-block rounded-lg bg-[#EEE5D8] px-2.5 py-2 text-muted">Not offered</span> : <div className="min-w-[190px] rounded-lg border border-[#E4D8C7] bg-white/80 p-2.5 leading-5"><p className="flex justify-between gap-2"><span className="text-muted">PhotoStop cost</span><b>{money(cost)}</b></p><p className="flex justify-between gap-2"><span className="text-muted">Current saved selling</span><b>{money(savedQuote.selling)}</b></p><p className="mt-1 flex justify-between gap-2 border-t border-[#E9DFD1] pt-1"><span className="font-semibold text-[#2F4239]">Live updated selling</span><b className="text-[#2F4239]">{money(liveQuote.selling)}</b></p><p className="flex justify-between gap-2"><span className="text-muted">Net Host profit</span><b>{money(liveQuote.selling - Number(cost) - liveQuote.payout)}</b></p></div>}</td>; })}</tr>)}</tbody></table></div>
+        <div className="mt-4 overflow-x-auto"><table className="w-full min-w-[1180px] text-left text-xs"><thead><tr className="border-b border-[#D8C7AA] text-[9px] uppercase tracking-wider text-muted"><th className="p-2">Size</th>{FORMATS.map((format) => <th key={format.key} className="p-2">{format.label}<br/><span className="normal-case font-normal">Vendor cost · Base MRP · net after active discount</span></th>)}</tr></thead><tbody>{(substrate.sizes || []).map((size) => <tr key={size.key} className="border-b border-[#EEE5D9]"><th className="p-2 font-semibold">{size.label}</th>{FORMATS.map((format) => { const cost = size.costs?.[format.key]; const savedQuote = masterQuote(substrate, size.key, format.key, savedProfit); const liveQuote = masterQuote(substrate, size.key, format.key, profit); return <td key={format.key} className="p-2 align-top">{!savedQuote || !liveQuote ? <span className="inline-block rounded-lg bg-[#EEE5D8] px-2.5 py-2 text-muted">Not offered</span> : <div className="min-w-[205px] rounded-lg border border-[#E4D8C7] bg-white/80 p-2.5 leading-5"><p className="flex justify-between gap-2"><span className="text-muted">PhotoStop cost</span><b>{money(cost)}</b></p><p className="flex justify-between gap-2"><span className="text-muted">Base MRP · saved</span><b>{money(savedQuote.base_sp)}</b></p><p className="flex justify-between gap-2"><span className="text-muted">Net after active discount</span><b>{money(savedQuote.collector_price)}</b></p><p className="mt-1 flex justify-between gap-2 border-t border-[#E9DFD1] pt-1"><span className="font-semibold text-[#2F4239]">Live Base MRP</span><b className="text-[#2F4239]">{money(liveQuote.base_sp)}</b></p><p className="flex justify-between gap-2"><span className="font-semibold text-[#2F4239]">Live net price</span><b className="text-[#2F4239]">{money(liveQuote.collector_price)}</b></p><p className="flex justify-between gap-2"><span className="text-muted">Net Host profit</span><b>{money(liveQuote.host_profit)}</b></p></div>}</td>; })}</tr>)}</tbody></table></div>
         {substrate.key === 'grade_2_canvas' && <p className="mt-2 text-[9px] text-muted">Floating Frame uses the Canvas Gallery Wrap vendor-cost basis; the selected floating finish remains a separate frame catalogue choice.</p>}
       </article>;
     })}</div>
@@ -327,6 +355,6 @@ export default function MasterGradationController() {
       {artworks.length ? <div className="mt-3 grid gap-3 md:grid-cols-2">{artworks.map((artwork) => <article key={artwork.id} className="rounded-xl border border-[#D8C7AA] bg-white/65 p-3"><p className="text-sm font-semibold text-[#24332C]">{artwork.title || 'Untitled photograph'}</p><p className="mt-1 text-[9px] text-muted">{artwork.artist_name || 'Photographer'} · Fine-Art Photography</p><ArtworkProfitOverride artworkId={artwork.id} title={artwork.title} currentValue={artwork.host_profit_markup_pct ?? null} creatorRole="Photographer" pricingContext={{ type: 'photography', matrix, profitEngine: profit, artistBaseFee: artwork.artist_base_fee || 1000, experienceYears15Plus: Boolean(artwork.experience_years_15_plus) }}/></article>)}</div> : <p className="mt-3 text-xs text-muted">No photography artworks are available.</p>}
     </section>
 
-    <div className="mt-5 rounded-xl bg-[#EEE5D8] p-3"><p className="text-[10px] leading-5 text-[#51483F]">Base_SP = ROUND((Vendor_Cost + Photographer_Fee) × (1 + Grade_Margin_Pct / 100)). Photographer fees scale automatically in the background from the Photographer’s saved Grade I fee at 1 : 2 : 2 : 3 : 5, subject to the under-15-years Grade I cap. Gloves and certificates are recorded separately as monthly operating expenses. Vendor costs include 18% GST; GST is not added again. Live Shiprocket shipping is excluded. Every order retains the Artiste™ centre gold-sealed 300–350 GSM COA and white cotton art-handling gloves.</p></div>
+    <div className="mt-5 rounded-xl bg-[#EEE5D8] p-3"><p className="text-[10px] leading-5 text-[#51483F]">Base_SP = ROUND((Vendor_Cost + Photographer_Fee) × (1 + Grade_Margin_Pct / 100)). Photographer fees scale automatically in the background from the Photographer’s saved Grade I fee at 1 : 2 : 3 : 5 (Grade II Canvas shares Grade II), subject to the under-15-years Grade I cap. Gloves and certificates are recorded separately as monthly operating expenses. Vendor costs include 18% GST; GST is not added again. Live Shiprocket shipping is excluded. Fine-Art Photography orders retain the Artiste™ centre gold-sealed 300–350 GSM COA and white cotton art-handling gloves; Original Paintings do not receive photography COAs.</p></div>
   </section>;
 }

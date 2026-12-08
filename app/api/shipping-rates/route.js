@@ -9,6 +9,7 @@ import { calculatePhotographySizePricing, calculateSovereignPhotographyPricing, 
 import { applyConfiguredPhotographyRetail, effectiveDiscountSettings, effectiveHostProfitOverrides, isDiscountCurrentlyActive, isPhotographyGradePurchasable } from '@/lib/photography-commerce';
 import { calculateMasterGradationPrice, sanitiseMasterGradationMatrix } from '@/lib/photography-master-gradation';
 import { enforceRateLimit, rateLimitJsonResponse, readJsonBody } from '@/lib/request-guard';
+import { validatePaintingPresentationOptions } from '@/lib/artist-presentation';
 
 export const runtime = 'nodejs';
 
@@ -25,6 +26,7 @@ export async function POST(request) {
     const exactSizeById = new Map(rawItems.map((item) => [String(item?.paintingId || item?.id || '').trim(), String(item?.edition_size || '')]));
     const substrateById = new Map(rawItems.map((item) => [String(item?.paintingId || item?.id || '').trim(), String(item?.photography_substrate_key || '')]));
     const formatById = new Map(rawItems.map((item) => [String(item?.paintingId || item?.id || '').trim(), String(item?.photography_presentation_format || '')]));
+    const presentationKeyById = new Map(rawItems.map((item) => [String(item?.paintingId || item?.id || '').trim(), String(item?.presentation_key || '').trim().toLowerCase()]));
     const deliveryPincode = String(body.deliveryPincode || '').trim();
     const deliveryCity = String(body.deliveryCity || '').trim();
     const deliveryState = String(body.deliveryState || '').trim();
@@ -33,7 +35,7 @@ export async function POST(request) {
 
     const supabase = requireServiceRole();
     const { data: paintings, error } = await supabase.from('paintings')
-      .select('id,title,price,weight_kg,length_cm,breadth_cm,height_cm,artist_id,artist_name,category,artist_fee_grade_1,grade_1_artist_fee,print_lab_managed,is_sold,is_approved,stock_quantity,delivery_format,delivery_format_other,packing_mode,host_profit_markup_pct')
+      .select('id,title,price,weight_kg,length_cm,breadth_cm,height_cm,artist_id,artist_name,category,artist_fee_grade_1,grade_1_artist_fee,print_lab_managed,is_sold,is_approved,stock_quantity,delivery_format,delivery_format_other,packing_mode,host_profit_markup_pct,presentation_options')
       .in('id', ids).eq('is_sold', false).eq('is_approved', true).gt('stock_quantity', 0);
     if (error) throw error;
     if (!paintings || paintings.length !== ids.length) return NextResponse.json({ error: 'One or more artworks are sold or no longer available.' }, { status: 409 });
@@ -142,7 +144,18 @@ export async function POST(request) {
             pickup_state: partner.state,
           };
         }
-        return { ...painting, weight_kg: actualWeight, artist_name: artist.artist_name, pickup_pincode: artist.pickup_pincode, pickup_location: artist.pickup_location || process.env.SHIPROCKET_PICKUP_LOCATION || 'Primary', pickup_city: artist.city || '', pickup_state: artist.state || '' };
+        let selectedPresentation = null;
+        if (painting.presentation_options && Array.isArray(painting.presentation_options.options) && painting.presentation_options.options.length) {
+          const available = validatePaintingPresentationOptions(painting.presentation_options, { framed_status: painting.framed_status, delivery_format: painting.delivery_format, delivery_format_other: painting.delivery_format_other, price: painting.price });
+          selectedPresentation = available.options.find((option) => option.key === (presentationKeyById.get(String(painting.id)) || available.default_key));
+          if (!selectedPresentation) throw new Error(`Choose an available presentation for “${painting.title}”.`);
+        }
+        return {
+          ...painting,
+          ...(selectedPresentation ? { framed_status: selectedPresentation.framed_status, delivery_format: selectedPresentation.delivery_format, delivery_format_other: selectedPresentation.delivery_format_other, presentation_key: selectedPresentation.key, presentation_label: selectedPresentation.label } : {}),
+          weight_kg: actualWeight, artist_name: artist.artist_name, pickup_pincode: artist.pickup_pincode,
+          pickup_location: artist.pickup_location || process.env.SHIPROCKET_PICKUP_LOCATION || 'Primary', pickup_city: artist.city || '', pickup_state: artist.state || ''
+        };
       }
       const origin = originMap.get(painting.id);
       return { ...painting, weight_kg: actualWeight, pickup_pincode: origin?.pickup_pincode || process.env.PICKUP_PINCODE, pickup_location: origin?.pickup_location || process.env.SHIPROCKET_PICKUP_LOCATION || 'Primary' };

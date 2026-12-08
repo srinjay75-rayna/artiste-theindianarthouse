@@ -74,8 +74,18 @@ const artworkBlank = {
   delivery_format: 'Stretched Canvas (Gallery-Wrapped, Unframed)',
   delivery_format_other: '',
   packing_mode: 'self',
-  artist_fee_grade_1: '',
+  artist_fee_grade_1: '1000',
   photo_aspect_ratio: '',
+  series_collection: '',
+  capture_location: '',
+  capture_year: '',
+  camera_capture_notes: '',
+  photo_orientation: '',
+  edition_cap: '30',
+  video_urls: '',
+  presentation_mode: 'single',
+  unframed_price: '',
+  framed_price: '',
 };
 
 const payoutBlank = {
@@ -268,16 +278,16 @@ export default function ArtistPage() {
      Rendered only inside the authenticated Creator Studio.
   ========================================== */
 
-  const payoutRate = artist?.is_founding_artist ? 0.80 : 0.75;
-  const platformRate = 1 - payoutRate;
+  const payoutRate = 0.80;
+  const platformRate = 0.20;
   const safeAmount = (value) => Math.max(0, Number(value) || 0);
   const marginRate = Math.min(0.80, safeAmount(profitMarginPct) / 100);
   const baseCost = safeAmount(materialCost) + safeAmount(hoursWorked) * safeAmount(hourlyRate) + safeAmount(additionalOverheads);
-  const markedUpArt = marginRate >= 1 ? 0 : baseCost / (1 - marginRate);
-  const suggestedBasePrice = Math.ceil((markedUpArt + safeAmount(packingCost)) / Math.max(0.01, payoutRate));
-  const recommendedListingPrice = suggestedBasePrice;
-  const artistNetPreview = recommendedListingPrice * payoutRate;
-  const platformSharePreview = recommendedListingPrice * platformRate;
+  const artworkValue = Math.round(baseCost * (1 + marginRate));
+  const packingValue = safeAmount(packingCost);
+  const recommendedListingPrice = artworkValue + packingValue;
+  const artistNetPreview = Math.round(artworkValue * 0.80) + packingValue;
+  const platformSharePreview = Math.round(artworkValue * 0.20);
 
   /* ==========================================
      UNIFIED AUTHENTICATED API HELPER
@@ -821,7 +831,7 @@ export default function ArtistPage() {
     event.preventDefault();
     const photographerStudio = artist?.creator_role === 'Photographer';
     const photoLimit = photographerStudio ? 1 : 4;
-    const minimumPhotos = photographerStudio ? 1 : (form.framed_status === 'Framed' ? 2 : 1);
+    const minimumPhotos = 1;
     if (photographerStudio) {
       const gradeOneFee = Number(form.artist_fee_grade_1);
       const maximumFee = artist?.experience_years_15_plus ? 1000000 : 1500;
@@ -835,7 +845,7 @@ export default function ArtistPage() {
       }
     }
     if (photos.length < minimumPhotos || photos.length > photoLimit) {
-      setError(photographerStudio ? 'Choose exactly 1 master photograph for Fine-Art Photography.' : form.framed_status === 'Framed' ? 'A framed painting requires two photos: first the clean artwork, then the actual framed painting.' : 'Choose between 1 and 4 master images for Original Painting.');
+      setError(photographerStudio ? 'Choose exactly 1 master photograph for Fine-Art Photography.' : 'Choose between 1 and 4 master images for Original Painting.');
       return;
     }
     if (photos.some((file) => file.size > 50 * 1024 * 1024)) {
@@ -860,7 +870,26 @@ export default function ArtistPage() {
         artist_id: artist.id,
         category: photographerStudio ? 'Photography' : 'Painting',
         files: uploads,
+        video_urls: String(form.video_urls || '').split(/[\n,]+/).map((url) => url.trim()).filter(Boolean),
       };
+      if (!photographerStudio) {
+        const paired = form.presentation_mode === 'both';
+        const singleKey = form.framed_status === 'Framed' ? 'framed' : 'unframed';
+        payload.presentation_options = paired ? {
+          default_key: 'unframed',
+          options: [
+            { key: 'unframed', label: 'Unframed', framed_status: 'Unframed', delivery_format: form.delivery_format, delivery_format_other: form.delivery_format_other, price: form.unframed_price },
+            { key: 'framed', label: 'Framed', framed_status: 'Framed', delivery_format: 'Framed Artwork (Canvas or Paper, Ready to Hang)', delivery_format_other: '', price: form.framed_price },
+          ],
+        } : {
+          default_key: singleKey,
+          options: [{ key: singleKey, label: form.framed_status, framed_status: form.framed_status, delivery_format: form.delivery_format, delivery_format_other: form.delivery_format_other, price: form.price }],
+        };
+        if (paired) {
+          payload.framed_status = 'Unframed';
+          payload.price = form.unframed_price;
+        }
+      }
       delete payload.dimensions;
       const result = await api('/api/artist/paintings', {
         method: 'POST',
@@ -1028,8 +1057,16 @@ export default function ArtistPage() {
       artwork_width_cm: painting.artwork_width_cm == null ? '' : String(painting.artwork_width_cm),
       artwork_height_cm: painting.artwork_height_cm == null ? '' : String(painting.artwork_height_cm),
       photo_aspect_ratio: painting.photo_aspect_ratio || '',
+      series_collection: painting.series_collection || '',
+      capture_location: painting.capture_location || '',
+      capture_year: painting.capture_year == null ? '' : String(painting.capture_year),
+      camera_capture_notes: painting.camera_capture_notes || '',
+      photo_orientation: painting.photo_orientation || '',
+      edition_cap: painting.edition_cap == null ? '' : String(painting.edition_cap),
+      video_urls: Array.isArray(painting.video_urls) ? painting.video_urls.join('\n') : '',
+      presentation_options: painting.presentation_options && Array.isArray(painting.presentation_options.options) ? JSON.parse(JSON.stringify(painting.presentation_options)) : null,
       framed_status: painting.framed_status || 'Unframed',
-      delivery_format: painting.delivery_format || 'Stretched Canvas (Gallery-Wrapped, Unframed)',
+      delivery_format: painting.delivery_format || 'Canvas Board',
       delivery_format_other: painting.delivery_format_other || '',
       packing_mode: painting.packing_mode || 'self',
       price: String(painting.price || ''),
@@ -1178,14 +1215,14 @@ export default function ArtistPage() {
                 <>
                   <p>✓ Aligned Success (You Earn, We Earn — ₹0 Listing Fees)</p>
                   <p>✓ Your Craft &amp; Story Properly Valued</p>
-                  <p>✓ Museum-Grade Presentation &amp; Gold-Sealed COA</p>
+                  <p>✓ 100% Original Signed Artwork</p>
                   <p>✓ Insured Doorstep Pickup &amp; Delivery Across India</p>
                 </>
               ) : (
                 <>
                   <p>✓ Aligned Success (You Earn, We Earn — ₹0 Listing Fees)</p>
                   <p>✓ Your Effort &amp; Story Properly Valued</p>
-                  <p>✓ Instant Collector Trust &amp; Official Certificate of Authenticity</p>
+                  <p>✓ {(artist?.creator_role || sessionCreatorRole) === 'Photographer' ? 'Instant Collector Trust & Official Certificate of Authenticity' : '100% Original Signed Artwork'}</p>
                   <p>{(artist?.creator_role || sessionCreatorRole) === 'Photographer' ? '✓ Archival Print Lab & Shiprocket Fulfilment' : '✓ Doorstep Courier Pickup Straight From Your Studio'}</p>
                 </>
               )}
@@ -1312,6 +1349,15 @@ export default function ArtistPage() {
                         <label className="label">Story / Description
                           <textarea className="field mt-1 min-h-28" maxLength={3000} required value={form.description} onChange={(e) => setForm((current) => ({ ...current, description: e.target.value }))} placeholder="Share the story, intention and creative process behind this photograph." />
                         </label>
+                        <div className="grid gap-3 sm:grid-cols-2">
+                          <label className="label">Series / Collection<input className="field mt-1" maxLength={160} value={form.series_collection} onChange={(event) => setForm((current) => ({ ...current, series_collection: event.target.value }))} placeholder="Optional series name" /></label>
+                          <label className="label">Location Captured<input className="field mt-1" maxLength={180} value={form.capture_location} onChange={(event) => setForm((current) => ({ ...current, capture_location: event.target.value }))} placeholder="City, region or landscape" /></label>
+                          <label className="label">Year Captured<input className="field mt-1" type="number" min="1800" max="3000" value={form.capture_year} onChange={(event) => setForm((current) => ({ ...current, capture_year: event.target.value }))} placeholder="Year" /></label>
+                          <label className="label">Orientation<select className="field mt-1" value={form.photo_orientation} onChange={(event) => setForm((current) => ({ ...current, photo_orientation: event.target.value }))}><option value="">Select orientation</option><option value="portrait">Portrait</option><option value="landscape">Landscape</option><option value="square">Square</option><option value="panoramic">Panoramic</option></select></label>
+                          <label className="label sm:col-span-2">Camera / Capture Notes<textarea className="field mt-1 min-h-20" maxLength={1000} value={form.camera_capture_notes} onChange={(event) => setForm((current) => ({ ...current, camera_capture_notes: event.target.value }))} placeholder="Camera body, lens, exposure or capture process (optional)" /></label>
+                          <label className="label">Edition Cap<input className="field mt-1" type="number" min="1" max="10000" value={form.edition_cap} onChange={(event) => setForm((current) => ({ ...current, edition_cap: event.target.value }))} /></label>
+                        </div>
+                        <label className="label">Optional video links · one HTTPS URL per line<textarea className="field mt-1 min-h-20" maxLength={10000} value={form.video_urls} onChange={(event) => setForm((current) => ({ ...current, video_urls: event.target.value }))} placeholder="https://…" /></label>
                         <label className="label">High-Resolution / Preview Photos
                           <input id="artist-painting-photo" type="file" accept="image/jpeg,image/png,image/webp,image/avif,image/tiff" required onChange={async (event) => {
                             const selected = Array.from(event.target.files || []).slice(0, 1);
@@ -1334,8 +1380,9 @@ export default function ArtistPage() {
                         </label>
                         <label className="label">Your Desired Artist Fee for Grade I (12 × 18 in · Edition of 30) in ₹
                           <input className="field mt-1" type="number" min="1000" max={artist?.experience_years_15_plus ? 1000000 : 1500} step="1" required value={form.artist_fee_grade_1} onChange={(e) => setForm((current) => ({ ...current, artist_fee_grade_1: e.target.value }))} placeholder="₹1,000 minimum" />
-                          <small className="mt-1 block text-muted">Minimum ₹1,000 · {artist?.experience_years_15_plus ? 'No ₹1,500 experience cap · custom Grade I fee' : 'Maximum ₹1,500 for under 15 years'}</small>
+                          <small className="mt-1 block text-muted">Default ₹1,000 · {artist?.experience_years_15_plus ? 'No ₹1,500 experience cap · custom Grade I fee' : 'Maximum ₹1,500 for under 15 years'}</small>
                         </label>
+                        <div className="rounded-xl border border-[#D5C5AA] bg-white/70 p-4"><p className="eyebrow">Automatic private artist-fee schedule</p><div className="mt-2 grid grid-cols-2 gap-2 text-xs sm:grid-cols-4">{[['Grade I',1],['Grade II',2],['Grade III',3],['Grade IV',5]].map(([label,multiple]) => <div key={label} className="rounded-lg bg-[#F5EFE5] p-2"><span className="block text-muted">{label} · {multiple}×</span><b>{money(Number(form.artist_fee_grade_1 || 1000) * multiple)}</b></div>)}</div><p className="mt-2 text-[10px] text-muted">Grade II Canvas uses the Grade II 2× fee tier.</p></div>
                         {uploadProgress && <div className="rounded-xl border border-[#D5C5AA] bg-white p-3" role="status" aria-live="polite"><div className="flex items-center justify-between gap-3 text-xs"><span>{uploadProgress.label}</span><b className="tabular-nums">{uploadProgress.percent}%</b></div><div className="mt-2 h-2 overflow-hidden rounded-full bg-[#eee5d9]"><div className="h-full rounded-full bg-[#C69249] transition-[width] duration-200" style={{ width: `${uploadProgress.percent}%` }}/></div></div>}
                         <button disabled={busy || isSuspended} aria-busy={busy} className="btn-primary inline-flex items-center justify-center gap-2">{busy ? <><span className="inline-spinner"/> Publishing…</> : isSuspended ? 'Studio suspended' : <>Publish Photography <ArrowUpRight size={15}/></>}</button>
                       </form>
@@ -1360,7 +1407,7 @@ export default function ArtistPage() {
 
                         <small className="mt-1 block text-muted">
                           {photos.length} selected ·{' '}
-                          {form.framed_status === 'Framed' ? 'First: clean artwork photo · second: actual framed painting photo · up to 50 MB each.' : '1–4 original master images · up to 50 MB each. A lightweight gallery preview is generated automatically.'}
+                          {'Add 1–4 images to show different views of this artwork · up to 50 MB each. A lightweight gallery preview is generated automatically.'}
                         </small>
                       </label>
 
@@ -1407,8 +1454,17 @@ export default function ArtistPage() {
                           placeholder="Share the feeling, process and story behind this work."
                         />
                       </label>
+                      <label className="label">Optional video links · one HTTPS URL per line<textarea className="field mt-1 min-h-20" maxLength={10000} value={form.video_urls} onChange={(event) => setForm((current) => ({ ...current, video_urls: event.target.value }))} placeholder="https://…" /></label>
 
-                      <label className="label">
+                      <label className="label">Presentation offer
+                        <select className="field mt-1" value={form.presentation_mode} onChange={(event) => setForm((current) => ({ ...current, presentation_mode: event.target.value, framed_status: 'Unframed' }))}>
+                          <option value="single">Offer one presentation format</option>
+                          <option value="both">Offer both Unframed and Framed</option>
+                        </select>
+                        <small className="mt-1 block text-muted">When both are offered, collectors can switch the presentation and see its matching price before checkout.</small>
+                      </label>
+
+                      {form.presentation_mode !== 'both' && <label className="label">
                         Framed / Unframed
 
                         <select
@@ -1422,15 +1478,16 @@ export default function ArtistPage() {
                           <option>Unframed</option>
                           <option>Framed</option>
                         </select>
-                        <small className="mt-1 block text-muted">{form.framed_status === 'Framed' ? 'Two photos are required in this order: clean artwork first, then a photo of the actual framed painting.' : 'Unframed paintings need at least one clean artwork photo. A true-proportion gallery presentation and measurement guide are generated for collectors.'}</small>
-                      </label>
+                        <small className="mt-1 block text-muted">Upload at least one artwork photo. A framed presentation does not require a second photograph.</small>
+                      </label>}
 
                       <section className="rounded-2xl border border-[#D5C5AA] bg-white/60 p-5">
                         <div><h3 className="font-display text-xl">Artwork presentation &amp; delivery format</h3><p className="mt-1 text-xs leading-5 text-muted">Choose how this artwork will be presented and prepared for delivery.</p></div>
                         <label className="label mt-3 block">Presentation format
                           <select className="field mt-1" value={form.delivery_format} onChange={(e) => setForm((current) => ({ ...current, delivery_format: e.target.value }))}>
-                            <option>Stretched Canvas (Gallery-Wrapped, Unframed)</option>
-                            <option>Framed Artwork (Canvas or Paper, Ready to Hang)</option>
+                            <option>Canvas Board</option>
+                                        <option>Stretched Canvas (Gallery-Wrapped, Unframed)</option>
+                            {form.presentation_mode !== 'both' && <option>Framed Artwork (Canvas or Paper, Ready to Hang)</option>}
                             <option>Rolled Canvas (Unstretched, Shipped in Protective Tube)</option>
                             <option>Unframed Fine-Art Paper / Print (Flat or Tube)</option>
                             <option>Rigid Panel / Canvas Board / Wood / Metal</option>
@@ -1440,6 +1497,7 @@ export default function ArtistPage() {
                         {form.delivery_format === 'Other (Specify exact format)' && <label className="label mt-3 block">Exact presentation / packing format
                           <input className="field mt-1" maxLength={160} required value={form.delivery_format_other} onChange={(e) => setForm((current) => ({ ...current, delivery_format_other: e.target.value }))} placeholder="e.g. 2-Panel Diptych or Textured Relief on Board" />
                         </label>}
+                        {form.presentation_mode === 'both' && <div className="mt-3 grid gap-3 sm:grid-cols-2"><label className="label">Unframed Price ₹<input className="field mt-1" type="number" min="1" step="0.01" required value={form.unframed_price} onChange={(event) => setForm((current) => ({ ...current, unframed_price: event.target.value, price: event.target.value }))} /></label><label className="label">Framed Price ₹<input className="field mt-1" type="number" min="1" step="0.01" required value={form.framed_price} onChange={(event) => setForm((current) => ({ ...current, framed_price: event.target.value }))} /></label></div>}
                         <div className="mt-4 grid gap-3">
                           <p className="label">Packing choice</p>
                           <label className={`flex cursor-pointer items-start gap-3 rounded-xl border p-3 ${form.packing_mode === 'self' ? 'border-[#8D6B4F] bg-[#F7F0E7]' : 'border-[#e6ddd1] bg-white'}`}>
@@ -1457,7 +1515,7 @@ export default function ArtistPage() {
                       {artist?.creator_role !== 'Photographer' && (
                       <section className="rounded-3xl border border-[#D5C5AA] bg-[#F9F4EA] p-6 shadow-soft md:p-7">
                         <div className="flex flex-wrap items-start justify-between gap-3">
-                          <div><p className="eyebrow">Private artist studio</p><h3 className="mt-1 font-display text-2xl">Artwork pricing planner</h3><p className="mt-2 max-w-xl text-xs leading-5 text-muted">Build a considered price that values your materials, time, studio and packing.</p></div>
+                          <div><p className="eyebrow">Private artist studio</p><h3 className="mt-1 font-display text-2xl">Artwork pricing planner</h3><p className="mt-2 max-w-xl text-xs leading-5 text-muted">Build a considered price from your materials, time and studio. Packing is added separately and recovered in full.</p></div>
                           <span className="pill">{Math.round(payoutRate * 100)}% artist share</span>
                         </div>
                         <div className="mt-6 grid gap-x-5 gap-y-5 sm:grid-cols-2">
@@ -1472,13 +1530,13 @@ export default function ArtistPage() {
                           <div className="rounded-2xl border border-[#E6D9C8] bg-white p-5">
                             <p className="eyebrow">Suggested selling price</p>
                             <p className="mt-2 font-display text-4xl text-ink">{money(recommendedListingPrice)}</p>
-                            <button type="button" onClick={() => setForm((current) => ({ ...current, price: String(recommendedListingPrice) }))} className="btn-primary mt-4 w-full">Apply Suggested Price</button>
+                            <button type="button" onClick={() => setForm((current) => ({ ...current, price: String(recommendedListingPrice), ...(current.presentation_mode === 'both' ? { unframed_price: String(recommendedListingPrice) } : {}) }))} className="btn-primary mt-4 w-full">Apply Suggested Price</button>
                           </div>
                           <div className="rounded-2xl bg-[#18221D] p-5 text-[#F5F1E8]">
                             <p className="text-[10px] font-bold uppercase tracking-[.2em] text-[#D0B48C]">PRIVATE PAYOUT PREVIEW</p>
-                            <p className="mt-3 text-xs text-[#C6D3CA]">Your estimated artist payout · {Math.round(payoutRate * 100)}%</p>
+                            <p className="mt-3 text-xs text-[#C6D3CA]">Your estimated artist payout · 80% of artwork value + 100% packing</p>
                             <p className="mt-1 font-display text-3xl">{money(artistNetPreview)}</p>
-                            <div className="mt-4 border-t border-white/15 pt-3"><p className="text-[10px] uppercase tracking-wider text-[#C6D3CA]">Platform commission · {Math.round(platformRate * 100)}%</p><p className="mt-1 font-display text-xl">{money(platformSharePreview)}</p></div>
+                            <div className="mt-4 border-t border-white/15 pt-3"><p className="text-[10px] uppercase tracking-wider text-[#C6D3CA]">Platform commission · 20% of artwork value</p><p className="mt-1 font-display text-xl">{money(platformSharePreview)}</p></div>
                           </div>
                         </div>
                         <p className="mt-4 text-[10px] leading-5 text-muted">This estimate is private to your authenticated studio. It is never included in public artwork details, the cart or customer invoices.</p>
@@ -1488,7 +1546,7 @@ export default function ArtistPage() {
 
                       {/* LISTING PRICE */}
 
-                      <label className="label">
+                      {form.presentation_mode !== 'both' && <label className="label">
                         Listing Price (INR)
 
                         <input
@@ -1507,7 +1565,7 @@ export default function ArtistPage() {
                         <small className="text-muted">
                           Apply the recommended amount or enter any custom listing price.
                         </small>
-                      </label>
+                      </label>}
 
                       {/* STOCK, EDITION AND PRINT DETAILS */}
 
@@ -1828,6 +1886,8 @@ export default function ArtistPage() {
                                     <input className="field mt-1" type="text" required inputMode="decimal" pattern="\d+(?:\.\d+)?:\d+(?:\.\d+)?" value={paintingEditForm.photo_aspect_ratio || ''} onChange={(event) => setPaintingEditForm((current) => ({ ...current, photo_aspect_ratio: event.target.value.replace(/\s/g, '') }))} placeholder="e.g. 2:3, 3:2, 4:3 or 1:1" />
                                     <small className="mt-1 block text-muted">Enter the original photograph ratio. This is shown to collectors as a size recommendation; it does not restrict their choice.</small>
                                   </label>}
+                                  {artist?.creator_role === 'Photographer' && <div className="grid gap-3 sm:grid-cols-2"><label className="label">Series / Collection<input className="field mt-1" maxLength={160} value={paintingEditForm.series_collection || ''} onChange={(event) => setPaintingEditForm((current) => ({ ...current, series_collection: event.target.value }))}/></label><label className="label">Location Captured<input className="field mt-1" maxLength={180} value={paintingEditForm.capture_location || ''} onChange={(event) => setPaintingEditForm((current) => ({ ...current, capture_location: event.target.value }))}/></label><label className="label">Year Captured<input className="field mt-1" type="number" min="1800" max="3000" value={paintingEditForm.capture_year || ''} onChange={(event) => setPaintingEditForm((current) => ({ ...current, capture_year: event.target.value }))}/></label><label className="label">Orientation<select className="field mt-1" value={paintingEditForm.photo_orientation || ''} onChange={(event) => setPaintingEditForm((current) => ({ ...current, photo_orientation: event.target.value }))}><option value="">Select orientation</option><option value="portrait">Portrait</option><option value="landscape">Landscape</option><option value="square">Square</option><option value="panoramic">Panoramic</option></select></label><label className="label">Edition Cap<input className="field mt-1" type="number" min="1" max="10000" value={paintingEditForm.edition_cap || ''} onChange={(event) => setPaintingEditForm((current) => ({ ...current, edition_cap: event.target.value }))}/></label><label className="label sm:col-span-2">Camera / Capture Notes<textarea className="field mt-1 min-h-20" maxLength={1000} value={paintingEditForm.camera_capture_notes || ''} onChange={(event) => setPaintingEditForm((current) => ({ ...current, camera_capture_notes: event.target.value }))}/></label></div>}
+                                  <label className="label">Optional video links · one HTTPS URL per line<textarea className="field mt-1 min-h-20" maxLength={10000} value={paintingEditForm.video_urls || ''} onChange={(event) => setPaintingEditForm((current) => ({ ...current, video_urls: event.target.value }))}/></label>
 
                                   <div className="grid gap-2 sm:grid-cols-2">
 
@@ -1871,6 +1931,7 @@ export default function ArtistPage() {
 
                                     <label className="label">Presentation &amp; delivery format
                                       <select className="field mt-1" value={paintingEditForm.delivery_format || 'Stretched Canvas (Gallery-Wrapped, Unframed)'} onChange={(e) => setPaintingEditForm((current) => ({ ...current, delivery_format: e.target.value }))}>
+                                        <option>Canvas Board</option>
                                         <option>Stretched Canvas (Gallery-Wrapped, Unframed)</option>
                                         <option>Framed Artwork (Canvas or Paper, Ready to Hang)</option>
                                         <option>Rolled Canvas (Unstretched, Shipped in Protective Tube)</option>
@@ -1893,6 +1954,8 @@ export default function ArtistPage() {
                                       <p className="rounded-lg border border-[#D5C5AA] bg-[#FAF7F1] p-3 text-xs leading-5 text-[#675B4C]">
                                         Photography edition retail prices are calculated privately from your saved Grade I Artist Fee. You do not need to enter or edit a retail price here.
                                       </p>
+                                    ) : paintingEditForm.presentation_options?.options?.length > 1 ? (
+                                      <div className="grid gap-3 sm:grid-cols-2"><p className="label sm:col-span-2">Paired presentation prices</p>{paintingEditForm.presentation_options.options.map((option) => <label key={option.key} className="label">{option.label} Price ₹<input className="field mt-1" type="number" min="1" step="0.01" required value={option.price || ''} onChange={(event) => setPaintingEditForm((current) => { const options = current.presentation_options.options.map((entry) => entry.key === option.key ? { ...entry, price: event.target.value } : entry); const selected = options.find((entry) => entry.key === current.presentation_options.default_key); return { ...current, presentation_options: { ...current.presentation_options, options }, price: selected?.price || current.price }; })}/></label>)}</div>
                                     ) : (
                                       <label className="label">
                                         Price (₹)
@@ -1928,10 +1991,10 @@ export default function ArtistPage() {
                                           <div className="flex flex-col items-center gap-1">
                                             <img
                                               src={src}
-                                              alt={paintingEditForm.framed_status === 'Framed' && index === 1 ? 'Actual framed painting' : paintingEditForm.framed_status === 'Framed' && index === 0 ? 'Clean artwork photograph' : `Artwork photo ${index + 1}`}
+                                              alt={`Artwork photo ${index + 1}`}
                                               className="h-12 w-12 rounded-md object-contain"
                                             />
-                                            {paintingEditForm.framed_status === 'Framed' && <span className="text-[8px] font-semibold uppercase tracking-wide text-[#72583D]">{index === 0 ? 'Clean artwork' : index === 1 ? 'Actual framed painting' : `Additional view ${index - 1}`}</span>}
+                                            
                                           </div>
 
                                           <button
@@ -1952,7 +2015,7 @@ export default function ArtistPage() {
                                   </div>
 
                                   <label className="label">
-                                    {artist?.creator_role === 'Photographer' ? 'Add one replacement master photograph' : paintingEditForm.framed_status === 'Framed' ? 'Add photos (clean artwork + actual framed painting required)' : 'Add photos (up to 4 total)'}
+                                    {artist?.creator_role === 'Photographer' ? 'Add one replacement master photograph' : 'Add photos (up to 4 total)'}
 
                                     <input
                                       className="mt-1 block w-full text-xs"
@@ -1971,7 +2034,7 @@ export default function ArtistPage() {
                                   </label>
 
                                   <p className="text-[10px] text-muted">
-                                    {paintingEditGalleryImages.length + paintingEditPhotos.length} photo(s) total after save. Fine-Art Photography requires exactly one master photograph. A framed painting must retain at least two photos in this order: clean artwork first, actual framed painting second. Unframed paintings may retain 1–4 photos.
+                                    {paintingEditGalleryImages.length + paintingEditPhotos.length} photo(s) total after save. Fine-Art Photography requires exactly one master photograph. Original Paintings may retain 1–4 photos, whether framed or unframed.
                                   </p>
 
                                   <button
@@ -1979,7 +2042,7 @@ export default function ArtistPage() {
                                     className="btn-secondary"
                                     disabled={isSuspended}
                                   >
-                                    Save Artwork Details
+                                    Save Artwork
                                   </button>
 
                                 </form>
@@ -2163,7 +2226,7 @@ export default function ArtistPage() {
 
                   </div>
 
-                  <div className="mt-5 rounded-2xl border border-[#D5C5AA] bg-white/65 p-4">
+                  {artist.creator_role === 'Photographer' && <div className="mt-5 rounded-2xl border border-[#D5C5AA] bg-white/65 p-4">
                     <div className="flex flex-wrap items-start justify-between gap-3">
                       <div className="flex items-start gap-3">
                         <span className="rounded-full bg-[#F9F4EA] p-2 text-clay"><PenLine size={17} /></span>
@@ -2181,7 +2244,7 @@ export default function ArtistPage() {
                     </div>
                     {signatureFile && <p className="mt-2 text-xs font-semibold text-[#796044]">Cutout ready: {signatureFile.name}</p>}
                     {signatureStatus && <p className="mt-2 text-xs font-semibold text-green-800">{signatureStatus}</p>}
-                  </div>
+                  </div>}
 
                   {!editingDetails ? (
 

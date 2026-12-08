@@ -449,9 +449,9 @@ export async function POST(request) {
     if (!/^[0-9a-f-]{20,40}$/i.test(paintingId)) return NextResponse.json({ error: 'Choose a valid artwork.' }, { status: 400 });
     if (body.category === 'painting') {
       if (body.remove_discount_override === true) {
-        const { error } = await supabase.from('painting_discount_settings').delete().eq('painting_id', paintingId);
+        const { error } = await supabase.from('painting_discount_settings').upsert({ painting_id: paintingId, discount_enabled: false, discount_percent: 0, discount_starts_at: null, discount_ends_at: null, updated_at: new Date().toISOString(), discount_saved_at: new Date().toISOString() }, { onConflict: 'painting_id' });
         if (error) throw error;
-        return NextResponse.json({ ok: true, message: 'Individual painting discount removed; the global default now applies.' });
+        return NextResponse.json({ ok: true, message: 'Individual painting discount reset to 0% and switched OFF.' });
       }
       const discountPatch = { painting_id: paintingId, updated_at: new Date().toISOString(), discount_saved_at: new Date().toISOString() };
       if (body.discount_percent !== undefined) { const value = Number(body.discount_percent); if (!Number.isFinite(value) || value < 0 || value > 100) throw new Error('Discount percentage must be between 0 and 100.'); discountPatch.discount_percent = value; }
@@ -464,8 +464,8 @@ export async function POST(request) {
     }
     patch.painting_id = paintingId;
     if (body.remove_discount_override === true) {
-      patch.discount_enabled = null;
-      patch.discount_percent = null;
+      patch.discount_enabled = false;
+      patch.discount_percent = 0;
       patch.discount_starts_at = null;
       patch.discount_ends_at = null;
       patch.discount_saved_at = new Date().toISOString();

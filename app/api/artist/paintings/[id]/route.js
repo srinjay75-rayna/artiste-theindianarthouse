@@ -3,6 +3,7 @@ import crypto from 'node:crypto';
 import { requireServiceRole } from '@/lib/supabase';
 import { getUserFromRequest } from '@/lib/auth-server';
 import { isArtistFoundingApproved } from '@/lib/artist-approval';
+import { PAINTING_DELIVERY_FORMATS, validateArtistVideoUrls, validatePaintingPresentationOptions } from '@/lib/artist-presentation';
 
 export const runtime = 'nodejs';
 const IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/avif']);
@@ -64,15 +65,46 @@ export async function PATCH(request, { params }) {
     if (artist.creator_role === 'Photographer' && body.price !== undefined) {
       return NextResponse.json({ error: 'Photography edition retail prices are calculated from your Grade I Artist Fee and cannot be edited directly.' }, { status: 400 });
     }
-    const allowed = ['title', 'medium', 'dimensions', 'description', 'framed_status', ...(artist.creator_role === 'Photographer' ? ['photo_aspect_ratio'] : ['price', 'artwork_width_cm', 'artwork_height_cm']), 'weight_kg', 'length_cm', 'breadth_cm', 'height_cm', 'category', 'edition_details', 'print_details', 'delivery_format', 'delivery_format_other', 'packing_mode'];
+    const allowed = ['title', 'medium', 'dimensions', 'description', 'framed_status', 'video_urls', ...(artist.creator_role === 'Photographer' ? ['photo_aspect_ratio', 'series_collection', 'capture_location', 'capture_year', 'camera_capture_notes', 'photo_orientation', 'edition_cap'] : ['price', 'artwork_width_cm', 'artwork_height_cm', 'presentation_options']), 'weight_kg', 'length_cm', 'breadth_cm', 'height_cm', 'category', 'edition_details', 'print_details', 'delivery_format', 'delivery_format_other', 'packing_mode'];
     const update = {};
     for (const key of allowed) if (body[key] !== undefined) update[key] = body[key];
     if (update.photo_aspect_ratio !== undefined) {
       try { update.photo_aspect_ratio = normalisePhotoAspectRatio(update.photo_aspect_ratio); }
       catch (ratioError) { return NextResponse.json({ error: ratioError.message }, { status: 400 }); }
     }
+    if (update.video_urls !== undefined) {
+      try { update.video_urls = validateArtistVideoUrls(update.video_urls); }
+      catch (videoError) { return NextResponse.json({ error: videoError.message }, { status: 400 }); }
+    }
+    if (artist.creator_role === 'Photographer') {
+      for (const [key, maxLength] of [['series_collection', 160], ['capture_location', 180], ['camera_capture_notes', 1000]]) {
+        if (update[key] !== undefined) update[key] = String(update[key] || '').trim().slice(0, maxLength);
+      }
+      if (update.photo_orientation !== undefined) {
+        update.photo_orientation = String(update.photo_orientation || '').trim().toLowerCase();
+        if (update.photo_orientation && !['portrait', 'landscape', 'square', 'panoramic'].includes(update.photo_orientation)) return NextResponse.json({ error: 'Choose Portrait, Landscape, Square or Panoramic orientation.' }, { status: 400 });
+      }
+      if (update.capture_year !== undefined) {
+        update.capture_year = update.capture_year === '' || update.capture_year === null ? null : Number(update.capture_year);
+        if (update.capture_year !== null && (!Number.isInteger(update.capture_year) || update.capture_year < 1800 || update.capture_year > 3000)) return NextResponse.json({ error: 'Enter a valid capture year.' }, { status: 400 });
+      }
+      if (update.edition_cap !== undefined) {
+        update.edition_cap = update.edition_cap === '' || update.edition_cap === null ? null : Number(update.edition_cap);
+        if (update.edition_cap !== null && (!Number.isInteger(update.edition_cap) || update.edition_cap < 1 || update.edition_cap > 10000)) return NextResponse.json({ error: 'Edition cap must be a whole number from 1 to 10,000.' }, { status: 400 });
+      }
+    }
+    if (artist.creator_role !== 'Photographer' && update.presentation_options !== undefined) {
+      try {
+        update.presentation_options = validatePaintingPresentationOptions(update.presentation_options, { framed_status: body.framed_status || existing.framed_status, delivery_format: body.delivery_format || existing.delivery_format, delivery_format_other: body.delivery_format_other || existing.delivery_format_other, price: body.price ?? existing.price });
+      } catch (presentationError) { return NextResponse.json({ error: presentationError.message }, { status: 400 }); }
+      const selected = update.presentation_options.options.find((option) => option.key === update.presentation_options.default_key);
+      update.price = selected.price;
+      update.framed_status = selected.framed_status;
+      update.delivery_format = selected.delivery_format;
+      update.delivery_format_other = selected.delivery_format_other;
+    }
     if (update.framed_status !== undefined && !['Framed', 'Unframed'].includes(update.framed_status)) return NextResponse.json({ error: 'Choose Framed or Unframed.' }, { status: 400 });
-    if (update.delivery_format !== undefined && !['Stretched Canvas (Gallery-Wrapped, Unframed)', 'Framed Artwork (Canvas or Paper, Ready to Hang)', 'Rolled Canvas (Unstretched, Shipped in Protective Tube)', 'Unframed Fine-Art Paper / Print (Flat or Tube)', 'Rigid Panel / Canvas Board / Wood / Metal', 'Other (Specify exact format)'].includes(update.delivery_format)) return NextResponse.json({ error: 'Choose a supported artwork presentation format.' }, { status: 400 });
+    if (update.delivery_format !== undefined && !PAINTING_DELIVERY_FORMATS.includes(update.delivery_format)) return NextResponse.json({ error: 'Choose a supported artwork presentation format.' }, { status: 400 });
     if (update.delivery_format_other !== undefined) update.delivery_format_other = String(update.delivery_format_other).trim().slice(0, 160);
     if (update.delivery_format === 'Other (Specify exact format)' && !String(update.delivery_format_other ?? existing.delivery_format_other ?? '').trim()) return NextResponse.json({ error: 'Specify the exact presentation and packing format.' }, { status: 400 });
     if (update.packing_mode !== undefined && !['self', 'partner'].includes(update.packing_mode)) return NextResponse.json({ error: 'Choose self-packing or Ganesh partner packing.' }, { status: 400 });
@@ -102,14 +134,23 @@ export async function PATCH(request, { params }) {
 
     const limit = artist.creator_role === 'Photographer' ? 1 : 4;
     const previous = Array.isArray(existing.gallery_images) && existing.gallery_images.length ? existing.gallery_images : [existing.image_url].filter(Boolean);
+    const existingMasterPaths = Array.isArray(existing.master_storage_paths) ? existing.master_storage_paths : [];
+    const previousMasterPaths = previous.map((_, index) => existingMasterPaths[index] || (index === 0 ? existing.high_res_storage_path : index === 1 ? existing.framed_storage_path : '') || '');
     let retained = previous;
+    let retainedMasterPaths = previousMasterPaths;
     if (requestedGalleryImages !== null) {
       if (!Array.isArray(requestedGalleryImages) || requestedGalleryImages.some((url) => typeof url !== 'string' || !previous.includes(url))) {
         return NextResponse.json({ error: 'Only photos already attached to this artwork can be retained.' }, { status: 400 });
       }
       retained = [...new Set(requestedGalleryImages)];
+      retainedMasterPaths = retained.map((url) => {
+        const previousIndex = previous.indexOf(url);
+        return previousMasterPaths[previousIndex] || '';
+      });
       if (!retained.length && !uploads.length) return NextResponse.json({ error: 'Keep at least one artwork photo.' }, { status: 400 });
       update.gallery_images = retained;
+      update.master_storage_paths = retainedMasterPaths;
+      update.high_res_storage_path = retainedMasterPaths[0] || null;
     }
 
     if (uploads.length) {
@@ -119,8 +160,8 @@ export async function PATCH(request, { params }) {
       for (const file of uploads) {
         const masterPath = String(file?.master_path || '');
         const previewPath = String(file?.preview_path || '');
-        const masterOk = new RegExp(`^artist-masters/${user.id}/[a-f0-9-]{36}/master\\.(jpg|png|webp|avif|tif)$`, 'i').test(masterPath);
-        const previewOk = new RegExp(`^${artist.id}/[a-f0-9-]{36}/preview\\.jpg$`, 'i').test(previewPath);
+        const masterOk = new RegExp(`^artist-masters/${user.id}/[a-f0-9-]{36}/master\.(jpg|png|webp|avif|tif)$`, 'i').test(masterPath);
+        const previewOk = new RegExp(`^${artist.id}/[a-f0-9-]{36}/preview\.jpg$`, 'i').test(previewPath);
         if (!masterOk || !previewOk) return NextResponse.json({ error: 'An artwork upload path is invalid. Please upload your images again.' }, { status: 400 });
         const originalBytes = Number(file.size_bytes || 0);
         const previewBytes = Number(file.preview_size_bytes || 0);
@@ -142,22 +183,13 @@ export async function PATCH(request, { params }) {
         appended.push(supabase.storage.from('artworks').getPublicUrl(previewPath).data.publicUrl);
       }
       update.gallery_images = [...retained, ...appended];
-      update.master_storage_paths = [...(Array.isArray(existing.master_storage_paths) ? existing.master_storage_paths : []), ...appendedMasters];
-      update.high_res_storage_path = existing.high_res_storage_path || appendedMasters[0] || null;
+      update.master_storage_paths = [...retainedMasterPaths, ...appendedMasters];
+      update.high_res_storage_path = update.master_storage_paths[0] || null;
     }
 
     const nextFramedStatus = artist.creator_role === 'Photographer' ? 'Unframed' : (update.framed_status || existing.framed_status || 'Unframed');
     const finalGalleryImages = update.gallery_images !== undefined ? update.gallery_images : previous;
-    if (nextFramedStatus === 'Framed' && artist.creator_role !== 'Photographer' && finalGalleryImages.length < 2) {
-      return NextResponse.json({ error: 'A framed painting requires two photos: first the clean artwork, then the actual framed painting.' }, { status: 400 });
-    }
-    if (existing.framed_status === 'Framed' && nextFramedStatus === 'Framed' && update.gallery_images !== undefined) {
-      const originalCleanArtwork = previous[0];
-      const originalFramedArtwork = previous[1];
-      if (finalGalleryImages[0] !== originalCleanArtwork || finalGalleryImages[1] !== originalFramedArtwork) {
-        return NextResponse.json({ error: 'The first photo must remain the clean artwork and the second must remain the actual framed painting. Switch to Unframed before replacing those two source photos.' }, { status: 400 });
-      }
-    }
+    const finalMasterPaths = update.master_storage_paths !== undefined ? update.master_storage_paths : previousMasterPaths;
     if (update.gallery_images !== undefined) {
       if (!update.gallery_images.length) return NextResponse.json({ error: 'Keep at least one artwork photo.' }, { status: 400 });
       if (artist.creator_role === 'Photographer' && update.gallery_images.length !== 1) return NextResponse.json({ error: 'A Fine-Art Photography listing must keep exactly one master photograph.' }, { status: 400 });
@@ -166,9 +198,8 @@ export async function PATCH(request, { params }) {
     }
     if (artist.creator_role !== 'Photographer') {
       if (nextFramedStatus === 'Framed') {
-        const masterPaths = Array.isArray(update.master_storage_paths) ? update.master_storage_paths : (Array.isArray(existing.master_storage_paths) ? existing.master_storage_paths : []);
-        update.framed_image_url = finalGalleryImages[1];
-        update.framed_storage_path = masterPaths[1] || existing.framed_storage_path || null;
+        update.framed_image_url = finalGalleryImages[1] || null;
+        update.framed_storage_path = finalMasterPaths[1] || null;
       } else {
         update.framed_image_url = null;
         update.framed_storage_path = null;
@@ -179,6 +210,9 @@ export async function PATCH(request, { params }) {
     if (error) throw error;
     const removedPaths = previous.filter((url) => !data.gallery_images?.includes(url)).map(storagePathFromUrl).filter(Boolean);
     if (removedPaths.length) { try { await supabase.storage.from('artworks').remove(removedPaths); } catch {} }
+    const retainedMasterSet = new Set(Array.isArray(data.master_storage_paths) ? data.master_storage_paths.filter(Boolean) : []);
+    const removedMasterPaths = [...new Set(previousMasterPaths.filter((path) => path && path.startsWith('artist-masters/') && !retainedMasterSet.has(path)))];
+    if (removedMasterPaths.length) { try { await supabase.storage.from('artist-masters').remove(removedMasterPaths); } catch {} }
     return NextResponse.json({ painting: data });
   } catch (error) {
     const supabase = requireServiceRole();
