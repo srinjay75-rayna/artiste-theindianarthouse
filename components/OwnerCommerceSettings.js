@@ -218,6 +218,37 @@ export default function OwnerCommerceSettings({ paintings = [], initialView = 'p
   const filteredPricingPhotos = pricingArtistPhotos.filter((item) => String(item.title || '').toLowerCase().includes(pricingSearch.trim().toLowerCase()));
   const discountArtworks = useMemo(() => snapshot.artworks.filter((item) => item.category === (discountCategory === 'painting' ? 'Painting' : 'Photography')), [snapshot.artworks, discountCategory]);
   const selectedDiscountArtwork = discountArtworks.find((item) => String(item.id) === String(discountArtworkId)) || null;
+  const savedDiscountOverrides = useMemo(() => {
+    const now = Date.now();
+    return snapshot.artworks.flatMap((item) => {
+      const settings = item.settings || {};
+      const hasOverride = settings.discount_enabled !== null && settings.discount_enabled !== undefined;
+      if (!hasOverride) return [];
+      const percent = Number(settings.discount_percent ?? 0);
+      const enabled = Boolean(settings.discount_enabled);
+      if (!enabled && !(percent > 0)) return [];
+
+      const isPainting = item.category === 'Painting';
+      const globalEnabled = isPainting
+        ? Boolean(snapshot.global.painting_discount_enabled) && Number(snapshot.global.painting_discount_percent) > 0
+        : Boolean(snapshot.global.discount_enabled) && Number(snapshot.global.discount_percent) > 0;
+      const globalStart = isPainting ? snapshot.global.painting_discount_starts_at : snapshot.global.discount_starts_at;
+      const globalEnd = isPainting ? snapshot.global.painting_discount_ends_at : snapshot.global.discount_ends_at;
+      const startValue = settings.discount_starts_at ?? globalStart;
+      const endValue = settings.discount_ends_at ?? globalEnd;
+      const start = startValue ? new Date(startValue).getTime() : null;
+      const end = endValue ? new Date(endValue).getTime() : null;
+
+      let status = 'OFF';
+      if (!globalEnabled) status = 'SUPPRESSED · GLOBAL OFF';
+      else if (!enabled || !(percent > 0)) status = 'ARTWORK OVERRIDE OFF';
+      else if (start !== null && (!Number.isFinite(start) || now < start)) status = 'SCHEDULED / INVALID START';
+      else if (end !== null && (!Number.isFinite(end) || now > end)) status = 'DATE WINDOW INACTIVE';
+      else status = 'LIVE';
+
+      return [{ ...item, discount_override_percent: percent, discount_override_enabled: enabled, discount_override_status: status }];
+    });
+  }, [snapshot.artworks, snapshot.global]);
 
   useEffect(() => {
     const source = selectedArtwork?.grades || [];
@@ -503,7 +534,7 @@ export default function OwnerCommerceSettings({ paintings = [], initialView = 'p
     </section>
 
     <section className="rounded-3xl border border-[#D5C5AA] bg-[#F9F4EA] p-5 md:p-6" hidden={view !== 'discounts'}>
-{collapsedSections.discount ? savedSummary('discount', 'Discounts & Promo Offers', `${discountCategory === 'painting' ? 'Original Paintings' : 'Fine-Art Photography'} · ${discountScope === 'global' ? 'Global default' : (selectedDiscountArtwork?.title || 'Individual artwork')} · ${discount.enabled ? `${discount.percent}% ON` : 'OFF'}`) : <>
+{collapsedSections.discount ? savedSummary('discount', 'Discounts & Promo Offers', `${discountCategory === 'painting' ? 'Original Paintings' : 'Fine-Art Photography'} · ${discountCategory === 'painting' ? (snapshot.global.painting_discount_enabled && Number(snapshot.global.painting_discount_percent) > 0 ? `${snapshot.global.painting_discount_percent}% MASTER ON` : 'GLOBAL MASTER OFF') : (snapshot.global.discount_enabled && Number(snapshot.global.discount_percent) > 0 ? `${snapshot.global.discount_percent}% MASTER ON` : 'GLOBAL MASTER OFF')} · ${savedDiscountOverrides.length} saved artwork override(s)`) : <>
       <div className="flex items-center gap-3"><span className="rounded-full bg-[#ECE2D0] p-2 text-[#C69249]"><BadgePercent size={18}/></span><div><p className="eyebrow">Timed discounts</p><h3 className="font-display text-2xl">Discount</h3></div></div>
       <div className="mt-4 grid gap-3 md:grid-cols-3">
         <label className="label">Artwork category<select className="field mt-1" value={discountCategory} onChange={(event) => { setDiscountCategory(event.target.value); const next = snapshot.artworks.find((item) => item.category === (event.target.value === 'painting' ? 'Painting' : 'Photography')); setDiscountArtworkId(next?.id || ''); }}><option value="painting">All Original Paintings</option><option value="photography">All Fine-Art Photography</option></select></label>
@@ -513,14 +544,24 @@ export default function OwnerCommerceSettings({ paintings = [], initialView = 'p
         <label className="label">Start date &amp; time<input className="field mt-1" type="datetime-local" value={discount.starts} onChange={(event) => setDiscount((current) => ({ ...current, starts: event.target.value }))}/></label>
         <label className="label">End date &amp; time<input className="field mt-1" type="datetime-local" value={discount.ends} onChange={(event) => setDiscount((current) => ({ ...current, ends: event.target.value }))}/></label>
       </div>
-      <div className="mt-4 flex flex-wrap items-center justify-between gap-3"><label className="inline-flex items-center gap-3 text-xs font-semibold"><input type="checkbox" checked={discount.enabled} onChange={(event) => setDiscount((current) => ({ ...current, enabled: event.target.checked }))} className="h-4 w-4 accent-[#C69249]"/> Discount ON</label><div className="flex gap-2"><button type="button" className="btn-secondary" disabled={Boolean(busy) || (discountScope === 'artwork' && !selectedDiscountArtwork)} onClick={resetDiscount}>Reset / Remove</button><button type="button" className="btn-primary" disabled={Boolean(busy) || (discountScope === 'artwork' && !selectedDiscountArtwork)} onClick={saveDiscount} aria-busy={busy === 'discount'}>{spin('discount')} {busy === 'discount' ? 'Saving…' : 'SAVE & LOCK DISCOUNT'}</button></div></div>
+      <div className="mt-4 flex flex-wrap items-center justify-between gap-3"><label className="inline-flex items-center gap-3 text-xs font-semibold"><input type="checkbox" checked={discount.enabled} onChange={(event) => setDiscount((current) => ({ ...current, enabled: event.target.checked }))} className="h-4 w-4 accent-[#C69249]"/> {discountScope === 'global' ? 'CATEGORY MASTER ON' : 'ARTWORK OVERRIDE ON'}</label><div className="flex gap-2"><button type="button" className="btn-secondary" disabled={Boolean(busy) || (discountScope === 'artwork' && !selectedDiscountArtwork)} onClick={resetDiscount}>Reset / Remove</button><button type="button" className="btn-primary" disabled={Boolean(busy) || (discountScope === 'artwork' && !selectedDiscountArtwork)} onClick={saveDiscount} aria-busy={busy === 'discount'}>{spin('discount')} {busy === 'discount' ? 'Saving…' : 'SAVE & LOCK DISCOUNT'}</button></div></div>
       <p className="mt-3 text-[10px] leading-5 text-muted">Painting discounts are capped at the platform commission margin; the Painter's original guaranteed payout remains unchanged. Photography discounts do not reduce the Photographer's fixed payout. Only active date windows are advertised or charged. A 0% setting never produces a discount badge or crossed-out price.</p>
-      <div className="mt-5 border-t border-[#D5C5AA] pt-4">
-        <div className="flex flex-wrap items-center justify-between gap-2"><div><p className="eyebrow">Individual artwork overrides</p><h4 className="font-display text-lg">Currently Active Artwork Discounts</h4></div><span className="text-[10px] text-muted">{snapshot.artworks.filter((item) => { const settings = item.settings || {}; const enabled = settings.discount_enabled !== null && settings.discount_enabled !== undefined ? Boolean(settings.discount_enabled) : Boolean(snapshot.global.discount_enabled); const percent = Number(settings.discount_percent ?? snapshot.global.discount_percent ?? 0); const start = settings.discount_starts_at ?? snapshot.global.discount_starts_at; const end = settings.discount_ends_at ?? snapshot.global.discount_ends_at; const now = Date.now(); return enabled && percent > 0 && (!start || new Date(start).getTime() <= now) && (!end || new Date(end).getTime() >= now); }).length} active</span></div>
-        <div className="mt-3 grid gap-2">{snapshot.artworks.filter((item) => { const settings = item.settings || {}; const hasOverride = settings.discount_enabled !== null && settings.discount_enabled !== undefined; const enabled = hasOverride ? Boolean(settings.discount_enabled) : Boolean(snapshot.global.discount_enabled); const percent = Number(settings.discount_percent ?? snapshot.global.discount_percent ?? 0); const start = settings.discount_starts_at ?? snapshot.global.discount_starts_at; const end = settings.discount_ends_at ?? snapshot.global.discount_ends_at; const now = Date.now(); return hasOverride && enabled && percent > 0 && (!start || new Date(start).getTime() <= now) && (!end || new Date(end).getTime() >= now); }).map((item) => <article key={item.id} className="flex flex-wrap items-center gap-3 rounded-xl border border-[#D5C5AA] bg-white/70 p-3"><div className="min-w-0 flex-1"><p className="text-xs font-semibold">{item.title || 'Untitled artwork'} · {Number(item.settings.discount_percent || 0)}% OFF</p><p className="mt-1 text-[10px] text-muted">{item.category} · {item.artist_name || 'Artist'} · artwork-level override</p></div><button type="button" className="btn-secondary" disabled={Boolean(busy)} onClick={() => save({ scope: 'artwork', category: item.category === 'Painting' ? 'painting' : 'photography', painting_id: item.id, discount_enabled: false, discount_percent: 0, discount_starts_at: null, discount_ends_at: null }, 'discount', `Discount for ${item.title || 'artwork'} reset to 0%.`)}>Reset to 0%</button></article>)}{!snapshot.artworks.some((item) => { const settings = item.settings || {}; const hasOverride = settings.discount_enabled !== null && settings.discount_enabled !== undefined; const enabled = hasOverride ? Boolean(settings.discount_enabled) : Boolean(snapshot.global.discount_enabled); const percent = Number(settings.discount_percent ?? snapshot.global.discount_percent ?? 0); const start = settings.discount_starts_at ?? snapshot.global.discount_starts_at; const end = settings.discount_ends_at ?? snapshot.global.discount_ends_at; const now = Date.now(); return hasOverride && enabled && percent > 0 && (!start || new Date(start).getTime() <= now) && (!end || new Date(end).getTime() >= now); }) && <p className="rounded-xl border border-dashed border-[#D5C5AA] p-3 text-xs text-muted">No active individual artwork discounts. Global discounts are managed separately above.</p>}</div>
-      </div>
+      <p className="mt-5 rounded-xl border border-[#D5C5AA] bg-white/60 p-3 text-xs leading-5 text-muted">The Global Default is the category-wide master switch. When it is OFF or set to 0%, every individual artwork discount is suppressed across the gallery, cart and checkout. Individual percentages can customise the discount only while the category master is ON.</p>
 
       </>}
+      <div className="mt-4 border-t border-[#D5C5AA] pt-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div><p className="eyebrow">Saved artwork-level settings</p><h4 className="font-display text-lg">Individual Discount Overrides</h4></div>
+          <span className="text-[10px] text-muted">{savedDiscountOverrides.length} saved override(s)</span>
+        </div>
+        {savedDiscountOverrides.length ? <div className="mt-3 grid gap-2">{savedDiscountOverrides.map((item) => <article key={`${item.category}-${item.id}`} className="flex flex-wrap items-center gap-3 rounded-xl border border-[#D5C5AA] bg-white/70 p-3">
+          <div className="min-w-0 flex-1">
+            <p className="text-xs font-semibold">{item.title || 'Untitled artwork'} · {item.discount_override_percent}% saved</p>
+            <p className="mt-1 text-[10px] text-muted">{item.category} · {item.artist_name || 'Artist'} · {item.discount_override_status}</p>
+          </div>
+          <button type="button" className="btn-secondary" disabled={Boolean(busy)} onClick={() => save({ scope: 'artwork', category: item.category === 'Painting' ? 'painting' : 'photography', painting_id: item.id, discount_enabled: false, discount_percent: 0, discount_starts_at: null, discount_ends_at: null }, 'discount', `Discount for ${item.title || 'artwork'} reset to 0%.`)}>Reset to 0%</button>
+        </article>)}</div> : <p className="mt-3 rounded-xl border border-dashed border-[#D5C5AA] p-3 text-xs text-muted">No individual artwork discount overrides are saved. Global category settings control the default discount.</p>}
+      </div>
     </section>
 
     <section className="rounded-3xl border border-[#D5C5AA] bg-[#F9F4EA] p-5 md:p-6" hidden={view !== 'photography'}>
