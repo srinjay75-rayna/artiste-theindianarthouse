@@ -31,6 +31,7 @@ import { uploadArtworkFiles } from '@/lib/artwork-direct-upload';
 import { getBrowserSupabase } from '@/lib/supabase-browser';
 import { compressImageForUpload } from '@/lib/browser-image-compression';
 import { normaliseIndianPhone } from '@/lib/india-address';
+import { PAINTING_FRAMED_FORMAT } from '@/lib/artist-presentation';
 
 const ArtistPrivateEarnings = dynamic(
   () => import('@/components/ArtistPrivateEarnings'),
@@ -1065,8 +1066,10 @@ export default function ArtistPage() {
       edition_cap: painting.edition_cap == null ? '' : String(painting.edition_cap),
       video_urls: Array.isArray(painting.video_urls) ? painting.video_urls.join('\n') : '',
       presentation_options: painting.presentation_options && Array.isArray(painting.presentation_options.options) ? JSON.parse(JSON.stringify(painting.presentation_options)) : null,
-      framed_status: painting.framed_status || 'Unframed',
-      delivery_format: painting.delivery_format || 'Canvas Board',
+      framed_status: painting.framed_status === 'Framed' || painting.delivery_format === PAINTING_FRAMED_FORMAT ? 'Framed' : 'Unframed',
+      delivery_format: painting.framed_status === 'Framed' || painting.delivery_format === PAINTING_FRAMED_FORMAT
+        ? PAINTING_FRAMED_FORMAT
+        : (painting.delivery_format || 'Canvas Board'),
       delivery_format_other: painting.delivery_format_other || '',
       packing_mode: painting.packing_mode || 'self',
       price: String(painting.price || ''),
@@ -1457,7 +1460,7 @@ export default function ArtistPage() {
                       <label className="label">Optional video links · one HTTPS URL per line<textarea className="field mt-1 min-h-20" maxLength={10000} value={form.video_urls} onChange={(event) => setForm((current) => ({ ...current, video_urls: event.target.value }))} placeholder="https://…" /></label>
 
                       <label className="label">Presentation offer
-                        <select className="field mt-1" value={form.presentation_mode} onChange={(event) => setForm((current) => ({ ...current, presentation_mode: event.target.value, framed_status: 'Unframed' }))}>
+                        <select className="field mt-1" value={form.presentation_mode} onChange={(event) => setForm((current) => ({ ...current, presentation_mode: event.target.value, framed_status: 'Unframed', delivery_format: current.delivery_format === PAINTING_FRAMED_FORMAT ? 'Canvas Board' : current.delivery_format }))}>
                           <option value="single">Offer one presentation format</option>
                           <option value="both">Offer both Unframed and Framed</option>
                         </select>
@@ -1470,10 +1473,16 @@ export default function ArtistPage() {
                         <select
                           className="field mt-1"
                           value={form.framed_status}
-                          onChange={(e) => setForm((current) => ({
-                            ...current,
-                            framed_status: e.target.value,
-                          }))}
+                          onChange={(e) => setForm((current) => {
+                            const nextStatus = e.target.value;
+                            return {
+                              ...current,
+                              framed_status: nextStatus,
+                              delivery_format: nextStatus === 'Framed'
+                                ? PAINTING_FRAMED_FORMAT
+                                : current.delivery_format === PAINTING_FRAMED_FORMAT ? 'Canvas Board' : current.delivery_format,
+                            };
+                          })}
                         >
                           <option>Unframed</option>
                           <option>Framed</option>
@@ -1484,7 +1493,7 @@ export default function ArtistPage() {
                       <section className="rounded-2xl border border-[#D5C5AA] bg-white/60 p-5">
                         <div><h3 className="font-display text-xl">Artwork presentation &amp; delivery format</h3><p className="mt-1 text-xs leading-5 text-muted">Choose how this artwork will be presented and prepared for delivery.</p></div>
                         <label className="label mt-3 block">Presentation format
-                          <select className="field mt-1" value={form.delivery_format} onChange={(e) => setForm((current) => ({ ...current, delivery_format: e.target.value }))}>
+                          <select className="field mt-1" value={form.delivery_format} onChange={(e) => setForm((current) => ({ ...current, delivery_format: e.target.value, framed_status: e.target.value === PAINTING_FRAMED_FORMAT ? 'Framed' : 'Unframed' }))}>
                             <option>Canvas Board</option>
                                         <option>Stretched Canvas (Gallery-Wrapped, Unframed)</option>
                             {form.presentation_mode !== 'both' && <option>Framed Artwork (Canvas or Paper, Ready to Hang)</option>}
@@ -1919,10 +1928,16 @@ export default function ArtistPage() {
                                       <select
                                         className="field mt-1"
                                         value={paintingEditForm.framed_status || 'Unframed'}
-                                        onChange={(e) => setPaintingEditForm((current) => ({
-                                          ...current,
-                                          framed_status: e.target.value,
-                                        }))}
+                                        onChange={(e) => setPaintingEditForm((current) => {
+                                          const nextStatus = e.target.value;
+                                          return {
+                                            ...current,
+                                            framed_status: nextStatus,
+                                            delivery_format: nextStatus === 'Framed'
+                                              ? PAINTING_FRAMED_FORMAT
+                                              : current.delivery_format === PAINTING_FRAMED_FORMAT ? 'Canvas Board' : current.delivery_format,
+                                          };
+                                        })}
                                       >
                                         <option>Unframed</option>
                                         <option>Framed</option>
@@ -1930,7 +1945,7 @@ export default function ArtistPage() {
                                     </label>
 
                                     <label className="label">Presentation &amp; delivery format
-                                      <select className="field mt-1" value={paintingEditForm.delivery_format || 'Stretched Canvas (Gallery-Wrapped, Unframed)'} onChange={(e) => setPaintingEditForm((current) => ({ ...current, delivery_format: e.target.value }))}>
+                                      <select className="field mt-1" value={paintingEditForm.delivery_format || 'Stretched Canvas (Gallery-Wrapped, Unframed)'} onChange={(e) => setPaintingEditForm((current) => ({ ...current, delivery_format: e.target.value, framed_status: e.target.value === PAINTING_FRAMED_FORMAT ? 'Framed' : 'Unframed' }))}>
                                         <option>Canvas Board</option>
                                         <option>Stretched Canvas (Gallery-Wrapped, Unframed)</option>
                                         <option>Framed Artwork (Canvas or Paper, Ready to Hang)</option>
