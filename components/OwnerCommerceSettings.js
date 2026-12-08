@@ -228,23 +228,17 @@ export default function OwnerCommerceSettings({ paintings = [], initialView = 'p
       const enabled = Boolean(settings.discount_enabled);
       if (!enabled && !(percent > 0)) return [];
 
-      const isPainting = item.category === 'Painting';
-      const globalEnabled = isPainting
-        ? Boolean(snapshot.global.painting_discount_enabled) && Number(snapshot.global.painting_discount_percent) > 0
-        : Boolean(snapshot.global.discount_enabled) && Number(snapshot.global.discount_percent) > 0;
-      const globalStart = isPainting ? snapshot.global.painting_discount_starts_at : snapshot.global.discount_starts_at;
-      const globalEnd = isPainting ? snapshot.global.painting_discount_ends_at : snapshot.global.discount_ends_at;
-      const startValue = settings.discount_starts_at ?? globalStart;
-      const endValue = settings.discount_ends_at ?? globalEnd;
-      const start = startValue ? new Date(startValue).getTime() : null;
-      const end = endValue ? new Date(endValue).getTime() : null;
+      const start = settings.discount_starts_at ? new Date(settings.discount_starts_at).getTime() : null;
+      const end = settings.discount_ends_at ? new Date(settings.discount_ends_at).getTime() : null;
 
-      let status = 'OFF';
-      if (!globalEnabled) status = 'SUPPRESSED · GLOBAL OFF';
-      else if (!enabled || !(percent > 0)) status = 'ARTWORK OVERRIDE OFF';
-      else if (start !== null && (!Number.isFinite(start) || now < start)) status = 'SCHEDULED / INVALID START';
-      else if (end !== null && (!Number.isFinite(end) || now > end)) status = 'DATE WINDOW INACTIVE';
-      else status = 'LIVE';
+      let status = 'ARTWORK OVERRIDE OFF';
+      if (enabled && percent > 0) {
+        if (start !== null && (!Number.isFinite(start) || now < start)) status = 'SCHEDULED / INVALID START';
+        else if (end !== null && (!Number.isFinite(end) || now > end)) status = 'DATE WINDOW INACTIVE';
+        else status = 'LIVE · INDIVIDUAL OVERRIDE';
+      } else if (!enabled && percent > 0) {
+        status = 'OFF · STORED PERCENTAGE IGNORED';
+      }
 
       return [{ ...item, discount_override_percent: percent, discount_override_enabled: enabled, discount_override_status: status }];
     });
@@ -546,7 +540,7 @@ export default function OwnerCommerceSettings({ paintings = [], initialView = 'p
       </div>
       <div className="mt-4 flex flex-wrap items-center justify-between gap-3"><label className="inline-flex items-center gap-3 text-xs font-semibold"><input type="checkbox" checked={discount.enabled} onChange={(event) => setDiscount((current) => ({ ...current, enabled: event.target.checked }))} className="h-4 w-4 accent-[#C69249]"/> {discountScope === 'global' ? 'CATEGORY MASTER ON' : 'ARTWORK OVERRIDE ON'}</label><div className="flex gap-2"><button type="button" className="btn-secondary" disabled={Boolean(busy) || (discountScope === 'artwork' && !selectedDiscountArtwork)} onClick={resetDiscount}>Reset / Remove</button><button type="button" className="btn-primary" disabled={Boolean(busy) || (discountScope === 'artwork' && !selectedDiscountArtwork)} onClick={saveDiscount} aria-busy={busy === 'discount'}>{spin('discount')} {busy === 'discount' ? 'Saving…' : 'SAVE & LOCK DISCOUNT'}</button></div></div>
       <p className="mt-3 text-[10px] leading-5 text-muted">Painting discounts are capped at the platform commission margin; the Painter's original guaranteed payout remains unchanged. Photography discounts do not reduce the Photographer's fixed payout. Only active date windows are advertised or charged. A 0% setting never produces a discount badge or crossed-out price.</p>
-      <p className="mt-5 rounded-xl border border-[#D5C5AA] bg-white/60 p-3 text-xs leading-5 text-muted">The Global Default is the category-wide master switch. When it is OFF or set to 0%, every individual artwork discount is suppressed across the gallery, cart and checkout. Individual percentages can customise the discount only while the category master is ON.</p>
+      <p className="mt-5 rounded-xl border border-[#D5C5AA] bg-white/60 p-3 text-xs leading-5 text-muted">The Global Default applies to artworks without an individual override. An Individual Artwork override marked ON with a percentage above 0% runs independently, even when the Global Default is OFF. An individual override marked OFF or set to 0% never creates a discount; stored percentages with their ON control disabled are ignored.</p>
 
       </>}
       <div className="mt-4 border-t border-[#D5C5AA] pt-4">

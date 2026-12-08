@@ -79,7 +79,7 @@ export default function ArtworkShareButtons({ artworkId, title, artistName, pric
   }
 
   return (
-    <div className={`relative flex flex-col items-end gap-1 ${className}`}>
+    <div className={`artwork-share-actions relative flex flex-col items-end gap-1 ${className}`}>
       <div className="flex items-center gap-1.5">
         <a
           href={whatsappHref}
@@ -88,7 +88,7 @@ export default function ArtworkShareButtons({ artworkId, title, artistName, pric
           onClick={(event) => event.stopPropagation()}
           aria-label={`Share ${artworkTitle} on WhatsApp`}
           title="Share on WhatsApp"
-          className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-white/80 bg-white/95 shadow-sm transition-colors hover:bg-white"
+          className="artwork-share-button inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border shadow-sm transition-colors"
         >
           <svg viewBox="0 0 32 32" width="19" height="19" aria-hidden="true">
             <path fill="#25D366" d="M16.04 3.2A12.72 12.72 0 0 0 5.1 22.4L3.3 28.9l6.65-1.74A12.72 12.72 0 1 0 16.04 3.2Z"/>
@@ -100,7 +100,7 @@ export default function ArtworkShareButtons({ artworkId, title, artistName, pric
           onClick={shareArtwork}
           aria-label={`Share ${artworkTitle}`}
           title="Share artwork"
-          className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-[#D5C5AA] bg-[#F9F4EA]/95 text-[#40372F] shadow-sm transition-colors hover:bg-white"
+          className="artwork-share-button inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border shadow-sm transition-colors"
         >
           <Share2 size={15} strokeWidth={1.8}/>
         </button>
