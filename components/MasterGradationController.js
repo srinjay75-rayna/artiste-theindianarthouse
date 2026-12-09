@@ -8,11 +8,10 @@ import { calculateMasterGradationPrice } from '@/lib/photography-master-gradatio
 const money = (value) => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }).format(Number(value || 0));
 const localMonthKey = () => { const date = new Date(); return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`; };
 const FORMATS = [
-  { key: 'only_print', costKey: 'only_print', label: 'Only Print' },
-  { key: 'print_1_frame', costKey: 'print_1_frame', label: 'Print + 1" Frame' },
-  { key: 'margin_2_frame', costKey: 'margin_2_frame', label: '2" Margin + 1" Frame' },
-  // Keep the existing gallery_wrap data key so saved PhotoStop rates and CSV imports remain intact.
-  { key: 'floating_frame', costKey: 'gallery_wrap', label: 'Floating Frame' },
+  { key: 'only_print', label: 'Only Print' },
+  { key: 'print_1_frame', label: 'Print + 1" Frame' },
+  { key: 'margin_2_frame', label: '2" Margin + 1" Frame' },
+  { key: 'gallery_wrap', label: 'Gallery Wrap' },
 ];
 const CSV_HEADERS = ['Substrate', 'Size', 'Presentation Format', 'Vendor Cost GST Inclusive'];
 const DEFAULT_MARKUPS = { grade_1: 25, grade_2: 30, grade_2_canvas: 30, grade_3: 35, grade_4: 40 };
@@ -128,8 +127,7 @@ export default function MasterGradationController() {
         const size = (substrate.sizes || []).find((item) => normal(item.key) === sizeText || normal(item.label) === sizeText);
         if (!size) throw new Error(`Unknown size “${row[columns.size]}” for ${substrate.label}.`);
         const formatText = normal(row[columns.format]);
-        const format = FORMATS.find((item) => normal(item.key) === formatText || normal(item.label) === formatText)
-          || (formatText === 'gallery_wrap' ? FORMATS.find((item) => item.key === 'floating_frame') : null);
+        const format = FORMATS.find((item) => normal(item.key) === formatText || normal(item.label) === formatText);
         if (!format) throw new Error(`Unknown presentation format “${row[columns.format]}”.`);
         const unique = `${substrate.key}|${size.key}|${format.key}`;
         if (seen.has(unique)) throw new Error(`Duplicate CSV row: ${substrate.label} · ${size.label} · ${format.label}.`);
@@ -137,7 +135,7 @@ export default function MasterGradationController() {
         const rawCost = String(row[columns.cost] ?? '').replace(/[₹,\s]/g, '');
         const cost = rawCost === '' || rawCost.toLowerCase() === 'null' || rawCost === '—' ? null : Number(rawCost);
         if (cost !== null && (!Number.isFinite(cost) || cost < 0 || cost > 10000000)) throw new Error(`Invalid Photo Stop vendor cost for ${substrate.label} · ${size.label} · ${format.label}.`);
-        size.costs[format.costKey || format.key] = cost;
+        size.costs[format.key] = cost;
         imported += 1;
       }
       const expected = matrix.reduce((count, substrate) => count + (substrate.sizes || []).length * FORMATS.length, 0);
@@ -319,10 +317,6 @@ export default function MasterGradationController() {
       <span className="text-[9px] text-muted">Only this CSV flow can change Photo Stop vendor base costs. All vendor rates include 18% GST.</span>
     </div>
     {notice && <p role="status" className="mt-3 rounded-xl bg-green-50 p-3 text-xs text-green-800">{notice}</p>}{error && <p role="alert" className="mt-3 rounded-xl bg-red-50 p-3 text-xs text-red-800">{error}</p>}
-    <div className="mt-4 grid gap-2 rounded-xl border border-[#D5C5AA] bg-white/75 p-3 md:grid-cols-[minmax(240px,1fr)_auto] md:items-end">
-      <label className="label">Exact storefront preview · Photographer / artwork<select className="field mt-1" value={previewArtworkId} onChange={(event) => setPreviewArtworkId(event.target.value)}><option value="">Standard base fee preview · ₹1,000</option>{artworks.map((artwork) => <option key={artwork.id} value={artwork.id}>{artwork.title || 'Untitled photograph'} · {artwork.artist_name || 'Photographer'} · {money(artwork.artist_base_fee || 1000)} Grade I fee</option>)}</select></label>
-      <p className="text-[10px] leading-5 text-muted">{previewArtwork ? `Saved Grade I fee ${money(previewFee)} · fee scale 1 : 2 : 3 : 5 (Grade II Canvas shares Grade II) · active artwork discount ${previewDiscount}%` : 'Select a photograph to preview its saved Grade I fee and individual active discount.'}</p>
-    </div>
 
     <section className="mt-4 rounded-2xl border border-[#CFC0A8] bg-[#FAF5EB] p-4">
       <div className="flex flex-wrap items-start justify-between gap-3"><div><h3 className="font-display text-xl text-[#24332C]">Gloves &amp; Certificates Monthly Expense</h3><p className="mt-1 text-[10px] leading-5 text-muted">Recorded as an operating expense in the Host Profit &amp; Loss statement. It is not included in artwork selling prices.</p></div><div className="flex items-center gap-2"><span className="rounded-full bg-[#24332C] px-2.5 py-1 text-[8px] font-bold tracking-[.14em] text-[#FAF5EB]">{editingExpense ? 'EDITING' : 'LOCKED'}</span><button type="button" className="action-btn" onClick={() => { if (editingExpense) { setExpenseDraft({ gloves: String(expense.white_gloves_expense), certificates: String(expense.gold_foil_certificates_expense) }); setEditingExpense(false); } else { setExpenseDraft({ gloves: String(expense.white_gloves_expense), certificates: String(expense.gold_foil_certificates_expense) }); setEditingExpense(true); setEditingGrades({}); setEditingCategories({ standard: false, floating_canvas: false }); setEditingFrames({}); setFrameDrafts({}); } }}>{editingExpense ? 'CANCEL' : 'EDIT'}</button></div></div>
@@ -341,8 +335,8 @@ export default function MasterGradationController() {
           <button type="button" className="btn-primary" disabled={Boolean(busy)} onClick={() => saveGrade(substrate)}>{busy === `grade-${substrate.key}` ? 'Saving…' : 'SAVE & LOCK GRADE'}</button>
         </div>}
         {!editing && <p className="mt-2 text-xs font-semibold text-[#24332C]">HOST PROFIT MARKUP: {Number(markup)}% · {substrate.active === false ? 'Inactive on storefront' : 'Active on storefront'}</p>}
-        <div className="mt-4 overflow-x-auto"><table className="w-full min-w-[1180px] text-left text-xs"><thead><tr className="border-b border-[#D8C7AA] text-[9px] uppercase tracking-wider text-muted"><th className="p-2">Size</th>{FORMATS.map((format) => <th key={format.key} className="p-2">{format.label}<br/><span className="normal-case font-normal">Vendor cost · Base MRP · net after active discount</span></th>)}</tr></thead><tbody>{(substrate.sizes || []).map((size) => <tr key={size.key} className="border-b border-[#EEE5D9]"><th className="p-2 font-semibold">{size.label}</th>{FORMATS.map((format) => { const cost = size.costs?.[format.costKey || format.key]; const savedQuote = masterQuote(substrate, size.key, format.key, savedProfit); const liveQuote = masterQuote(substrate, size.key, format.key, profit); return <td key={format.key} className="p-2 align-top">{!savedQuote || !liveQuote ? <span className="inline-block rounded-lg bg-[#EEE5D8] px-2.5 py-2 text-muted">Not offered</span> : <div className="min-w-[205px] rounded-lg border border-[#E4D8C7] bg-white/80 p-2.5 leading-5"><p className="flex justify-between gap-2"><span className="text-muted">PhotoStop cost</span><b>{money(cost)}</b></p><p className="flex justify-between gap-2"><span className="text-muted">Base MRP · saved</span><b>{money(savedQuote.base_sp)}</b></p><p className="flex justify-between gap-2"><span className="text-muted">Net after active discount</span><b>{money(savedQuote.collector_price)}</b></p><p className="mt-1 flex justify-between gap-2 border-t border-[#E9DFD1] pt-1"><span className="font-semibold text-[#2F4239]">Live Base MRP</span><b className="text-[#2F4239]">{money(liveQuote.base_sp)}</b></p><p className="flex justify-between gap-2"><span className="font-semibold text-[#2F4239]">Live net price</span><b className="text-[#2F4239]">{money(liveQuote.collector_price)}</b></p><p className="flex justify-between gap-2"><span className="text-muted">Net Host profit</span><b>{money(liveQuote.host_profit)}</b></p></div>}</td>; })}</tr>)}</tbody></table></div>
-        {substrate.key === 'grade_2_canvas' && <p className="mt-2 text-[9px] text-muted">Floating Frame is the single canvas presentation option. Its exact saved PhotoStop production prices are retained, and the selected finish uses the matching Host-uploaded Floating Frame reference photograph.</p>}
+        <div className="mt-4 overflow-x-auto"><table className="w-full min-w-[1180px] text-left text-xs"><thead><tr className="border-b border-[#D8C7AA] text-[9px] uppercase tracking-wider text-muted"><th className="p-2">Size</th>{FORMATS.map((format) => <th key={format.key} className="p-2">{format.label}<br/><span className="normal-case font-normal">Vendor cost · Base MRP · net after active discount</span></th>)}</tr></thead><tbody>{(substrate.sizes || []).map((size) => <tr key={size.key} className="border-b border-[#EEE5D9]"><th className="p-2 font-semibold">{size.label}</th>{FORMATS.map((format) => { const cost = size.costs?.[format.key]; const savedQuote = masterQuote(substrate, size.key, format.key, savedProfit); const liveQuote = masterQuote(substrate, size.key, format.key, profit); return <td key={format.key} className="p-2 align-top">{!savedQuote || !liveQuote ? <span className="inline-block rounded-lg bg-[#EEE5D8] px-2.5 py-2 text-muted">Not offered</span> : <div className="min-w-[205px] rounded-lg border border-[#E4D8C7] bg-white/80 p-2.5 leading-5"><p className="flex justify-between gap-2"><span className="text-muted">PhotoStop cost</span><b>{money(cost)}</b></p><p className="flex justify-between gap-2"><span className="text-muted">Base MRP · saved</span><b>{money(savedQuote.base_sp)}</b></p><p className="flex justify-between gap-2"><span className="text-muted">Net after active discount</span><b>{money(savedQuote.collector_price)}</b></p><p className="mt-1 flex justify-between gap-2 border-t border-[#E9DFD1] pt-1"><span className="font-semibold text-[#2F4239]">Live Base MRP</span><b className="text-[#2F4239]">{money(liveQuote.base_sp)}</b></p><p className="flex justify-between gap-2"><span className="font-semibold text-[#2F4239]">Live net price</span><b className="text-[#2F4239]">{money(liveQuote.collector_price)}</b></p><p className="flex justify-between gap-2"><span className="text-muted">Net Host profit</span><b>{money(liveQuote.host_profit)}</b></p></div>}</td>; })}</tr>)}</tbody></table></div>
+        {substrate.key === 'grade_2_canvas' && <p className="mt-2 text-[9px] text-muted">Floating Frame uses the Canvas Gallery Wrap vendor-cost basis; the selected floating finish remains a separate frame catalogue choice.</p>}
       </article>;
     })}</div>
 

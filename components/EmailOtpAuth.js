@@ -391,9 +391,9 @@ export default function EmailOtpAuth({ accountType = 'customer', onSent }) {
             setPassword('');
             resetCodeFlow();
           }}
-          className={`flex items-center justify-center gap-2 rounded-2xl px-3 py-3 text-[10px] font-bold uppercase tracking-[.12em] transition ${
+          className={`flex items-center justify-center gap-2 rounded-2xl border border-transparent px-3 py-3 text-[10px] font-bold uppercase tracking-[.12em] transition ${
             mode === 'login'
-              ? 'border border-[#B88746]/45 bg-[#2F4239] text-[#F7F1E3]'
+              ? 'border-[#B88746]/45 bg-[#2F4239] text-[#F7F1E3]'
               : 'text-muted hover:bg-[#f5efe7]'
           }`}
         >
@@ -410,9 +410,9 @@ export default function EmailOtpAuth({ accountType = 'customer', onSent }) {
             setPassword('');
             resetCodeFlow();
           }}
-          className={`flex items-center justify-center gap-2 rounded-2xl px-3 py-3 text-[10px] font-bold uppercase tracking-[.12em] transition ${
+          className={`flex items-center justify-center gap-2 rounded-2xl border border-transparent px-3 py-3 text-[10px] font-bold uppercase tracking-[.12em] transition ${
             mode === 'signup'
-              ? 'border border-[#B88746]/45 bg-[#2F4239] text-[#F7F1E3]'
+              ? 'border-[#B88746]/45 bg-[#2F4239] text-[#F7F1E3]'
               : 'text-muted hover:bg-[#f5efe7]'
           }`}
         >
