@@ -29,9 +29,9 @@ export default function ArtisteLogo({ size = 46, subtitle = 'THE INDIAN ART HOUS
     <Link href={href} className={`inline-flex min-w-0 flex-col items-center gap-1 ${className}`} aria-label="Artiste™ — The Indian Art House, home">
       <span className="inline-flex items-center gap-2.5">
         <ArtisteLogoMark size={Math.round(size * 1.08)} />
-        <b className="block font-serif text-[1.5rem] leading-none tracking-[-.035em] text-[#18221D]">Artiste<sup className="ml-0.5 align-super text-[.70rem] font-semibold tracking-normal">™</sup></b>
+        <b className="artiste-logo-wordmark block font-serif leading-none tracking-[-.035em] text-[#18221D]">Artiste<sup className="ml-0.5 align-super text-[.70rem] font-semibold tracking-normal">™</sup></b>
       </span>
-      {subtitle && <small className="block whitespace-nowrap text-[.72rem] font-medium uppercase tracking-[0.15em] text-[#827666] sm:text-[.76rem] sm:tracking-[0.22em]">{subtitle}</small>}
+      {subtitle && <small className="artiste-logo-subtitle block whitespace-nowrap font-medium uppercase tracking-[0.15em] text-[#827666] sm:tracking-[0.22em]">{subtitle}</small>}
     </Link>
   );
 }

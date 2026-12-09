@@ -408,9 +408,9 @@ export default function ChatWidget({ supportPhones = [] }) {
       )}
 
       {!open && (
-        <div className="site-chrome concierge-widget fixed bottom-4 right-3 z-50 flex max-w-[calc(100vw-24px)] items-end justify-end gap-2 sm:bottom-5 sm:right-5 sm:gap-3">
+        <div className="site-chrome concierge-widget rayna-launcher-row fixed bottom-4 right-3 z-50 flex items-end justify-end gap-2 sm:bottom-5 sm:right-5 sm:gap-3">
           {!greetingDismissed && (
-            <div className="rayna-greeting relative mb-16 flex w-[min(236px,calc(100vw-176px))] items-start gap-2 rounded-2xl rounded-br-md border border-[#E1D0B9] bg-[#FFFDF8] px-3.5 py-3 text-[.82rem] leading-5 text-[#35453D] shadow-[0_8px_28px_rgba(38,56,50,.12)] sm:mb-20">
+            <div className="rayna-greeting relative mb-16 flex items-start gap-2 rounded-2xl rounded-br-md border border-[#E1D0B9] bg-[#FFFDF8] px-3.5 py-3 text-[#35453D] shadow-[0_8px_28px_rgba(38,56,50,.12)] sm:mb-20">
               <span className="min-w-0 flex-1"><span className="mr-1">👋</span> Hi! I am Rayna, I am your AI assistant.</span>
               <button
                 type="button"
@@ -431,7 +431,7 @@ export default function ChatWidget({ supportPhones = [] }) {
             aria-expanded={false}
             aria-label="Chat with Rayna, your Artiste™ AI Assistant"
           >
-            <span className="relative block h-[clamp(152px,9vw,180px)] w-[clamp(152px,9vw,180px)] shrink-0">
+            <span className="relative block h-[clamp(132px,8.4vw,176px)] w-[clamp(132px,8.4vw,176px)] shrink-0">
               {!avatarFailed ? (
                 <img
                   src="/rayna-avatar.png"

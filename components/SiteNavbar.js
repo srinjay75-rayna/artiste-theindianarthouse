@@ -431,7 +431,7 @@ export default function SiteNavbar() {
         />
 
         <nav
-          className="hidden items-center gap-8 text-[.62rem] font-bold uppercase tracking-[.17em] text-[#53615A] md:flex"
+          className="site-nav-links hidden items-center gap-8 font-bold uppercase tracking-[.17em] text-[#53615A] md:flex"
           aria-label="Main navigation"
         >
           {navLinks.map((link) => (

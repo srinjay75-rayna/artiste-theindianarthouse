@@ -12,11 +12,11 @@
   --terracotta: #A6722E;
   --antique-gold: #C69249;
   --soft-border: #D5C5AA;
-  --artiste-type-micro: clamp(10.5px, .60rem, 12px);
-  --artiste-type-caption: clamp(11.5px, .64rem, 13px);
-  --artiste-type-small: clamp(12px, .68rem, 13.75px);
-  --artiste-type-compact: clamp(12.5px, .72rem, 14.5px);
-  --artiste-type-body-small: clamp(13.5px, .78rem, 15.5px);
+  --artiste-type-micro: clamp(12px, .74rem, 13.5px);
+  --artiste-type-caption: clamp(12.5px, .76rem, 14px);
+  --artiste-type-small: clamp(13px, .80rem, 14.5px);
+  --artiste-type-compact: clamp(13.5px, .84rem, 15px);
+  --artiste-type-body-small: clamp(14px, .88rem, 16px);
 }
 html { font-size: max(15px, 0.95vw); scroll-behavior: smooth; scroll-padding-top: 6rem; }
 body { margin: 0; background: var(--ivory); color: var(--botanical); font-family: 'Montserrat', Arial, sans-serif; }
@@ -194,29 +194,49 @@ button, input, select, textarea { font: inherit; }
 }
 
 
-/* Artiste™ responsive readability scale.
-   Existing fixed-pixel microcopy was making labels and artwork details tiny
-   beside the newly fluid page shell. These rules only adjust font sizes; they
-   intentionally preserve each component's colour, shape, spacing and layout. */
+/* Artiste™ interior readability scale — sizing only.
+   Preserve existing colours, shapes, radii, shadows and page layout. */
 [class*="text-[7px]"],
-[class*="text-[8px]"] { font-size: var(--artiste-type-micro) !important; }
-[class*="text-[9px]"] { font-size: var(--artiste-type-caption) !important; }
-[class*="text-[10px]"] { font-size: var(--artiste-type-small) !important; }
-[class*="text-[11px]"] { font-size: var(--artiste-type-compact) !important; }
-[class*="text-[13px]"] { font-size: var(--artiste-type-body-small) !important; }
+[class*="text-[8px]"] { font-size: clamp(12px, .74rem, 13.5px) !important; }
+[class*="text-[9px]"] { font-size: clamp(12.5px, .76rem, 14px) !important; }
+[class*="text-[10px]"] { font-size: clamp(13px, .80rem, 14.5px) !important; }
+[class*="text-[11px]"] { font-size: clamp(13.5px, .84rem, 15px) !important; }
+[class*="text-[13px]"] { font-size: clamp(14px, .88rem, 16px) !important; }
 
+[class*="text-[.48rem]"],
+[class*="text-[.5rem]"] { font-size: clamp(12px, .74rem, 13.5px) !important; }
+[class*="text-[.55rem]"],
+[class*="text-[.56rem]"],
+[class*="text-[.58rem]"] { font-size: clamp(12.5px, .78rem, 14.5px) !important; }
+[class*="text-[.62rem]"] { font-size: clamp(13px, .82rem, 15px) !important; }
 
+/* Brand, navigation and support strip have explicit readable floors. */
+.site-nav-links { font-size: clamp(13px, .84rem, 15px) !important; }
+.site-contact-bar-inner { font-size: clamp(12px, .74rem, 13.5px) !important; }
+.artiste-logo-wordmark { font-size: clamp(26px, 1.55vw, 30px) !important; }
+.artiste-logo-subtitle { font-size: clamp(12px, .76rem, 14px) !important; }
+
+/* Rayna's collapsed launcher greeting must retain a real readable width. */
+.rayna-launcher-row {
+  width: max-content;
+  max-width: calc(100vw - 24px);
+}
+.rayna-greeting {
+  box-sizing: border-box;
+  width: min(250px, calc(100vw - 190px));
+  min-width: min(220px, calc(100vw - 190px));
+  max-width: calc(100vw - 190px);
+  flex: 0 0 auto;
+  overflow-wrap: break-word;
+  font-size: clamp(13px, .82rem, 15px);
+  line-height: 1.5;
+}
+.rayna-character { flex: 0 0 auto; }
+
+/* Print documents retain their exact designed point/pixel typography. */
 .document-sheet [class*="text-[7px]"], .coa-sheet [class*="text-[7px]"] { font-size: 7px !important; }
 .document-sheet [class*="text-[8px]"], .coa-sheet [class*="text-[8px]"] { font-size: 8px !important; }
 .document-sheet [class*="text-[9px]"], .coa-sheet [class*="text-[9px]"] { font-size: 9px !important; }
 .document-sheet [class*="text-[10px]"], .coa-sheet [class*="text-[10px]"] { font-size: 10px !important; }
 .document-sheet [class*="text-[11px]"], .coa-sheet [class*="text-[11px]"] { font-size: 11px !important; }
 .document-sheet [class*="text-[13px]"], .coa-sheet [class*="text-[13px]"] { font-size: 13px !important; }
-
-/* Rem-based micro labels receive the same minimum readable scale. */
-[class*="text-[.48rem]"],
-[class*="text-[.5rem]"] { font-size: clamp(10.5px, .64rem, 12.8px) !important; }
-[class*="text-[.55rem]"],
-[class*="text-[.56rem]"],
-[class*="text-[.58rem]"] { font-size: clamp(11.5px, .70rem, 14px) !important; }
-[class*="text-[.62rem]"] { font-size: clamp(12px, .74rem, 14.8px) !important; }
