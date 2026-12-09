@@ -11,7 +11,7 @@ export default function EditorialFooter({ supportPhones = [] }) {
   return (
     <footer className="site-chrome site-footer relative overflow-hidden border-t border-[#D5C5AA] bg-[#F9F4EA] text-[#18221D]">
       <div className="pointer-events-none absolute -right-24 -top-28 h-72 w-72 rounded-full border border-[#c8b39a]/35" />
-      <div className="mx-auto grid max-w-7xl gap-10 px-5 py-12 md:grid-cols-[1.15fr_.85fr_1fr] md:px-10 md:py-16">
+      <div className="mx-auto grid w-[92vw] max-w-none gap-10 px-[max(12px,2vw)] py-12 md:grid-cols-[1.15fr_.85fr_1fr] md:py-16">
         <div>
 <ArtisteLogo size={48} subtitle="THE INDIAN ART HOUSE" />
           <p className="mt-5 max-w-sm text-sm leading-7 text-[#74695e]">Artiste™ — The Indian Art House · Where Indian Heritage Meets Modern Walls. Every painting &amp; photograph carries a human heartbeat — curated from independent studios and delivered with love.</p>
@@ -43,7 +43,7 @@ export default function EditorialFooter({ supportPhones = [] }) {
       </div>
 
       <div className="border-t border-[#dcd1c3] px-5 py-5 md:px-10">
-        <div className="mx-auto flex max-w-7xl flex-col gap-2 text-[9px] uppercase tracking-[.14em] text-[#887c70] sm:flex-row sm:items-center sm:justify-between">
+        <div className="mx-auto flex w-[92vw] max-w-none flex-col gap-2 px-[max(12px,2vw)] text-[.58rem] uppercase tracking-[.14em] text-[#887c70] sm:flex-row sm:items-center sm:justify-between">
           <span>© {new Date().getFullYear()} Artiste™. All rights reserved.</span>
           <span className="font-medium normal-case tracking-[.08em] text-[#76695c]">{siteConfig.foundersCredit}</span>
         </div>

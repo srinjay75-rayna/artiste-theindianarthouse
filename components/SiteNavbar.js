@@ -423,7 +423,7 @@ export default function SiteNavbar() {
   return (
     <header className="site-navbar sticky top-0 z-50 border-b border-[#D5C5AA] shadow-[0_5px_22px_rgba(38,56,50,.045)]">
 
-      <div className="mx-auto flex min-h-[60px] max-w-7xl items-center justify-between gap-1 px-2.5 sm:min-h-[76px] sm:gap-3 sm:px-5 md:px-10">
+      <div className="mx-auto flex min-h-[3.5rem] w-[92vw] max-w-none items-center justify-between gap-1 px-[max(8px,1.2vw)] sm:min-h-[4.5rem] sm:gap-3">
 
         <ArtisteLogo
           size={48}
@@ -431,7 +431,7 @@ export default function SiteNavbar() {
         />
 
         <nav
-          className="hidden items-center gap-8 text-[10px] font-bold uppercase tracking-[.17em] text-[#53615A] md:flex"
+          className="hidden items-center gap-8 text-[.62rem] font-bold uppercase tracking-[.17em] text-[#53615A] md:flex"
           aria-label="Main navigation"
         >
           {navLinks.map((link) => (
@@ -672,7 +672,7 @@ export default function SiteNavbar() {
           className="border-t border-[#D5C5AA]/70 bg-[#F9F4EA] px-5 py-3 md:hidden"
           aria-label="Mobile navigation"
         >
-          <div className="mx-auto grid max-w-7xl grid-cols-2 gap-1">
+          <div className="mx-auto grid w-full max-w-none grid-cols-2 gap-1">
 
             {navLinks.map((link) => (
               <Link

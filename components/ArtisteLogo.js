@@ -2,8 +2,8 @@ import Link from 'next/link';
 
 export function ArtisteLogoMark({ size = 46, className = '' }) {
   return (
-    <span className={`inline-flex shrink-0 items-center justify-center ${className}`} style={{ width: size, height: size }} aria-hidden="true">
-      <svg viewBox="0 0 72 72" width={size} height={size} fill="none">
+    <span className={`inline-flex shrink-0 items-center justify-center ${className}`} style={{ width: `max(${size}px, 2.5vw)`, height: `max(${size}px, 2.5vw)` }} aria-hidden="true">
+      <svg viewBox="0 0 72 72" width="100%" height="100%" fill="none">
         <circle cx="36" cy="36" r="33" stroke="#C69249" strokeWidth="1.15" />
         <circle cx="36" cy="36" r="28.5" stroke="#A6722E" strokeOpacity=".62" strokeWidth=".75" />
         <path d="M36 8.5c3.1 5.2 3.1 9.5 0 12.7-3.1-3.2-3.1-7.5 0-12.7Z" fill="#C69249"/>
@@ -29,9 +29,9 @@ export default function ArtisteLogo({ size = 46, subtitle = 'THE INDIAN ART HOUS
     <Link href={href} className={`inline-flex min-w-0 flex-col items-center gap-1 ${className}`} aria-label="Artiste™ — The Indian Art House, home">
       <span className="inline-flex items-center gap-2.5">
         <ArtisteLogoMark size={size} />
-        <b className="block font-serif text-[25px] leading-none tracking-[-.035em] text-[#18221D]">Artiste<sup className="ml-0.5 align-super text-[10px] font-semibold tracking-normal">™</sup></b>
+        <b className="block font-serif text-[1.35rem] leading-none tracking-[-.035em] text-[#18221D]">Artiste<sup className="ml-0.5 align-super text-[.55rem] font-semibold tracking-normal">™</sup></b>
       </span>
-      {subtitle && <small className="block whitespace-nowrap text-[7px] font-medium uppercase tracking-[0.15em] text-[#827666] sm:text-[9px] sm:tracking-[0.22em]">{subtitle}</small>}
+      {subtitle && <small className="block whitespace-nowrap text-[.48rem] font-medium uppercase tracking-[0.15em] text-[#827666] sm:text-[.56rem] sm:tracking-[0.22em]">{subtitle}</small>}
     </Link>
   );
 }
