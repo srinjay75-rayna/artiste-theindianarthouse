@@ -739,31 +739,40 @@ export default function GalleryClient({ paintings = [], artists = [], galleryErr
           <p className="mt-3 text-sm leading-7 text-muted">Enter a considered collection of original paintings and signed archival photography, arranged by curatorial department.</p>
         </div>
         <div className="grid gap-4 lg:grid-cols-3">
-          <a href="/collection?tab=paintings" className="group flex min-h-[250px] flex-col rounded-[26px] border border-[rgba(166,114,46,.35)] bg-[#FCFBF7] p-7 shadow-[0_16px_34px_-18px_rgba(36,28,20,.18)] transition duration-300 hover:-translate-y-1 hover:border-[#B88746] hover:shadow-[0_22px_42px_-18px_rgba(36,28,20,.22)]">
-            <span className="text-[9px] font-bold uppercase tracking-[.2em] text-[#A6722E]">Department 01</span>
-            <h3 className="mt-5 font-display text-3xl uppercase text-[#241C14]">Original Paintings</h3>
+          <a href="/collection?tab=paintings" className="group flex min-h-[250px] flex-col rounded-[26px] border border-[rgba(166,114,46,.35)] bg-[#FCFBF7] p-7 shadow-[0_16px_34px_-18px_rgba(36,28,20,.18)] transition duration-300 hover:-translate-y-1 hover:border-[#B88746] hover:shadow-[0_22px_42px_-18px_rgba(36,28,20,.22)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#B88746]">
+            <span className="inline-flex items-center gap-3 text-[10px] font-semibold uppercase tracking-[0.22em] text-[#9A6B2F]"><span className="h-px w-7 bg-[#B88746]/65" aria-hidden="true"/>Department 01</span>
+            <h3 className="mt-5 font-display text-2xl leading-tight tracking-tight text-[#1F1811] sm:text-[28px]">Original <em className="font-normal italic text-[#9A6B2F]">Paintings</em></h3>
             <p className="mt-2 text-sm leading-6 text-[#756B60]">One-of-a-kind works on canvas &amp; paper</p>
-            <div className="mt-auto flex items-end justify-between gap-3 border-t border-[#E7DCCB] pt-5">
-              <span className="text-xs text-[#756B60]">{paintings.filter((item) => item.category !== 'Photography').length} available paintings</span>
-              <span className="text-[10px] font-bold uppercase tracking-[.13em] text-[#A6722E] group-hover:underline">Explore Paintings ↗</span>
+            <div className="mt-auto flex flex-wrap items-end justify-between gap-4 border-t border-[#E7DCCB] pt-5">
+              <span className="text-xs text-[#756B60]">{paintings.filter((item) => item.category !== 'Photography').length} available {paintings.filter((item) => item.category !== 'Photography').length === 1 ? 'painting' : 'paintings'}</span>
+              <span className="inline-flex shrink-0 items-center gap-2 rounded-full border border-[#B88746]/50 bg-[#1E2621] px-4 py-3 text-[10px] font-semibold uppercase tracking-[.1em] text-[#F7F1E3] shadow-[0_5px_14px_-9px_rgba(36,28,20,.5)] transition-all duration-300 group-hover:-translate-y-0.5 group-hover:border-[#B88746] group-hover:bg-[#B88746] group-hover:text-[#1A1510] group-hover:shadow-[0_10px_24px_-12px_rgba(184,135,70,.85)]">
+                <svg viewBox="0 0 24 24" className="h-4 w-4 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="3.5" y="4" width="12.5" height="15" rx="1.5"/><path d="M6.5 15.5c1.3-1.4 2.4-2.1 3.8-2.1 1 0 1.9.4 2.6 1"/><path d="m18.6 3 2.1 2.1-6.8 6.8-2.8.7.7-2.8L18.6 3Z"/></svg>
+                Explore Paintings <span className="text-base leading-none" aria-hidden="true">→</span>
+              </span>
             </div>
           </a>
-          <a href="/collection?tab=photography" className="group flex min-h-[250px] flex-col rounded-[26px] border border-[rgba(166,114,46,.35)] bg-[#FCFBF7] p-7 shadow-[0_16px_34px_-18px_rgba(36,28,20,.18)] transition duration-300 hover:-translate-y-1 hover:border-[#B88746] hover:shadow-[0_22px_42px_-18px_rgba(36,28,20,.22)]">
-            <span className="text-[9px] font-bold uppercase tracking-[.2em] text-[#A6722E]">Department 02</span>
-            <h3 className="mt-5 font-display text-3xl uppercase text-[#241C14]">Fine-Art Photography</h3>
+          <a href="/collection?tab=photography" className="group flex min-h-[250px] flex-col rounded-[26px] border border-[rgba(166,114,46,.35)] bg-[#FCFBF7] p-7 shadow-[0_16px_34px_-18px_rgba(36,28,20,.18)] transition duration-300 hover:-translate-y-1 hover:border-[#B88746] hover:shadow-[0_22px_42px_-18px_rgba(36,28,20,.22)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#B88746]">
+            <span className="inline-flex items-center gap-3 text-[10px] font-semibold uppercase tracking-[0.22em] text-[#9A6B2F]"><span className="h-px w-7 bg-[#B88746]/65" aria-hidden="true"/>Department 02</span>
+            <h3 className="mt-5 font-display text-2xl leading-tight tracking-tight text-[#1F1811] sm:text-[28px]">Fine-Art <em className="font-normal italic text-[#9A6B2F]">Photography</em></h3>
             <p className="mt-2 text-sm leading-6 text-[#756B60]">Signed archival limited editions on Canson® &amp; Hahnemühle® rag</p>
-            <div className="mt-auto flex items-end justify-between gap-3 border-t border-[#E7DCCB] pt-5">
-              <span className="text-xs text-[#756B60]">{paintings.filter((item) => item.category === 'Photography').length} available photographs</span>
-              <span className="text-[10px] font-bold uppercase tracking-[.13em] text-[#A6722E] group-hover:underline">Explore Photography ↗</span>
+            <div className="mt-auto flex flex-wrap items-end justify-between gap-4 border-t border-[#E7DCCB] pt-5">
+              <span className="text-xs text-[#756B60]">{paintings.filter((item) => item.category === 'Photography').length} available {paintings.filter((item) => item.category === 'Photography').length === 1 ? 'photograph' : 'photographs'}</span>
+              <span className="inline-flex shrink-0 items-center gap-2 rounded-full border border-[#B88746]/50 bg-[#1E2621] px-4 py-3 text-[10px] font-semibold uppercase tracking-[.1em] text-[#F7F1E3] shadow-[0_5px_14px_-9px_rgba(36,28,20,.5)] transition-all duration-300 group-hover:-translate-y-0.5 group-hover:border-[#B88746] group-hover:bg-[#B88746] group-hover:text-[#1A1510] group-hover:shadow-[0_10px_24px_-12px_rgba(184,135,70,.85)]">
+                <svg viewBox="0 0 24 24" className="h-4 w-4 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="2.4"/><path d="m9.2 4 3.1 5.7 6.6 1.1M19.4 15.8l-6.5-1.1-3.2 5.5M4.8 17.1l3.4-5.8L5.1 5.7"/></svg>
+                Explore Photography <span className="text-base leading-none" aria-hidden="true">→</span>
+              </span>
             </div>
           </a>
-          <a href="/collection?tab=all" className="group flex min-h-[250px] flex-col rounded-[26px] border border-[rgba(166,114,46,.35)] bg-[#FCFBF7] p-7 shadow-[0_16px_34px_-18px_rgba(36,28,20,.18)] transition duration-300 hover:-translate-y-1 hover:border-[#B88746] hover:shadow-[0_22px_42px_-18px_rgba(36,28,20,.22)]">
-            <span className="text-[9px] font-bold uppercase tracking-[.2em] text-[#A6722E]">The Viewing Room</span>
-            <h3 className="mt-5 font-display text-3xl uppercase text-[#241C14]">View All Collection</h3>
+          <a href="/collection?tab=all" className="group flex min-h-[250px] flex-col rounded-[26px] border border-[rgba(166,114,46,.35)] bg-[#FCFBF7] p-7 shadow-[0_16px_34px_-18px_rgba(36,28,20,.18)] transition duration-300 hover:-translate-y-1 hover:border-[#B88746] hover:shadow-[0_22px_42px_-18px_rgba(36,28,20,.22)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#B88746]">
+            <span className="inline-flex items-center gap-3 text-[10px] font-semibold uppercase tracking-[0.22em] text-[#9A6B2F]"><span className="h-px w-7 bg-[#B88746]/65" aria-hidden="true"/>The Viewing Room</span>
+            <h3 className="mt-5 font-display text-2xl leading-tight tracking-tight text-[#1F1811] sm:text-[28px]">View All <em className="font-normal italic text-[#9A6B2F]">Collection</em></h3>
             <p className="mt-2 text-sm leading-6 text-[#756B60]">Curated shuffled exhibition across all media</p>
-            <div className="mt-auto flex items-end justify-between gap-3 border-t border-[#E7DCCB] pt-5">
-              <span className="text-xs text-[#756B60]">{paintings.length} available works</span>
-              <span className="text-[10px] font-bold uppercase tracking-[.13em] text-[#A6722E] group-hover:underline">Enter Viewing Room ↗</span>
+            <div className="mt-auto flex flex-wrap items-end justify-between gap-4 border-t border-[#E7DCCB] pt-5">
+              <span className="text-xs text-[#756B60]">{paintings.length} available {paintings.length === 1 ? 'work' : 'works'}</span>
+              <span className="inline-flex shrink-0 items-center gap-2 rounded-full border border-[#B88746]/50 bg-[#1E2621] px-4 py-3 text-[10px] font-semibold uppercase tracking-[.1em] text-[#F7F1E3] shadow-[0_5px_14px_-9px_rgba(36,28,20,.5)] transition-all duration-300 group-hover:-translate-y-0.5 group-hover:border-[#B88746] group-hover:bg-[#B88746] group-hover:text-[#1A1510] group-hover:shadow-[0_10px_24px_-12px_rgba(184,135,70,.85)]">
+                <svg viewBox="0 0 24 24" className="h-4 w-4 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3.5 20V10.5a8.5 8.5 0 0 1 17 0V20"/><path d="M8 20v-8.5a4 4 0 0 1 8 0V20"/><path d="m12 6.8 3.1 3.1-3.1 3.1-3.1-3.1 3.1-3.1Z"/></svg>
+                Enter Viewing Room <span className="text-base leading-none" aria-hidden="true">→</span>
+              </span>
             </div>
           </a>
         </div>
