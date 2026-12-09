@@ -14,6 +14,13 @@ import { calculatePaintingDiscountedPrice, effectivePaintingDiscountSettings } f
 import { applyCuratedBundleDiscounts } from '@/lib/bundle-discounts';
 
 export const runtime = 'nodejs';
+
+function parseExactPhotographyDimensions(value) {
+  const label = String(value || '').trim();
+  if (/^A4$/i.test(label)) return { width: 8.27, height: 11.69 };
+  const match = label.match(/(\d+(?:\.\d+)?)\s*[×x]\s*(\d+(?:\.\d+)?)/i);
+  return match ? { width: Number(match[1]), height: Number(match[2]) } : null;
+}
 const money = (value) => Math.round(Number(value || 0) * 100) / 100;
 const COPYRIGHT_CONSENT_STATEMENT = 'I confirm that this artwork is being acquired for my personal collection or private display. I understand that buying the physical artwork does not transfer copyright or reproduction rights. I will not reproduce, publish, distribute, license, or commercially exploit the artwork without the rights holder’s prior written permission, except where applicable law permits.';
 
@@ -157,9 +164,9 @@ export async function POST(request) {
           if (!pricing) throw new Error(grade.grade === 5 ? 'The Sovereign Edition has not yet been configured by the Host.' : 'The selected photography edition price is unavailable.');
           let selectedWidth = null; let selectedHeight = null;
           if (substrateKey) {
-            const dimensions = String(frameMeta.sizeLabel || '').match(/(\d+(?:\.\d+)?)\s*[×x]\s*(\d+(?:\.\d+)?)/i);
+            const dimensions = parseExactPhotographyDimensions(frameMeta.sizeLabel);
             if (!dimensions) throw new Error('Choose a valid exact size variant for this photography edition.');
-            selectedWidth = Number(dimensions[1]); selectedHeight = Number(dimensions[2]);
+            selectedWidth = dimensions.width; selectedHeight = dimensions.height;
           } else if (grade.grade <= 4) {
             const approvedSize = PHOTOGRAPHY_SIZE_OPTIONS.find((item) => item.key === sizeOption);
             if (!approvedSize) throw new Error('Choose an approved size from the current photography rate card.');
@@ -314,7 +321,7 @@ export async function POST(request) {
           dimensions: item.dimensions || '', weight_kg: Number(item.weight_kg || 0),
           length_cm: Number(item.length_cm || 0), breadth_cm: Number(item.breadth_cm || 0), height_cm: Number(item.height_cm || 0),
           edition_grade: item.selectedPhotographyGrade?.grade || null,
-          edition_grade_name: item.selectedPhotographyGrade?.name || '', edition_size: item.selectedPhotographyGrade?.size || '',
+          edition_grade_name: item.selectedPhotographyGrade?.name || '', edition_size: item.photographyExactSizeLabel || item.selectedPhotographyGrade?.size || '',
           edition_size_option: item.photographySizeOption || null,
           frame_finish_id: item.photographyFrameFinish?.id || '', frame_finish_name: item.photographyFrameFinish?.name || '', frame_finish_color: item.photographyFrameFinish?.color || '', frame_finish_image_url: item.photographyFrameFinish?.image_url || '', frame_catalogue_category: item.photographyFrameFinish?.category || '', photography_substrate_key: item.photographySubstrateKey || '', photography_presentation_format: item.photographyPresentationFormat || '',
           edition_limit: item.selectedPhotographyGrade?.edition || null,

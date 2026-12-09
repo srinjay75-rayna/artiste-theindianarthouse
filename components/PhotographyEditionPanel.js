@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ShoppingBag, ShieldCheck } from 'lucide-react';
 
 const money = (value) => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }).format(Number(value || 0));
-const DIMENSION = (value) => { const match = String(value || '').match(/(\d+(?:\.\d+)?)\s*[×x]\s*(\d+(?:\.\d+)?)/i); return match ? { width:Number(match[1]), height:Number(match[2]) } : { width:0, height:0 }; };
+const DIMENSION = (value) => { if (String(value || '').trim().toUpperCase() === 'A4') return { width:8.27, height:11.69 }; const match = String(value || '').match(/(\d+(?:\.\d+)?)\s*[×x]\s*(\d+(?:\.\d+)?)/i); return match ? { width:Number(match[1]), height:Number(match[2]) } : { width:0, height:0 }; };
 
 function ratioValue(value) {
   const match = String(value || '').trim().match(/^(\d+(?:\.\d+)?):(\d+(?:\.\d+)?)$/);

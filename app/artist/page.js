@@ -341,15 +341,22 @@ export default function ArtistPage() {
 
   async function updatePhotographerExperience(value) {
     if (experienceSaving) return;
+    const experienceYears15Plus = value === 'true';
+    const currentFee = Number(form.artist_fee_grade_1 || artist?.grade_1_artist_fee || 1000);
+    const feeForSelectedBand = !experienceYears15Plus && currentFee > 1500 ? '1500' : String(form.artist_fee_grade_1 || '1000');
+    if (!experienceYears15Plus && currentFee > 1500) {
+      setForm((current) => ({ ...current, artist_fee_grade_1: '1500' }));
+    }
     setExperienceSaving(true);
     setError('');
     try {
       const result = await api('/api/artist/photography-pricing', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ experience_years_15_plus: value === 'true', grade_1_artist_fee: form.artist_fee_grade_1 }),
+        body: JSON.stringify({ experience_years_15_plus: experienceYears15Plus, grade_1_artist_fee: feeForSelectedBand }),
       });
       setArtist((current) => current ? { ...current, experience_years_15_plus: result.experience_years_15_plus, grade_1_artist_fee: result.grade_1_artist_fee } : current);
+      setForm((current) => ({ ...current, artist_fee_grade_1: String(result.grade_1_artist_fee) }));
       setNotice(result.message || 'Photography experience saved.');
     } catch (err) {
       setError(err.message || 'Could not update photography experience.');
@@ -1420,8 +1427,8 @@ export default function ArtistPage() {
                           <input className="field mt-1" type="text" required inputMode="decimal" pattern="\d+(?:\.\d+)?:\d+(?:\.\d+)?" value={form.photo_aspect_ratio || ''} onChange={(event) => setForm((current) => ({ ...current, photo_aspect_ratio: event.target.value.replace(/\s/g, '') }))} placeholder="Auto-detected · e.g. 2:3, 3:2, 4:3 or 1:1" />
                           <small className="mt-1 block text-muted">Detected automatically from the uploaded photograph’s original pixel dimensions. Please confirm the ratio shown. If your browser cannot read a TIFF, enter the ratio manually. This helps collectors choose a print size that preserves the photograph’s natural proportions.</small>
                         </label>
-                        <label className="label">Your Desired Artist Fee for Grade I (12 × 18 in · Edition of 30) in ₹
-                          <input className="field mt-1" type="number" min="1000" max={artist?.experience_years_15_plus ? 1000000 : 1500} step="1" required value={form.artist_fee_grade_1} onChange={(e) => setForm((current) => ({ ...current, artist_fee_grade_1: e.target.value }))} placeholder="₹1,000 minimum" />
+                        <label className="label">Your Desired Artist Fee for Grade I (Edition of 30 · All Sizes) in ₹
+                          <input className="field mt-1" type="number" min="1000" max={artist?.experience_years_15_plus ? 1000000 : 1500} step="1" required value={form.artist_fee_grade_1} onChange={(e) => { const typed = e.target.value; const underFifteen = !artist?.experience_years_15_plus; const safeValue = underFifteen && typed !== '' && Number(typed) > 1500 ? '1500' : typed; setForm((current) => ({ ...current, artist_fee_grade_1: safeValue })); }} placeholder="₹1,000 minimum" />
                           <small className="mt-1 block text-muted">Default ₹1,000 · {artist?.experience_years_15_plus ? 'No ₹1,500 experience cap · custom Grade I fee' : 'Maximum ₹1,500 for under 15 years'}</small>
                         </label>
                         <div className="rounded-xl border border-[#D5C5AA] bg-white/70 p-4"><p className="eyebrow">Automatic private artist-fee schedule</p><div className="mt-2 grid grid-cols-2 gap-2 text-xs sm:grid-cols-4">{[['Grade I',1],['Grade II',2],['Grade III',3],['Grade IV',5]].map(([label,multiple]) => <div key={label} className="rounded-lg bg-[#F5EFE5] p-2"><span className="block text-muted">{label} · {multiple}×</span><b>{money(Number(form.artist_fee_grade_1 || 1000) * multiple)}</b></div>)}</div><p className="mt-2 text-[10px] text-muted">Grade II Canvas uses the Grade II 2× fee tier.</p></div>

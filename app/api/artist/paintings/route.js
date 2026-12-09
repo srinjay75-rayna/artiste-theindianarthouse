@@ -182,7 +182,12 @@ export async function POST(request) {
 
     if (photographerStudio) {
       try {
-        artistFeeGrade1 = validateGradeOneArtistFee(body.artist_fee_grade_1, Boolean(artist.experience_years_15_plus));
+        const experienceYears15Plus = Boolean(artist.experience_years_15_plus);
+        const requestedArtistFee = Number(body.artist_fee_grade_1);
+        if (!experienceYears15Plus && (!Number.isFinite(requestedArtistFee) || requestedArtistFee > 1500)) {
+          throw new Error('Under 15 Years photographers may set a Grade I Artist Fee of no more than ₹1,500.');
+        }
+        artistFeeGrade1 = validateGradeOneArtistFee(body.artist_fee_grade_1, experienceYears15Plus);
         photoAspectRatio = normalisePhotoAspectRatio(body.photo_aspect_ratio);
       } catch (feeError) { return NextResponse.json({ error: feeError.message }, { status: 400 }); }
       const gradeOne = calculatePhotographyGrade(artistFeeGrade1, 1);

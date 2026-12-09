@@ -24,6 +24,16 @@ const dimensionLabel = (artwork) => {
   }
   return String(artwork?.dimensions || '');
 };
+function stableArtworkRank(value) {
+  const input = String(value || 'artiste');
+  let hash = 2166136261;
+  for (let index = 0; index < input.length; index += 1) {
+    hash ^= input.charCodeAt(index);
+    hash = Math.imul(hash, 16777619);
+  }
+  return hash >>> 0;
+}
+
 const emptyProfile = { full_name: '', phone: '', address: '', landmark: '', locality: '', city: '', state: '', pincode: '' };
 function ArtImage({ src, title }) {
   const [bad, setBad] = useState(false);
@@ -130,6 +140,11 @@ export default function GalleryClient({ paintings = [], artists = [], galleryErr
   const [presentationChoice, setPresentationChoice] = useState('');
   const [zoomedArtwork, setZoomedArtwork] = useState(null);
   const [selectedArtist, setSelectedArtist] = useState('All');
+  const [collectionSearch, setCollectionSearch] = useState('');
+  const [collectionMinPrice, setCollectionMinPrice] = useState('');
+  const [collectionMaxPrice, setCollectionMaxPrice] = useState('');
+  const [collectionPricePreset, setCollectionPricePreset] = useState('all');
+  const [collectionSort, setCollectionSort] = useState('shuffle');
   const [session, setSession] = useState(null);
   const [profile, setProfile] = useState(emptyProfile);
   const [gateStep, setGateStep] = useState('');
@@ -331,24 +346,66 @@ export default function GalleryClient({ paintings = [], artists = [], galleryErr
 
   const creatorRoleById = useMemo(() => new Map(artists.map((creator) => [String(creator.id), creator.creator_role === 'Photographer' ? 'Photographer' : 'Painter'])), [artists]);
   const creatorRoleByName = useMemo(() => new Map(artists.map((creator) => [String(creator.artist_name || '').trim().toLocaleLowerCase(), creator.creator_role === 'Photographer' ? 'Photographer' : 'Painter'])), [artists]);
+  const collectionDepartment = pageMode === 'viewing-room'
+    ? (['paintings', 'photography', 'all'].includes(String(initialCategory).toLowerCase()) ? String(initialCategory).toLowerCase() : 'all')
+    : '';
+  const getCreatorRole = (painting) => painting.creator_role || creatorRoleById.get(String(painting.artist_id || '')) ||
+    creatorRoleByName.get(String(painting.artist_name || '').trim().toLocaleLowerCase()) ||
+    (painting.category === 'Photography' ? 'Photographer' : 'Painter');
   const categoryFiltered = useMemo(() => {
-    if (pageMode !== 'photography') return paintings;
-    return paintings.filter((painting) => {
-      const role = painting.creator_role || creatorRoleById.get(String(painting.artist_id || '')) ||
-        creatorRoleByName.get(String(painting.artist_name || '').trim().toLocaleLowerCase()) ||
-        (painting.category === 'Photography' ? 'Photographer' : 'Painter');
-      return painting.category === 'Photography' && role === 'Photographer';
+    if (pageMode === 'photography' || (pageMode === 'viewing-room' && collectionDepartment === 'photography')) {
+      return paintings.filter((painting) => painting.category === 'Photography' && getCreatorRole(painting) === 'Photographer');
+    }
+    if (pageMode === 'viewing-room' && collectionDepartment === 'paintings') {
+      return paintings.filter((painting) => painting.category !== 'Photography' && getCreatorRole(painting) !== 'Photographer');
+    }
+    return paintings;
+  }, [paintings, pageMode, collectionDepartment, creatorRoleById, creatorRoleByName]);
+  const artistGroups = useMemo(() => {
+    const painters = new Set();
+    const photographers = new Set();
+    categoryFiltered.forEach((painting) => {
+      const name = painting.artist_name || (getCreatorRole(painting) === 'Photographer' ? 'Photography Studio' : 'Artist Studio');
+      if (getCreatorRole(painting) === 'Photographer') photographers.add(name);
+      else painters.add(name);
     });
-  }, [paintings, pageMode, creatorRoleById, creatorRoleByName]);
+    return {
+      painters: [...painters].sort((a, b) => a.toLowerCase() < b.toLowerCase() ? -1 : a.toLowerCase() > b.toLowerCase() ? 1 : 0),
+      photographers: [...photographers].sort((a, b) => a.toLowerCase() < b.toLowerCase() ? -1 : a.toLowerCase() > b.toLowerCase() ? 1 : 0),
+    };
+  }, [categoryFiltered, creatorRoleById, creatorRoleByName]);
   const artistOptions = useMemo(() => [
     'All',
-    ...Array.from(new Set(categoryFiltered.map((painting) => painting.artist_name || (painting.creator_role === 'Photographer' ? 'Photography Studio' : 'Artist Studio'))))
-      .sort((a, b) => a.localeCompare(b)),
-  ], [categoryFiltered]);
-  const visible = useMemo(() => selectedArtist === 'All'
+    ...Array.from(new Set(categoryFiltered.map((painting) => painting.artist_name || (getCreatorRole(painting) === 'Photographer' ? 'Photography Studio' : 'Artist Studio'))))
+      .sort((a, b) => a.toLowerCase() < b.toLowerCase() ? -1 : a.toLowerCase() > b.toLowerCase() ? 1 : 0),
+  ], [categoryFiltered, creatorRoleById, creatorRoleByName]);
+  const activeArtist = artistOptions.includes(selectedArtist) ? selectedArtist : 'All';
+  const visible = useMemo(() => activeArtist === 'All'
     ? categoryFiltered
-    : categoryFiltered.filter((painting) => (painting.artist_name || (painting.creator_role === 'Photographer' ? 'Photography Studio' : 'Artist Studio')) === selectedArtist),
-  [categoryFiltered, selectedArtist]);
+    : categoryFiltered.filter((painting) => (painting.artist_name || (getCreatorRole(painting) === 'Photographer' ? 'Photography Studio' : 'Artist Studio')) === activeArtist),
+  [categoryFiltered, activeArtist, creatorRoleById, creatorRoleByName]);
+  const viewingRoomWorks = useMemo(() => {
+    if (pageMode !== 'viewing-room') return visible;
+    const query = collectionSearch.trim().toLocaleLowerCase();
+    const minimum = collectionMinPrice === '' ? null : Number(collectionMinPrice);
+    const maximum = collectionMaxPrice === '' ? null : Number(collectionMaxPrice);
+    const filtered = visible.filter((painting) => {
+      if (query) {
+        const searchText = [painting.title, painting.artist_name, painting.medium, painting.capture_location, painting.series_collection, painting.description, painting.city, painting.state]
+          .filter(Boolean).join(' ').toLocaleLowerCase();
+        if (!searchText.includes(query)) return false;
+      }
+      const price = Number(painting.price || 0);
+      if (minimum !== null && Number.isFinite(minimum) && price < minimum) return false;
+      if (maximum !== null && Number.isFinite(maximum) && price > maximum) return false;
+      return true;
+    });
+    if (collectionSort === 'price-low') filtered.sort((a, b) => Number(a.price || 0) - Number(b.price || 0));
+    else if (collectionSort === 'price-high') filtered.sort((a, b) => Number(b.price || 0) - Number(a.price || 0));
+    else if (collectionSort === 'newest') filtered.sort((a, b) => new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime());
+    else filtered.sort((a, b) => stableArtworkRank(a.id) - stableArtworkRank(b.id));
+    return filtered;
+  }, [pageMode, visible, collectionSearch, collectionMinPrice, collectionMaxPrice, collectionSort]);
   const detailPhotos = detail ? (Array.isArray(detail.gallery_images) && detail.gallery_images.length ? detail.gallery_images : [detail.image_url].filter(Boolean)) : [];
   useEffect(() => {
     if (!detail || detail.category === 'Photography') return;
@@ -394,7 +451,7 @@ export default function GalleryClient({ paintings = [], artists = [], galleryErr
     fetch('/api/cart-bundle-pricing', {
       method: 'POST', cache: 'no-store', signal: controller.signal,
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ items: cart.map((item) => ({ paintingId: item.id, edition_grade: Number(item.edition_grade || 1), edition_size_option: item.edition_size_option || '', photography_substrate_key: item.photography_substrate_key || '', photography_presentation_format: item.photography_presentation_format || '', presentation_key: item.presentation_key || '' })) }),
+      body: JSON.stringify({ items: cart.map((item) => ({ paintingId: item.id, edition_grade: Number(item.edition_grade || 1), edition_size_option: item.edition_size_option || '', edition_size: item.edition_size || '', photography_substrate_key: item.photography_substrate_key || '', photography_presentation_format: item.photography_presentation_format || '', presentation_key: item.presentation_key || '' })) }),
     }).then(async (response) => {
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error || 'Current cart offers are temporarily unavailable.');
@@ -616,7 +673,7 @@ export default function GalleryClient({ paintings = [], artists = [], galleryErr
   // prevents rerenders from sending duplicate Shiprocket requests.
   useEffect(() => {
     if (!drawer || gateStep !== 'cart' || !cart.length || !/^\d{6}$/.test(String(profile.pincode || ''))) return;
-    const artworkKey = cart.map((item) => `${item.id}:${false}:${Number(item.edition_grade || 1)}:${item.edition_size_option || ''}:${item.photography_substrate_key || ''}:${item.photography_presentation_format || ''}:${item.presentation_key || ''}:${item.frame_finish_id || ''}`).sort().join('|');
+    const artworkKey = cart.map((item) => `${item.id}:${false}:${Number(item.edition_grade || 1)}:${item.edition_size_option || ''}:${item.edition_size || ''}:${item.photography_substrate_key || ''}:${item.photography_presentation_format || ''}:${item.presentation_key || ''}:${item.frame_finish_id || ''}`).sort().join('|');
     const quoteKey = `${profile.pincode}|${profile.city}|${profile.state}|${artworkKey}|${addressRefreshVersion}`;
     if (lastAutoRateKeyRef.current === quoteKey) return;
     lastAutoRateKeyRef.current = quoteKey;
@@ -674,15 +731,147 @@ export default function GalleryClient({ paintings = [], artists = [], galleryErr
     {pageMode === 'home' ? <section id="top" className="relative mx-auto grid w-[92vw] max-w-none gap-10 px-[max(12px,2vw)] pb-20 pt-8 lg:grid-cols-[1.05fr_.95fr] lg:items-center md:pb-28 md:pt-12"><div className="relative z-10"><p className="mb-6 flex items-center gap-3 text-[.62rem] font-bold uppercase tracking-[.28em] text-clay"><span className="h-px w-9 bg-clay"/> Art with a sense of place</p><h1 className="max-w-full font-display text-[clamp(3rem,4.7vw,6rem)] leading-[.99] tracking-[-.055em] text-ink lg:max-w-[42vw]">A little more <em className="font-normal text-clay">soul</em> for your walls.</h1><p className="mt-7 max-w-full text-[clamp(1rem,0.95vw,1.25rem)] leading-[1.7] text-muted lg:max-w-[38vw]">Artiste™ — The Indian Art House · Where Indian Heritage Meets Modern Walls. Every painting &amp; photograph carries a human heartbeat — curated from independent studios and delivered with love.</p><div className="mt-9 flex flex-wrap items-center gap-5"><a href="#collection" onClick={(event) => { event.preventDefault(); document.getElementById('collection')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }} className="btn-primary inline-flex items-center gap-2">Explore the collection <ArrowUpRight size={15}/></a></div><div className="mt-16 flex items-center gap-9 border-t border-[#D5C5AA] pt-6"><div><p className="font-display text-2xl">01</p><p className="mt-1 text-[9px] uppercase tracking-[.15em] text-muted">Original works</p></div><div className="h-8 w-px bg-[#D5C5AA]"/><div><p className="font-display text-2xl">IN</p><p className="mt-1 text-[9px] uppercase tracking-[.15em] text-muted">Made in India</p></div><div className="h-8 w-px bg-[#D5C5AA]"/><div><p className="font-display text-2xl">∞</p><p className="mt-1 text-[9px] uppercase tracking-[.15em] text-muted">Stories to keep</p></div></div></div><div className="relative mx-auto w-full max-w-full lg:ml-auto lg:max-w-[42vw]"><div className="absolute -right-5 -top-7 h-36 w-36 rounded-full border border-[#cba878]/50"/><div className="absolute -bottom-8 -left-7 h-48 w-48 rounded-full bg-[#e8d9c5]/70"/><div className="relative aspect-[4/5] overflow-hidden border-[12px] border-[#F9F4EA] bg-[#dcc6ac] shadow-soft"><div className="absolute inset-0 bg-[radial-gradient(ellipse_at_60%_25%,rgba(255,246,219,.72),transparent_42%),linear-gradient(145deg,#b77b5b_0%,#dfc49e_42%,#87907b_100%)]"/><div className="absolute left-[18%] top-[13%] h-[68%] w-[63%] rotate-[-5deg] border-[9px] border-[#f4e8d3] bg-[#6d4437] shadow-2xl"><div className="absolute inset-0 bg-[radial-gradient(ellipse_at_50%_36%,#e7b77c_0%,#b66e4e_24%,transparent_25%),radial-gradient(ellipse_at_32%_72%,#d9bd88_0%,#d9bd88_18%,transparent_19%),linear-gradient(125deg,#52655a,#8e684e_55%,#d7a76b)]"/><div className="absolute bottom-[12%] left-[14%] h-[42%] w-[25%] rounded-t-full bg-[#3d5148]/80"/><div className="absolute bottom-[9%] right-[15%] h-[48%] w-[22%] rounded-t-full bg-[#604336]/80"/></div><div className="absolute bottom-0 left-0 right-0 h-24 bg-gradient-to-t from-black/25 to-transparent"/><span className="absolute bottom-7 left-7 font-display text-2xl italic text-white">Art that stays.</span></div><div className="absolute -bottom-7 -right-2 rotate-3 bg-[#F9F4EA] px-5 py-4 shadow-soft md:-right-8"><p className="font-display text-xl italic text-clay">Made to matter.</p><p className="mt-1 text-[8px] uppercase tracking-[.22em] text-muted">An Artiste™ selection</p></div></div></section> : pageMode === 'photography' ? <section id="top" className="mx-auto w-[92vw] max-w-none px-[max(12px,2vw)] pb-10 pt-12 md:pb-14"><p className="eyebrow">The photographic wing</p><h1 className="mt-3 max-w-4xl font-display text-6xl tracking-tight md:text-7xl">Fine-Art <em className="font-normal text-clay">Photography.</em></h1><p className="mt-5 max-w-2xl text-sm leading-7 text-muted">A considered collection of original photographic works by independent Indian creators. Explore each image, process and point of view.</p></section> : null}
 
 
-    <section id="collection" className={`scroll-mt-24 mx-auto w-[92vw] max-w-none px-[max(12px,2vw)] ${pageMode === 'collection' ? 'py-8' : 'py-16'}`}><span id="gallery" className="block scroll-mt-24" aria-hidden="true" /><div className="mb-8 flex flex-col gap-6"><div><p className="eyebrow flex items-center gap-2"><Palette size={14}/> The collection</p><h2 className="mt-3 font-display text-5xl tracking-tight">{pageMode === 'photography' ? <>Explore <em className="font-normal text-clay">Fine-Art Photography.</em></> : pageMode === 'collection' ? <>Original works by <em className="font-normal text-clay">{collectionArtistName}</em></> : <>Find your <em className="font-normal text-clay">one original.</em></>}</h2><p className="mt-3 max-w-xl text-sm text-muted">{pageMode === 'collection' ? 'Browse this creator’s available original paintings and fine-art photographs.' : 'Original paintings and fine-art photographs are presented in separate collections.'}</p></div><div className="flex flex-wrap items-end justify-end gap-4"><label className="label">Browse by Artist<select className="field mt-2 min-w-48" value={selectedArtist} onChange={(e) => setSelectedArtist(e.target.value)}>{artistOptions.map((artist) => <option key={artist} value={artist}>{artist === 'All' ? 'All artists' : artist}</option>)}</select></label></div></div>
-      {galleryError && <p className="rounded-xl bg-amber-50 p-4 text-sm text-amber-900">{galleryError}</p>}
-      {!galleryError && pageMode === 'photography' && visible.length > 0 && <div className="grid gap-5 grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">{visible.map((painting) => <ArtCard key={painting.id} painting={painting} onDetails={(item) => openArtworkDetails(item)} onAdd={(item) => { openArtworkDetails(item); setArchivalPrint(false); }} onBuy={(item) => { openArtworkDetails(item); setArchivalPrint(false); }} onArtistFilter={(name) => setSelectedArtist(name)} />)}</div>}
-      {!galleryError && pageMode !== 'photography' && <div className="space-y-14">
-        {visible.some((painting) => painting.category !== 'Photography') && <section aria-labelledby="original-paintings-heading"><div className="mb-6"><p className="eyebrow">Section 1</p><h3 id="original-paintings-heading" className="mt-2 font-display text-4xl">Original Paintings</h3></div><div className="grid gap-5 grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">{visible.filter((painting) => painting.category !== 'Photography').map((painting) => <ArtCard key={painting.id} painting={painting} showCommerceActions={canShop} onDetails={(item) => openArtworkDetails(item)} onAdd={(item) => startCartIntent(item, 'add')} onBuy={(item) => startCartIntent(item, 'buy')} onArtistFilter={(name) => { setSelectedArtist(name); document.getElementById('collection')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }} />)}</div></section>}
-        {visible.some((painting) => painting.category === 'Photography') && <section aria-labelledby="fine-art-photography-heading"><div className="mb-6"><p className="eyebrow">Section 2</p><h3 id="fine-art-photography-heading" className="mt-2 font-display text-4xl">Fine-Art Photography</h3><p className="mt-2 max-w-xl text-sm leading-6 text-muted">A considered collection of original photographic works by independent Indian creators.</p></div><div className="grid gap-5 grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">{visible.filter((painting) => painting.category === 'Photography').map((painting) => <ArtCard key={painting.id} painting={painting} onDetails={(item) => openArtworkDetails(item)} onAdd={(item) => { openArtworkDetails(item); setArchivalPrint(false); }} onBuy={(item) => { openArtworkDetails(item); setArchivalPrint(false); }} onArtistFilter={(name) => { setSelectedArtist(name); document.getElementById('collection')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }} />)}</div></section>}
-      </div>}
-      {!galleryError && !visible.length && <div className="rounded-3xl border border-dashed border-[#cfc2b1] p-14 text-center"><p className="font-display text-3xl">The next original is on its way.</p><p className="mt-2 text-sm text-muted">There are no available works in this collection yet.</p></div>}
-    </section>
+    {pageMode === 'home' ? (
+      <section id="collection" className="scroll-mt-24 mx-auto w-[92vw] max-w-none px-[max(12px,2vw)] py-14">
+        <div className="mb-8 max-w-3xl">
+          <p className="eyebrow flex items-center gap-2"><Palette size={14}/> The Collection</p>
+          <h2 className="mt-3 font-display text-5xl tracking-tight">Find your <em className="font-normal text-clay">one original.</em></h2>
+          <p className="mt-3 text-sm leading-7 text-muted">Enter a considered collection of original paintings and signed archival photography, arranged by curatorial department.</p>
+        </div>
+        <div className="grid gap-4 lg:grid-cols-3">
+          <a href="/collection?tab=paintings" className="group flex min-h-[250px] flex-col rounded-[26px] border border-[rgba(166,114,46,.35)] bg-[#FCFBF7] p-7 shadow-[0_16px_34px_-18px_rgba(36,28,20,.18)] transition duration-300 hover:-translate-y-1 hover:border-[#B88746] hover:shadow-[0_22px_42px_-18px_rgba(36,28,20,.22)]">
+            <span className="text-[9px] font-bold uppercase tracking-[.2em] text-[#A6722E]">Department 01</span>
+            <h3 className="mt-5 font-display text-3xl uppercase text-[#241C14]">Original Paintings</h3>
+            <p className="mt-2 text-sm leading-6 text-[#756B60]">One-of-a-kind works on canvas &amp; paper</p>
+            <div className="mt-auto flex items-end justify-between gap-3 border-t border-[#E7DCCB] pt-5">
+              <span className="text-xs text-[#756B60]">{paintings.filter((item) => item.category !== 'Photography').length} available paintings</span>
+              <span className="text-[10px] font-bold uppercase tracking-[.13em] text-[#A6722E] group-hover:underline">Explore Paintings ↗</span>
+            </div>
+          </a>
+          <a href="/collection?tab=photography" className="group flex min-h-[250px] flex-col rounded-[26px] border border-[rgba(166,114,46,.35)] bg-[#FCFBF7] p-7 shadow-[0_16px_34px_-18px_rgba(36,28,20,.18)] transition duration-300 hover:-translate-y-1 hover:border-[#B88746] hover:shadow-[0_22px_42px_-18px_rgba(36,28,20,.22)]">
+            <span className="text-[9px] font-bold uppercase tracking-[.2em] text-[#A6722E]">Department 02</span>
+            <h3 className="mt-5 font-display text-3xl uppercase text-[#241C14]">Fine-Art Photography</h3>
+            <p className="mt-2 text-sm leading-6 text-[#756B60]">Signed archival limited editions on Canson® &amp; Hahnemühle® rag</p>
+            <div className="mt-auto flex items-end justify-between gap-3 border-t border-[#E7DCCB] pt-5">
+              <span className="text-xs text-[#756B60]">{paintings.filter((item) => item.category === 'Photography').length} available photographs</span>
+              <span className="text-[10px] font-bold uppercase tracking-[.13em] text-[#A6722E] group-hover:underline">Explore Photography ↗</span>
+            </div>
+          </a>
+          <a href="/collection?tab=all" className="group flex min-h-[250px] flex-col rounded-[26px] border border-[rgba(166,114,46,.35)] bg-[#FCFBF7] p-7 shadow-[0_16px_34px_-18px_rgba(36,28,20,.18)] transition duration-300 hover:-translate-y-1 hover:border-[#B88746] hover:shadow-[0_22px_42px_-18px_rgba(36,28,20,.22)]">
+            <span className="text-[9px] font-bold uppercase tracking-[.2em] text-[#A6722E]">The Viewing Room</span>
+            <h3 className="mt-5 font-display text-3xl uppercase text-[#241C14]">View All Collection</h3>
+            <p className="mt-2 text-sm leading-6 text-[#756B60]">Curated shuffled exhibition across all media</p>
+            <div className="mt-auto flex items-end justify-between gap-3 border-t border-[#E7DCCB] pt-5">
+              <span className="text-xs text-[#756B60]">{paintings.length} available works</span>
+              <span className="text-[10px] font-bold uppercase tracking-[.13em] text-[#A6722E] group-hover:underline">Enter Viewing Room ↗</span>
+            </div>
+          </a>
+        </div>
+      </section>
+    ) : pageMode === 'viewing-room' ? (
+      <section id="collection" className="scroll-mt-24 mx-auto w-[92vw] max-w-none px-[max(12px,2vw)] pb-20 pt-8">
+        <a href="/" className="inline-flex items-center gap-2 text-[10px] font-bold uppercase tracking-[.15em] text-[#A6722E] hover:underline">← Back to Home</a>
+        <div className="mt-8 border-b border-[#D5C5AA] pb-7">
+          <p className="eyebrow">The Artiste™ Collection · A collector's viewing room</p>
+          <h1 className="mt-3 font-display text-5xl leading-tight tracking-tight text-[#241C14] md:text-6xl">The Viewing <em className="font-normal text-clay">Room.</em></h1>
+          <p className="mt-3 max-w-2xl text-sm leading-7 text-muted">Explore original paintings and signed archival photographic editions from independent Indian studios.</p>
+          <div className="mt-7 flex flex-wrap gap-2" role="tablist" aria-label="Collection departments">
+            {[['paintings','Original Paintings'],['photography','Fine-Art Photography'],['all','View All (Shuffled)']].map(([tab, label]) => (
+              <a key={tab} href={`/collection?tab=${tab}`} role="tab" aria-selected={collectionDepartment === tab}
+                className={`rounded-full border px-5 py-3 text-[9px] font-bold uppercase tracking-[.13em] transition-colors ${collectionDepartment === tab ? 'border-[#B88746] bg-[#2F4239] text-[#F9F4EA]' : 'border-[#D5C5AA] bg-[#FCFBF7] text-[#53615A] hover:border-[#B88746]'}`}>
+                {label}
+              </a>
+            ))}
+          </div>
+        </div>
+
+        <div className="mt-7 rounded-[22px] border border-[rgba(166,114,46,.28)] bg-[#FCFBF7] p-4 shadow-[0_12px_28px_-20px_rgba(36,28,20,.18)] md:p-5">
+          <div className="grid gap-3 lg:grid-cols-[minmax(220px,1.5fr)_minmax(200px,1fr)_minmax(170px,.9fr)]">
+            <label className="label">Search the collection
+              <input className="field mt-2" type="search" value={collectionSearch} onChange={(event) => setCollectionSearch(event.target.value)} placeholder="Title, artist, medium, location or subject" aria-label="Search by title, artist, medium, location or subject" />
+            </label>
+            <label className="label">{collectionDepartment === 'paintings' ? 'Painter' : collectionDepartment === 'photography' ? 'Photographer' : 'Artist / Photographer'}
+              <select className="field mt-2" value={activeArtist} onChange={(event) => setSelectedArtist(event.target.value)}>
+                {collectionDepartment === 'paintings' ? <>
+                  <option value="All">All Painters</option>
+                  {artistGroups.painters.map((name) => <option key={`p-${name}`} value={name}>{name}</option>)}
+                </> : collectionDepartment === 'photography' ? <>
+                  <option value="All">All Photographers</option>
+                  {artistGroups.photographers.map((name) => <option key={`ph-${name}`} value={name}>{name}</option>)}
+                </> : <>
+                  <option value="All">All Artists &amp; Photographers</option>
+                  <optgroup label="Painters">{artistGroups.painters.map((name) => <option key={`p-${name}`} value={name}>{name}</option>)}</optgroup>
+                  <optgroup label="Photographers">{artistGroups.photographers.map((name) => <option key={`ph-${name}`} value={name}>{name}</option>)}</optgroup>
+                </>}
+              </select>
+            </label>
+            <label className="label">Sort works
+              <select className="field mt-2" value={collectionSort} onChange={(event) => setCollectionSort(event.target.value)}>
+                <option value="shuffle">Curated Shuffle</option>
+                <option value="price-low">Price: Low to High</option>
+                <option value="price-high">Price: High to Low</option>
+                <option value="newest">Newest</option>
+              </select>
+            </label>
+          </div>
+          <div className="mt-5 flex flex-col gap-3 border-t border-[#E7DCCB] pt-4">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="mr-1 text-[9px] font-bold uppercase tracking-[.15em] text-[#8B6847]">Price barrier</span>
+              {[
+                ['all','All Prices','',''],
+                ['under-5000','Under ₹5,000','','4999'],
+                ['5000-15000','₹5,000 – ₹15,000','5000','15000'],
+                ['15000-35000','₹15,000 – ₹35,000','15000','35000'],
+                ['35000-plus','₹35,000+','35000',''],
+              ].map(([key, label, minimum, maximum]) => (
+                <button key={key} type="button" onClick={() => { setCollectionPricePreset(key); setCollectionMinPrice(minimum); setCollectionMaxPrice(maximum); }}
+                  className={`rounded-full border px-3 py-2 text-[9px] font-semibold transition-colors ${collectionPricePreset === key ? 'border-[#B88746] bg-[#F0E5D3] text-[#654A2B]' : 'border-[#DED2C2] bg-white text-[#6F7168] hover:border-[#B88746]'}`}>
+                  {label}
+                </button>
+              ))}
+            </div>
+            <div className="flex flex-wrap items-end gap-3">
+              <label className="label">Min ₹<input className="field mt-1 w-32" type="number" min="0" value={collectionMinPrice} onChange={(event) => { setCollectionMinPrice(event.target.value); setCollectionPricePreset('custom'); }} placeholder="No minimum" /></label>
+              <label className="label">Max ₹<input className="field mt-1 w-32" type="number" min="0" value={collectionMaxPrice} onChange={(event) => { setCollectionMaxPrice(event.target.value); setCollectionPricePreset('custom'); }} placeholder="No maximum" /></label>
+              <p className="ml-auto pb-2 text-xs text-muted" aria-live="polite">Showing {viewingRoomWorks.length} of {categoryFiltered.length} available works</p>
+            </div>
+          </div>
+        </div>
+
+        {galleryError && <p className="mt-7 rounded-xl bg-amber-50 p-4 text-sm text-amber-900">{galleryError}</p>}
+        {!galleryError && viewingRoomWorks.length > 0 && (
+          <div className="mt-8 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+            {viewingRoomWorks.map((painting) => (
+              <ArtCard key={painting.id} painting={painting} showCommerceActions={canShop}
+                onDetails={(item) => openArtworkDetails(item)}
+                onAdd={(item) => item.category === 'Photography' ? (openArtworkDetails(item), setArchivalPrint(false)) : startCartIntent(item, 'add')}
+                onBuy={(item) => item.category === 'Photography' ? (openArtworkDetails(item), setArchivalPrint(false)) : startCartIntent(item, 'buy')}
+                onArtistFilter={(name) => setSelectedArtist(name)} />
+            ))}
+          </div>
+        )}
+        {!galleryError && !viewingRoomWorks.length && <div className="mt-8 rounded-3xl border border-dashed border-[#cfc2b1] bg-[#FCFBF7] p-14 text-center"><p className="font-display text-3xl text-[#241C14]">No works match these filters.</p><p className="mt-2 text-sm text-muted">Adjust the artist, search or price barrier to widen your viewing room.</p><button type="button" className="mt-5 text-xs font-bold uppercase tracking-wider text-clay underline" onClick={() => { setCollectionSearch(''); setSelectedArtist('All'); setCollectionMinPrice(''); setCollectionMaxPrice(''); setCollectionPricePreset('all'); setCollectionSort('shuffle'); }}>Clear all filters</button></div>}
+      </section>
+    ) : (
+      <section id="collection" className={`scroll-mt-24 mx-auto w-[92vw] max-w-none px-[max(12px,2vw)] ${pageMode === 'collection' ? 'py-8' : 'py-16'}`}>
+        <span id="gallery" className="block scroll-mt-24" aria-hidden="true" />
+        <div className="mb-8 flex flex-col gap-6">
+          <div>
+            <p className="eyebrow flex items-center gap-2"><Palette size={14}/> The collection</p>
+            <h2 className="mt-3 font-display text-5xl tracking-tight">{pageMode === 'photography' ? <>Explore <em className="font-normal text-clay">Fine-Art Photography.</em></> : <>Original works by <em className="font-normal text-clay">{collectionArtistName}</em></>}</h2>
+            <p className="mt-3 max-w-xl text-sm text-muted">{pageMode === 'collection' ? 'Browse this creator’s available original paintings and fine-art photographs.' : 'Original paintings and fine-art photographs are presented in separate collections.'}</p>
+          </div>
+          <div className="flex flex-wrap items-end justify-end gap-4"><label className="label">Browse by Artist<select className="field mt-2 min-w-48" value={activeArtist} onChange={(event) => setSelectedArtist(event.target.value)}>{artistOptions.map((artist) => <option key={artist} value={artist}>{artist === 'All' ? 'All artists' : artist}</option>)}</select></label></div>
+        </div>
+        {galleryError && <p className="rounded-xl bg-amber-50 p-4 text-sm text-amber-900">{galleryError}</p>}
+        {!galleryError && pageMode === 'photography' && visible.length > 0 && <div className="grid gap-5 grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">{visible.map((painting) => <ArtCard key={painting.id} painting={painting} onDetails={(item) => openArtworkDetails(item)} onAdd={(item) => { openArtworkDetails(item); setArchivalPrint(false); }} onBuy={(item) => { openArtworkDetails(item); setArchivalPrint(false); }} onArtistFilter={(name) => setSelectedArtist(name)} />)}</div>}
+        {!galleryError && pageMode !== 'photography' && <div className="space-y-14">
+          {visible.some((painting) => painting.category !== 'Photography') && <section aria-labelledby="original-paintings-heading"><div className="mb-6"><p className="eyebrow">Section 1</p><h3 id="original-paintings-heading" className="mt-2 font-display text-4xl">Original Paintings</h3></div><div className="grid gap-5 grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">{visible.filter((painting) => painting.category !== 'Photography').map((painting) => <ArtCard key={painting.id} painting={painting} showCommerceActions={canShop} onDetails={(item) => openArtworkDetails(item)} onAdd={(item) => startCartIntent(item, 'add')} onBuy={(item) => startCartIntent(item, 'buy')} onArtistFilter={(name) => { setSelectedArtist(name); document.getElementById('collection')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }} />)}</div></section>}
+          {visible.some((painting) => painting.category === 'Photography') && <section aria-labelledby="fine-art-photography-heading"><div className="mb-6"><p className="eyebrow">Section 2</p><h3 id="fine-art-photography-heading" className="mt-2 font-display text-4xl">Fine-Art Photography</h3><p className="mt-2 max-w-xl text-sm leading-6 text-muted">A considered collection of original photographic works by independent Indian creators.</p></div><div className="grid gap-5 grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">{visible.filter((painting) => painting.category === 'Photography').map((painting) => <ArtCard key={painting.id} painting={painting} onDetails={(item) => openArtworkDetails(item)} onAdd={(item) => { openArtworkDetails(item); setArchivalPrint(false); }} onBuy={(item) => { openArtworkDetails(item); setArchivalPrint(false); }} onArtistFilter={(name) => { setSelectedArtist(name); document.getElementById('collection')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }} />)}</div></section>}
+        </div>}
+        {!galleryError && !visible.length && <div className="rounded-3xl border border-dashed border-[#cfc2b1] p-14 text-center"><p className="font-display text-3xl">The next original is on its way.</p><p className="mt-2 text-sm text-muted">There are no available works in this collection yet.</p></div>}
+      </section>
+    )}
 
     {pageMode === 'home' && <CulturalFeed onExploreCollection={() => { setSelectedArtist('All'); document.getElementById('collection')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }} />}
 
@@ -704,7 +893,7 @@ export default function GalleryClient({ paintings = [], artists = [], galleryErr
       {gateStep === 'cart' && <>
         {detailsFeedback.status === 'success' && <p role="status" className="mt-3 rounded-xl border border-green-200 bg-green-50 p-3 text-xs text-green-800">{detailsFeedback.message}</p>}
         {success && <div className="mt-5 rounded-2xl bg-green-50 p-4"><p className="font-semibold text-green-900">Payment successful</p><p className="mt-1 text-sm text-green-800">Your order has been recorded as Paid.</p>{pickupConfirmationDetails.length > 0 && <div className="mt-4 space-y-3 rounded-xl border border-[#D5C5AA] bg-white/80 p-3 text-xs leading-5 text-[#2F4239]"><b className="block uppercase tracking-wider">Private Studio / Center Collection Details</b>{pickupConfirmationDetails.map((item, index) => <div key={`${item.artist_name}-${index}`} className="border-t border-[#E5DACB] pt-2 first:border-0 first:pt-0"><b>{item.artist_name || 'Artist Studio'}</b><p>{item.address || 'Please contact the Artist / studio for the exact address.'}</p><p>Artist contact: {item.contact_name || item.artist_name} · {item.contact_phone || 'Contact not supplied'}</p><p>Collection instructions: {item.instructions || 'Arrange a private collection appointment before visiting.'}</p></div>)}</div>}<a href="/account" className="mt-3 inline-flex items-center gap-1 text-xs font-bold text-green-900 underline">View My Orders <ArrowUpRight size={13}/></a></div>}
-        <div className="mt-5 flex-1">{cart.map((painting) => { const quoted = bundleQuoteItems[String(painting.id)]; const linePrice = Number(quoted?.price ?? painting.price ?? 0); return <article key={painting.id} className="mb-3 flex gap-3 rounded-2xl border border-[#D5C5AA] bg-[#F9F4EA] p-3"><img src={painting.image_url} alt={painting.title} loading="lazy" decoding="async" className="h-24 w-20 rounded-xl bg-[#e9ddce] object-contain"/><div className="min-w-0 flex-1"><b className="font-display text-xl">{painting.title}</b><p className="mt-1 text-xs text-muted">{painting.creator_role === 'Photographer' ? 'Photographed by' : 'Created by'} {painting.artist_name || (painting.creator_role === 'Photographer' ? 'Photography Studio' : 'Artist Studio')}</p>{painting.presentation_label && <p className="mt-1 text-[10px] text-clay">{painting.presentation_label} · {painting.delivery_format}</p>}{painting.category !== 'Photography' && dimensionLabel(painting) && <p className="mt-1 text-[10px] text-muted">{dimensionLabel(painting)}</p>}{Number(quoted?.self_packing_cost || 0) > 0 && <p className="mt-1 text-[10px] text-muted">Self-packing cost (100% Artist recovery): {inr(quoted.self_packing_cost)} · included in artwork total</p>}{Number(quoted?.bundle_discount_amount || 0) > 0 && <><p className="mt-2 text-xs text-muted line-through">{inr(quoted.base_price)}</p><p className="font-semibold">{inr(linePrice)}</p><span className="discount-pill mt-1 inline-flex">{Math.round(Number(quoted.bundle_discount_percent || 0))}% DISCOUNT · {quoted.bundle_discount_name || 'Curated bundle'}</span></>}{!(Number(quoted?.bundle_discount_amount || 0) > 0) && <p className="mt-2 font-semibold">{inr(linePrice)}</p>}</div><button onClick={() => removeItem(painting.id)} className="self-start inline-flex items-center gap-1 text-[10px] font-bold uppercase text-clay"><X size={13}/> Remove</button></article>; })}
+        <div className="mt-5 flex-1">{cart.map((painting) => { const quoted = bundleQuoteItems[String(painting.id)]; const linePrice = Number(quoted?.price ?? painting.price ?? 0); return <article key={painting.id} className="mb-3 flex gap-3 rounded-2xl border border-[#D5C5AA] bg-[#F9F4EA] p-3"><img src={painting.image_url} alt={painting.title} loading="lazy" decoding="async" className="h-24 w-20 rounded-xl bg-[#e9ddce] object-contain"/><div className="min-w-0 flex-1"><b className="font-display text-xl">{painting.title}</b><p className="mt-1 text-xs text-muted">{painting.creator_role === 'Photographer' ? 'Photographed by' : 'Created by'} {painting.artist_name || (painting.creator_role === 'Photographer' ? 'Photography Studio' : 'Artist Studio')}</p>{painting.category === 'Photography' && painting.edition_size && <p className="mt-1 text-[10px] text-muted">Selected print size: {painting.edition_size}</p>}{painting.presentation_label && <p className="mt-1 text-[10px] text-clay">{painting.presentation_label} · {painting.delivery_format}</p>}{painting.category !== 'Photography' && dimensionLabel(painting) && <p className="mt-1 text-[10px] text-muted">{dimensionLabel(painting)}</p>}{Number(quoted?.self_packing_cost || 0) > 0 && <p className="mt-1 text-[10px] text-muted">Self-packing cost (100% Artist recovery): {inr(quoted.self_packing_cost)} · included in artwork total</p>}{Number(quoted?.bundle_discount_amount || 0) > 0 && <><p className="mt-2 text-xs text-muted line-through">{inr(quoted.base_price)}</p><p className="font-semibold">{inr(linePrice)}</p><span className="discount-pill mt-1 inline-flex">{Math.round(Number(quoted.bundle_discount_percent || 0))}% DISCOUNT · {quoted.bundle_discount_name || 'Curated bundle'}</span></>}{!(Number(quoted?.bundle_discount_amount || 0) > 0) && <p className="mt-2 font-semibold">{inr(linePrice)}</p>}</div><button onClick={() => removeItem(painting.id)} className="self-start inline-flex items-center gap-1 text-[10px] font-bold uppercase text-clay"><X size={13}/> Remove</button></article>; })}
           {!cart.length && !success && <div className="rounded-2xl border border-dashed border-[#cfc2b1] p-10 text-center"><p className="font-display text-2xl">Your cart is waiting.</p><p className="mt-2 text-sm text-muted">Return to the gallery to discover an original work.</p></div>}
         </div>
         {cart.length > 0 && <>

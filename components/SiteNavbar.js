@@ -57,6 +57,7 @@ export default function SiteNavbar() {
   const isGallerySurface =
     pathname === '/' ||
     pathname === '/photography' ||
+    pathname === '/collection' ||
     (
       pathname.startsWith('/artists/') &&
       pathname.split('/').filter(Boolean).length === 2
@@ -391,7 +392,7 @@ export default function SiteNavbar() {
   ========================================== */
 
   const navLinks = [
-    { label: 'Collection', href: '/#gallery' },
+    { label: 'Collection', href: '/collection?tab=all' },
     { label: 'Our Artists', href: '/artists' },
     { label: 'Journal', href: '/#journal' },
   ];

@@ -13,6 +13,13 @@ import { validatePaintingPresentationOptions } from '@/lib/artist-presentation';
 
 export const runtime = 'nodejs';
 
+function parseExactPhotographyDimensions(value) {
+  const label = String(value || '').trim();
+  if (/^A4$/i.test(label)) return { width: 8.27, height: 11.69 };
+  const match = label.match(/(\d+(?:\.\d+)?)\s*[×x]\s*(\d+(?:\.\d+)?)/i);
+  return match ? { width: Number(match[1]), height: Number(match[2]) } : null;
+}
+
 export async function POST(request) {
   try {
     const user = await getUserFromRequest(request, { accountType: 'customer' });
@@ -93,9 +100,9 @@ export async function POST(request) {
             if (!masterSize) throw new Error('Choose an available photography size.');
             photographyPrice = calculateMasterGradationPrice({ matrix, profit:globalCommerce?.photography_profit_engine, artistBaseFee:gradeOneFee, substrateKey, sizeKey:sizeOption, formatKey:formatById.get(String(painting.id)) || 'only_print', discountPercent:activeDiscountPercent, experienceYears15Plus:Boolean(artist.experience_years_15_plus), hostProfitMarkupPercent:painting.host_profit_markup_pct });
             const exactLabel = exactSizeById.get(String(painting.id)) || masterSize.variants?.[0] || masterSize.label;
-            const dimensions = exactLabel.match(/(\d+(?:\.\d+)?)\s*[×x]\s*(\d+(?:\.\d+)?)/i);
+            const dimensions = parseExactPhotographyDimensions(exactLabel);
             if (!dimensions) throw new Error('Choose exact artwork dimensions before calculating courier rates.');
-            const width = Number(dimensions[1]); const height = Number(dimensions[2]);
+            const width = dimensions.width; const height = dimensions.height;
             const canvas = substrateKey === 'grade_2_canvas';
             const basePackageGrade = substrateKey === 'grade_2_canvas' ? 3 : (grade.grade === 3 ? 2 : grade.grade);
             const packageGrade = photographyGrade(basePackageGrade);

@@ -4,6 +4,7 @@ import { requireServiceRole } from '@/lib/supabase';
 import { getUserFromRequest } from '@/lib/auth-server';
 import { isArtistFoundingApproved } from '@/lib/artist-approval';
 import { PAINTING_DELIVERY_FORMATS, validateArtistVideoUrls, validatePaintingPresentationOptions } from '@/lib/artist-presentation';
+import { validateGradeOneArtistFee } from '@/lib/pricingEngine';
 
 export const runtime = 'nodejs';
 const IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/avif']);
@@ -54,6 +55,16 @@ export async function PATCH(request, { params }) {
     const { data: existing, error: existingError } = await supabase.from('paintings').select('*').eq('id', id).eq('artist_id', artist.id).maybeSingle();
     if (existingError) throw existingError;
     if (!existing) return NextResponse.json({ error: 'Artwork not found.' }, { status: 404 });
+    if (artist.creator_role === 'Photographer') {
+      try {
+        validateGradeOneArtistFee(
+          artist.grade_1_artist_fee ?? existing.grade_1_artist_fee ?? existing.artist_fee_grade_1 ?? 1000,
+          Boolean(artist.experience_years_15_plus),
+        );
+      } catch (feeError) {
+        return NextResponse.json({ error: feeError.message || 'The saved Grade I Artist Fee exceeds the selected experience-band cap. Update your photography fee before editing this artwork.' }, { status: 400 });
+      }
+    }
 
     const contentType = request.headers.get('content-type') || '';
     if (!contentType.includes('application/json')) return NextResponse.json({ error: 'Artwork files must be uploaded directly to Storage before saving listing details.' }, { status: 415 });
