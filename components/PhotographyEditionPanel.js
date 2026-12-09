@@ -144,8 +144,7 @@ export default function PhotographyEditionPanel({ painting, onAdd, onBuy, showPu
   const framingText = useMemo(() => {
     if (!substrate) return '';
     if (selectedFormat === 'only_print') return 'Archival print supplied unframed, with the original artwork proportions preserved.';
-    if (selectedFormat === 'gallery_wrap') return 'Canvas presentation with a gallery-wrapped construction; no paper-grade frame option is used.';
-    if (selectedFormat === 'floating_frame') return 'Grade II Canvas-exclusive floating frame, selected from the Host-approved visual catalogue.';
+    if (selectedFormat === 'floating_frame') return 'Grade II Canvas Floating Frame, using the exact Host-approved frame finish and reference photograph selected below.';
     return substrate.framing_specs || 'Host-approved standard frame finish with the selected archival presentation format.';
   }, [substrate, selectedFormat]);
 
