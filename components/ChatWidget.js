@@ -410,7 +410,7 @@ export default function ChatWidget({ supportPhones = [] }) {
       {!open && (
         <div className="site-chrome concierge-widget fixed bottom-4 right-3 z-50 flex max-w-[calc(100vw-24px)] items-end justify-end gap-2 sm:bottom-5 sm:right-5 sm:gap-3">
           {!greetingDismissed && (
-            <div className="rayna-greeting relative mb-16 flex w-[min(210px,calc(100vw-176px))] items-start gap-2 rounded-2xl rounded-br-md border border-[#E1D0B9] bg-[#FFFDF8] px-3.5 py-3 text-[11px] leading-5 text-[#35453D] shadow-[0_8px_28px_rgba(38,56,50,.12)] sm:mb-20">
+            <div className="rayna-greeting relative mb-16 flex w-[min(236px,calc(100vw-176px))] items-start gap-2 rounded-2xl rounded-br-md border border-[#E1D0B9] bg-[#FFFDF8] px-3.5 py-3 text-[.82rem] leading-5 text-[#35453D] shadow-[0_8px_28px_rgba(38,56,50,.12)] sm:mb-20">
               <span className="min-w-0 flex-1"><span className="mr-1">👋</span> Hi! I am Rayna, I am your AI assistant.</span>
               <button
                 type="button"
@@ -431,7 +431,7 @@ export default function ChatWidget({ supportPhones = [] }) {
             aria-expanded={false}
             aria-label="Chat with Rayna, your Artiste™ AI Assistant"
           >
-            <span className="relative block h-36 w-36 shrink-0">
+            <span className="relative block h-[clamp(152px,9vw,180px)] w-[clamp(152px,9vw,180px)] shrink-0">
               {!avatarFailed ? (
                 <img
                   src="/rayna-avatar.png"
@@ -446,7 +446,7 @@ export default function ChatWidget({ supportPhones = [] }) {
                 />
               ) : <AvatarFallback />}
             </span>
-            <span className="mt-0.5 rounded-full border border-[#DCC9AE] bg-[#F9F4EA]/90 px-3.5 py-1.5 font-serif text-[10px] font-semibold tracking-wide text-[#18221D] transition group-hover:border-[#A6722E] group-hover:bg-[#FFFDF8]">
+            <span className="mt-0.5 rounded-full border border-[#DCC9AE] bg-[#F9F4EA]/90 px-3.5 py-1.5 font-serif text-[.78rem] font-semibold tracking-wide text-[#18221D] transition group-hover:border-[#A6722E] group-hover:bg-[#FFFDF8]">
               Rayna · AI Assistant
             </span>
           </button>
