@@ -4,7 +4,7 @@ import { calculatePhotographySizePricing, calculateSovereignPhotographyPricing, 
 import { PHOTOGRAPHY_SIZE_OPTIONS, photographyGrade } from '@/lib/photography-pricing';
 import { applyConfiguredPhotographyRetail, effectiveDiscountSettings, effectiveHostProfitOverrides, isDiscountCurrentlyActive, isPhotographyGradePurchasable } from '@/lib/photography-commerce';
 import { calculatePaintingDiscountedPrice, effectivePaintingDiscountSettings } from '@/lib/painting-commerce';
-import { applyCuratedBundleDiscounts } from '@/lib/bundle-discounts';
+import { applyCuratedBundleDiscounts, getBundleOfferProgress, isBundleRuleActive, serializeActiveBundleOffer } from '@/lib/bundle-discounts';
 import { calculateMasterGradationPrice, sanitiseMasterGradationMatrix } from '@/lib/photography-master-gradation';
 import { validatePaintingPresentationOptions } from '@/lib/artist-presentation';
 
@@ -12,6 +12,25 @@ export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 const money = (value) => Math.round(Number(value || 0) * 100) / 100;
+
+export async function GET() {
+  try {
+    const supabase = requireServiceRole();
+    const { data, error } = await supabase.from('curated_bundle_discounts')
+      .select('id,name,category,minimum_quantity,discount_percent,enabled,starts_at,ends_at,artwork_ids,availability_mode,created_at')
+      .eq('enabled', true)
+      .order('created_at', { ascending: false });
+    if (error) throw error;
+    const now = new Date();
+    const offers = (data || [])
+      .filter((rule) => isBundleRuleActive(rule, now))
+      .map(serializeActiveBundleOffer);
+    return NextResponse.json({ offers, server_time: now.toISOString() }, { headers: { 'Cache-Control': 'no-store, max-age=0' } });
+  } catch (error) {
+    console.error('Public bundle offer load failed:', error.message);
+    return NextResponse.json({ offers: [], error: 'Current curatorial offers are temporarily unavailable.' }, { status: 200, headers: { 'Cache-Control': 'no-store, max-age=0' } });
+  }
+}
 
 export async function POST(request) {
   try {
@@ -24,7 +43,7 @@ export async function POST(request) {
     const requestMap = new Map(requested.map((item) => [String(item.paintingId || item.id || '').trim(), item]));
     const supabase = requireServiceRole();
     const [{ data: paintings, error: paintingsError }, { data: global, error: globalError }, { data: bundles, error: bundlesError }] = await Promise.all([
-      supabase.from('paintings').select('id,title,price,is_approved,is_sold,stock_quantity,artist_id,category,artist_fee_grade_1,grade_1_artist_fee,host_profit_markup_pct,presentation_options,framed_status,delivery_format,delivery_format_other,packing_mode').in('id', ids),
+      supabase.from('paintings').select('id,title,price,is_approved,is_sold,stock_quantity,artist_id,category,artist_fee_grade_1,grade_1_artist_fee,host_profit_markup_pct,presentation_options,framed_status,delivery_format,delivery_format_other').in('id', ids),
       supabase.from('photography_global_settings').select('*').eq('id', 1).maybeSingle(),
       supabase.from('curated_bundle_discounts').select('*').eq('enabled', true),
     ]);
@@ -95,37 +114,33 @@ export async function POST(request) {
       const rate = Number(artist.commission_rate ?? (artist.is_founding_artist ? 0.20 : 0.25));
       const settings = effectivePaintingDiscountSettings(global || {}, paintingMap.get(String(painting.id)) || {});
       const pricing = calculatePaintingDiscountedPrice(baseArtworkPrice, rate, settings, new Date(), painting.host_profit_markup_pct);
-      const selfPackingCost = painting.packing_mode === 'self'
-        ? Math.max(0, money(painting.presentation_options?.self_packing_cost || 0))
-        : 0;
-      return { ...painting, ...(selectedPresentation ? { framed_status: selectedPresentation.framed_status, delivery_format: selectedPresentation.delivery_format, delivery_format_other: selectedPresentation.delivery_format_other, presentation_key: selectedPresentation.key, presentation_label: selectedPresentation.label } : {}), category: painting.category || 'Painting', creator_role: artist.creator_role || 'Painter', price: money(pricing.collector_price + selfPackingCost), self_packing_cost: selfPackingCost, paintingPricing: { ...pricing, platform_fee: pricing.platform_fee } };
+      return { ...painting, ...(selectedPresentation ? { framed_status: selectedPresentation.framed_status, delivery_format: selectedPresentation.delivery_format, delivery_format_other: selectedPresentation.delivery_format_other, presentation_key: selectedPresentation.key, presentation_label: selectedPresentation.label } : {}), category: painting.category || 'Painting', creator_role: artist.creator_role || 'Painter', price: pricing.collector_price, paintingPricing: { ...pricing, platform_fee: pricing.platform_fee } };
     });
 
-    const priced = applyCuratedBundleDiscounts(enriched, bundles || []);
+    const now = new Date();
+    const activeBundleRules = (bundles || []).filter((rule) => isBundleRuleActive(rule, now));
+    const bundleProgress = getBundleOfferProgress(enriched, activeBundleRules, now);
+    const priced = applyCuratedBundleDiscounts(enriched, activeBundleRules, now, { enforceBundleOnly: false });
     const result = {};
     let subtotal = 0;
     for (const item of priced) {
       const finalPrice = money(item.price);
-      const basePrice = money(
-        item.photographyPricing?.collector_price + Number(item.bundleDiscountAmount || 0)
-        || item.paintingPricing?.collector_price + Number(item.bundleDiscountAmount || 0) + Number(item.self_packing_cost || 0)
-        || item.price
-      );
+      const basePrice = money(item.photographyPricing?.collector_price + Number(item.bundleDiscountAmount || 0) || item.paintingPricing?.collector_price + Number(item.bundleDiscountAmount || 0) || item.price);
       result[String(item.id)] = {
         price: finalPrice,
         base_price: basePrice,
         bundle_discount_amount: money(item.bundleDiscountAmount || 0),
         bundle_discount_percent: money(item.bundleDiscountPercent || 0),
         bundle_discount_name: item.bundleDiscountName || '',
+        bundle_discount_offer_id: item.bundleDiscountRuleId || '',
         presentation_key: item.presentation_key || '',
         presentation_label: item.presentation_label || '',
         framed_status: item.framed_status || '',
         delivery_format: item.delivery_format || '',
-        self_packing_cost: money(item.self_packing_cost || 0),
       };
       subtotal += finalPrice;
     }
-    return NextResponse.json({ items: result, subtotal: money(subtotal) }, { headers: { 'Cache-Control': 'no-store, max-age=0' } });
+    return NextResponse.json({ items: result, subtotal: money(subtotal), active_bundle_offers: activeBundleRules.map(serializeActiveBundleOffer), bundle_progress: bundleProgress }, { headers: { 'Cache-Control': 'no-store, max-age=0' } });
   } catch (error) {
     return NextResponse.json({ error: error.message || 'Could not calculate current cart offers.' }, { status: 400, headers: { 'Cache-Control': 'no-store, max-age=0' } });
   }
