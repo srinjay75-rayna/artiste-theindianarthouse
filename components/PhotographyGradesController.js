@@ -335,6 +335,7 @@ export default function PhotographyGradesController() {
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [actionFeedback, setActionFeedback] = useState({});
   const [selectedArtwork, setSelectedArtwork] = useState('');
   const [overrideGrade, setOverrideGrade] = useState('1');
   const [overrideSize, setOverrideSize] = useState('12x18');
@@ -404,7 +405,7 @@ export default function PhotographyGradesController() {
 
   async function save() {
     if (!config || busy) return;
-    setBusy('save'); setError(''); setNotice('');
+    setBusy('save'); setError(''); setNotice(''); setActionFeedback((current) => ({ ...current, save: { status: 'loading', message: 'Saving and locking photography grades…' } }));
     try {
       const response = await hostFetch('/api/owner/photography-grades', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -413,16 +414,16 @@ export default function PhotographyGradesController() {
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error || 'Could not save photography grades.');
       setConfig(data.config); setLocked(true); setEditing(false); setManualEntryMode(false);
-      setNotice(data.message || 'Photography grades saved and locked.');
-    } catch (saveError) { setError(saveError.message || 'Could not save the grade rate card.'); }
+      setActionFeedback((current) => ({ ...current, save: { status: 'success', message: data.message || 'Photography grades saved and locked.' } }));
+    } catch (saveError) { setActionFeedback((current) => ({ ...current, save: { status: 'error', message: saveError.message || 'Could not save the grade rate card.' } })); }
     finally { setBusy(''); }
   }
 
   async function saveOverride() {
     if (!selectedArtworkRecord || busy) return;
     const amount = Number(overridePrice);
-    if (!Number.isFinite(amount) || amount <= 0) { setError('Enter a positive retail price for this photograph.'); return; }
-    setBusy('override'); setError(''); setNotice('');
+    if (!Number.isFinite(amount) || amount <= 0) { setActionFeedback((current) => ({ ...current, override: { status: 'error', message: 'Enter a positive retail price for this photograph.' } })); return; }
+    setBusy('override'); setError(''); setNotice(''); setActionFeedback((current) => ({ ...current, override: { status: 'loading', message: 'Saving photograph price override…' } }));
     try {
       const overrides = clone(selectedArtworkRecord.grade_config_overrides || {});
       const gradeKey = String(overrideGrade);
@@ -435,8 +436,8 @@ export default function PhotographyGradesController() {
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error || 'Could not save artwork pricing override.');
       setArtworks((current) => current.map((row) => row.id === selectedArtwork ? { ...row, grade_config_overrides: data.overrides } : row));
-      setNotice(data.message || 'Photograph-specific retail override saved.');
-    } catch (saveError) { setError(saveError.message || 'Could not save this photograph override.'); }
+      setActionFeedback((current) => ({ ...current, override: { status: 'success', message: data.message || 'Photograph-specific retail override saved.' } }));
+    } catch (saveError) { setActionFeedback((current) => ({ ...current, override: { status: 'error', message: saveError.message || 'Could not save this photograph override.' } })); }
     finally { setBusy(''); }
   }
 
@@ -467,12 +468,12 @@ export default function PhotographyGradesController() {
 
     <section className="mt-5 rounded-2xl border border-[#D5C5AA] bg-white/65 p-4">
       <div><p className="eyebrow">Individual photograph override</p><h3 className="mt-1 font-display text-xl">Artwork-specific retail adjustment</h3><p className="mt-1 text-xs text-muted">A private override affects only the selected photograph. It never changes the global grade card or the Photographer’s locked payout.</p></div>
-      <div className="mt-3 grid gap-3 md:grid-cols-4"><label className="label md:col-span-2">Photograph<select className="field mt-1" value={selectedArtwork} onChange={(event) => { setSelectedArtwork(event.target.value); setOverridePrice(''); }}><option value="">Select a photograph</option>{artworks.map((artwork) => <option key={artwork.id} value={artwork.id}>{artwork.title} · {artwork.artist_name || 'Artist'}</option>)}</select></label><label className="label">Grade<select className="field mt-1" value={overrideGrade} onChange={(event) => { setOverrideGrade(event.target.value); setOverridePrice(''); const grade = Number(event.target.value); setOverrideSize(grade === 5 ? 'smaller' : '12x18'); }}>{config.grades.map((grade) => <option key={grade.grade} value={grade.grade}>Grade {grade.grade}</option>)}</select></label><label className="label">Size<select className="field mt-1" value={overrideSize} onChange={(event) => setOverrideSize(event.target.value)}>{selectedGradeSizes.map((size) => <option key={size.key} value={size.key}>{size.size}</option>)}</select></label><label className="label">Override retail price (₹)<input className="field mt-1" type="number" min="1" step="1" value={overridePrice} onChange={(event) => setOverridePrice(event.target.value)} placeholder="Leave blank to use global rate"/></label><div className="flex items-end"><button type="button" onClick={saveOverride} disabled={!selectedArtwork || !overridePrice || busy === 'override'} className="btn-secondary w-full">{busy === 'override' ? 'Saving…' : 'Save artwork override'}</button></div></div>
+      <div className="mt-3 grid gap-3 md:grid-cols-4"><label className="label md:col-span-2">Photograph<select className="field mt-1" value={selectedArtwork} onChange={(event) => { setSelectedArtwork(event.target.value); setOverridePrice(''); }}><option value="">Select a photograph</option>{artworks.map((artwork) => <option key={artwork.id} value={artwork.id}>{artwork.title} · {artwork.artist_name || 'Artist'}</option>)}</select></label><label className="label">Grade<select className="field mt-1" value={overrideGrade} onChange={(event) => { setOverrideGrade(event.target.value); setOverridePrice(''); const grade = Number(event.target.value); setOverrideSize(grade === 5 ? 'smaller' : '12x18'); }}>{config.grades.map((grade) => <option key={grade.grade} value={grade.grade}>Grade {grade.grade}</option>)}</select></label><label className="label">Size<select className="field mt-1" value={overrideSize} onChange={(event) => setOverrideSize(event.target.value)}>{selectedGradeSizes.map((size) => <option key={size.key} value={size.key}>{size.size}</option>)}</select></label><label className="label">Override retail price (₹)<input className="field mt-1" type="number" min="1" step="1" value={overridePrice} onChange={(event) => setOverridePrice(event.target.value)} placeholder="Leave blank to use global rate"/></label><div className="flex flex-col items-end gap-2"><button type="button" onClick={saveOverride} disabled={!selectedArtwork || !overridePrice || busy === 'override'} aria-busy={busy === 'override'} className="btn-secondary w-full">{busy === 'override' ? <><span className="inline-spinner mr-2"/> SAVING OVERRIDE…</> : 'Save artwork override'}</button>{actionFeedback.override?.message && <p className={`w-full rounded-xl border p-2 text-[10px] ${actionFeedback.override.status === 'error' ? 'border-red-200 bg-red-50 text-red-800' : actionFeedback.override.status === 'success' ? 'border-green-200 bg-green-50 text-green-800' : 'border-[#D5C5AA] bg-white text-muted'}`} role={actionFeedback.override.status === 'error' ? 'alert' : 'status'}>{actionFeedback.override.status === 'loading' && <span className="inline-spinner mr-1 align-middle"/>}{actionFeedback.override.message}</p>}</div></div>
       {selectedArtworkRecord && Object.keys(selectedArtworkRecord.grade_config_overrides || {}).length > 0 && <p className="mt-2 text-[10px] text-muted">This photograph has saved private grade-specific retail overrides.</p>}
     </section>
 
     {error && <p className="mt-4 rounded-xl bg-red-50 p-3 text-xs text-red-800" role="alert">{error}</p>}
     {notice && <p className="mt-4 rounded-xl bg-green-50 p-3 text-xs text-green-800" role="status">{notice}</p>}
-    <div className="mt-5 flex flex-wrap items-center justify-between gap-3"><p className="text-[10px] text-muted">Saving publishes active grades and prices to the public photography storefront. Inactive grades cannot be purchased.</p><button type="button" onClick={save} disabled={!editing || Boolean(busy)} className="btn-primary">{busy === 'save' ? 'Saving…' : 'Save & Lock'}</button></div>
+    <div className="mt-5 flex flex-wrap items-center justify-between gap-3"><p className="text-[10px] text-muted">Saving publishes active grades and prices to the public photography storefront. Inactive grades cannot be purchased.</p><div className="flex flex-col items-end gap-2"><button type="button" onClick={save} disabled={!editing || Boolean(busy)} aria-busy={busy === 'save'} className="btn-primary">{busy === 'save' ? <><span className="inline-spinner mr-2"/> SAVING GRADES…</> : 'Save & Lock'}</button>{actionFeedback.save?.message && <p className={`max-w-sm rounded-xl border p-2 text-right text-[10px] ${actionFeedback.save.status === 'error' ? 'border-red-200 bg-red-50 text-red-800' : actionFeedback.save.status === 'success' ? 'border-green-200 bg-green-50 text-green-800' : 'border-[#D5C5AA] bg-white text-muted'}`} role={actionFeedback.save.status === 'error' ? 'alert' : 'status'}>{actionFeedback.save.status === 'loading' && <span className="inline-spinner mr-1 align-middle"/>}{actionFeedback.save.message}</p>}</div></div>
   </section>;
 }

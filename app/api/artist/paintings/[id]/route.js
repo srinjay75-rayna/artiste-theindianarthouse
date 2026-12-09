@@ -65,7 +65,7 @@ export async function PATCH(request, { params }) {
     if (artist.creator_role === 'Photographer' && body.price !== undefined) {
       return NextResponse.json({ error: 'Photography edition retail prices are calculated from your Grade I Artist Fee and cannot be edited directly.' }, { status: 400 });
     }
-    const allowed = ['title', 'medium', 'dimensions', 'description', 'framed_status', 'video_urls', ...(artist.creator_role === 'Photographer' ? ['photo_aspect_ratio', 'series_collection', 'capture_location', 'capture_year', 'camera_capture_notes', 'photo_orientation', 'edition_cap'] : ['price', 'artwork_width_cm', 'artwork_height_cm', 'presentation_options']), 'weight_kg', 'length_cm', 'breadth_cm', 'height_cm', 'category', 'edition_details', 'print_details', 'delivery_format', 'delivery_format_other', 'packing_mode'];
+    const allowed = ['title', 'medium', 'dimensions', 'description', 'framed_status', 'video_urls', ...(artist.creator_role === 'Photographer' ? ['photo_aspect_ratio', 'series_collection', 'capture_location', 'capture_year', 'camera_capture_notes', 'photo_orientation', 'edition_cap'] : ['price', 'artwork_width_in', 'artwork_height_in', 'artwork_width_cm', 'artwork_height_cm', 'presentation_options', 'self_packing_cost']), 'weight_kg', 'length_cm', 'breadth_cm', 'height_cm', 'category', 'edition_details', 'print_details', 'delivery_format', 'delivery_format_other', 'packing_mode'];
     const update = {};
     for (const key of allowed) if (body[key] !== undefined) update[key] = body[key];
     if (update.photo_aspect_ratio !== undefined) {
@@ -93,10 +93,22 @@ export async function PATCH(request, { params }) {
         if (update.edition_cap !== null && (!Number.isInteger(update.edition_cap) || update.edition_cap < 1 || update.edition_cap > 10000)) return NextResponse.json({ error: 'Edition cap must be a whole number from 1 to 10,000.' }, { status: 400 });
       }
     }
-    if (artist.creator_role !== 'Photographer' && update.presentation_options !== undefined) {
+    if (artist.creator_role !== 'Photographer' && (update.presentation_options !== undefined || update.self_packing_cost !== undefined)) {
+      const currentPresentation = update.presentation_options ?? existing.presentation_options;
+      const requestedPackingMode = String(body.packing_mode ?? existing.packing_mode ?? 'self');
+      const requestedSelfPackingCost = requestedPackingMode === 'self'
+        ? (body.self_packing_cost ?? currentPresentation?.self_packing_cost ?? 0)
+        : 0;
       try {
-        update.presentation_options = validatePaintingPresentationOptions(update.presentation_options, { framed_status: body.framed_status || existing.framed_status, delivery_format: body.delivery_format || existing.delivery_format, delivery_format_other: body.delivery_format_other || existing.delivery_format_other, price: body.price ?? existing.price });
+        update.presentation_options = validatePaintingPresentationOptions(currentPresentation, {
+          framed_status: body.framed_status || existing.framed_status,
+          delivery_format: body.delivery_format || existing.delivery_format,
+          delivery_format_other: body.delivery_format_other || existing.delivery_format_other,
+          price: body.price ?? existing.price,
+          self_packing_cost: requestedSelfPackingCost,
+        });
       } catch (presentationError) { return NextResponse.json({ error: presentationError.message }, { status: 400 }); }
+      delete update.self_packing_cost;
       const selected = update.presentation_options.options.find((option) => option.key === update.presentation_options.default_key);
       update.price = selected.price;
       update.framed_status = selected.framed_status;
@@ -121,14 +133,32 @@ export async function PATCH(request, { params }) {
       update.is_sold = true;
     }
     if (existing.is_sold && Object.keys(update).some((key) => !['stock_quantity', 'is_sold'].includes(key))) return NextResponse.json({ error: 'Restock this sold-out item before editing its details.' }, { status: 409 });
-    for (const key of ['price', 'weight_kg', 'length_cm', 'breadth_cm', 'height_cm', 'artwork_width_cm', 'artwork_height_cm']) {
-      if (update[key] !== undefined && (!Number.isFinite(Number(update[key])) || Number(update[key]) <= 0)) return NextResponse.json({ error: `${key} must be a positive number.` }, { status: 400 });
+    for (const key of ['price', 'weight_kg', 'length_cm', 'breadth_cm', 'height_cm']) {
+      if (update[key] !== undefined && (!Number.isFinite(Number(update[key])) || Number(update[key]) <= 0)) return NextResponse.json({ error: `${key.replaceAll('_', ' ')} must be a positive number.` }, { status: 400 });
     }
     if (update.weight_kg !== undefined && Number(update.weight_kg) < 0.2) return NextResponse.json({ error: 'Packed weight must be at least 0.2 kg.' }, { status: 400 });
-    for (const key of ['artwork_width_cm', 'artwork_height_cm']) {
-      if (update[key] !== undefined && Number(update[key]) > 10000) return NextResponse.json({ error: 'Artwork width and height must not exceed 10,000 cm.' }, { status: 400 });
-      if (update[key] !== undefined) update[key] = Number(update[key]);
+    for (const key of ['artwork_width_in', 'artwork_height_in']) {
+      if (update[key] !== undefined && (!Number.isFinite(Number(update[key])) || Number(update[key]) <= 0 || Number(update[key]) > 1000)) return NextResponse.json({ error: 'Artwork width and height must be between 0 and 1,000 inches.' }, { status: 400 });
+      if (update[key] !== undefined) update[key] = Math.round(Number(update[key]) * 100) / 100;
     }
+    if (artist.creator_role !== 'Photographer' && (update.artwork_width_in !== undefined || update.artwork_height_in !== undefined)) {
+      const widthIn = Number(update.artwork_width_in ?? existing.artwork_width_in ?? (existing.artwork_width_cm ? Number(existing.artwork_width_cm) / 2.54 : 0));
+      const heightIn = Number(update.artwork_height_in ?? existing.artwork_height_in ?? (existing.artwork_height_cm ? Number(existing.artwork_height_cm) / 2.54 : 0));
+      if (!Number.isFinite(widthIn) || widthIn <= 0 || !Number.isFinite(heightIn) || heightIn <= 0) return NextResponse.json({ error: 'Enter both painting dimensions in inches.' }, { status: 400 });
+      update.artwork_width_in = Math.round(widthIn * 100) / 100;
+      update.artwork_height_in = Math.round(heightIn * 100) / 100;
+      update.dimensions = `${update.artwork_width_in} × ${update.artwork_height_in} in`;
+    } else if (artist.creator_role !== 'Photographer' && (update.artwork_width_cm !== undefined || update.artwork_height_cm !== undefined)) {
+      const widthIn = Number(update.artwork_width_cm ?? existing.artwork_width_cm) / 2.54;
+      const heightIn = Number(update.artwork_height_cm ?? existing.artwork_height_cm) / 2.54;
+      if (!Number.isFinite(widthIn) || widthIn <= 0 || !Number.isFinite(heightIn) || heightIn <= 0) return NextResponse.json({ error: 'Enter both painting dimensions in inches.' }, { status: 400 });
+      update.artwork_width_in = Math.round(widthIn * 100) / 100;
+      update.artwork_height_in = Math.round(heightIn * 100) / 100;
+      update.dimensions = `${update.artwork_width_in} × ${update.artwork_height_in} in`;
+    }
+    delete update.artwork_width_cm;
+    delete update.artwork_height_cm;
+    delete update.self_packing_cost;
     if (update.category !== undefined && !['Painting', 'Photography'].includes(update.category)) return NextResponse.json({ error: 'Choose Painting or Photography as the art form.' }, { status: 400 });
     if (['title', 'medium', 'dimensions'].some((key) => update[key] !== undefined && !String(update[key]).trim())) return NextResponse.json({ error: 'Title, medium and dimensions cannot be blank.' }, { status: 400 });
 

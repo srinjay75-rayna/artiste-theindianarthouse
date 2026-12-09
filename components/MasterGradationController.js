@@ -56,6 +56,14 @@ export default function MasterGradationController() {
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [actionFeedback, setActionFeedback] = useState({});
+  const setInlineAction = (key, status, message) => setActionFeedback((current) => ({ ...current, [key]: { status, message } }));
+  const inlineAction = (key) => {
+    const item = actionFeedback[key];
+    if (!item) return null;
+    const tone = item.status === 'error' ? 'bg-red-50 text-red-800' : item.status === 'success' ? 'bg-emerald-50 text-emerald-800' : 'bg-[#F0E7D8] text-[#554631]';
+    return <p role={item.status === 'error' ? 'alert' : 'status'} className={`mt-2 rounded-lg px-3 py-2 text-xs ${tone}`}>{item.message}</p>;
+  };
   const [editingGrades, setEditingGrades] = useState({});
   const [expenseMonth, setExpenseMonth] = useState(localMonthKey);
   const [expense, setExpense] = useState({ white_gloves_expense: 0, gold_foil_certificates_expense: 0, total_expense: 0 });
@@ -86,6 +94,7 @@ export default function MasterGradationController() {
   const post = async (payload, busyKey, successFallback) => {
     if (busy && busy !== busyKey) return false;
     setBusy(busyKey); setError(''); setNotice('');
+    setInlineAction(busyKey, 'loading', 'Saving…');
     try {
       const response = await hostFetch('/api/owner/photography-grades', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
       const data = await response.json().catch(() => ({}));
@@ -93,10 +102,16 @@ export default function MasterGradationController() {
       if (data.masterMatrix) setMatrix(data.masterMatrix);
       if (data.profitEngine) { setProfit(data.profitEngine); setSavedProfit(data.profitEngine); }
       if (data.frameCatalogue) setFrames(data.frameCatalogue);
-      setNotice(data.message || successFallback || 'Saved and locked.');
+      const message = data.message || successFallback || 'Saved and locked.';
+      setInlineAction(busyKey, 'success', message);
+      if (busyKey === 'import') setNotice(message);
       return true;
-    } catch (saveError) { setError(saveError.message || 'The Host setting could not be saved.'); return false; }
-    finally { setBusy(''); }
+    } catch (saveError) {
+      const message = saveError.message || 'The Host setting could not be saved.';
+      setInlineAction(busyKey, 'error', message);
+      if (busyKey === 'import') setError(message);
+      return false;
+    } finally { setBusy(''); }
   };
 
   const downloadBlankCsv = () => {
@@ -149,7 +164,7 @@ export default function MasterGradationController() {
   const saveGrade = async (substrate) => {
     const rawMarkup = profit.markups?.[substrate.key] ?? substrate.markup ?? DEFAULT_MARKUPS[substrate.key];
     const markup = Number(rawMarkup);
-    if (!Number.isFinite(markup) || markup < 0 || markup > 300) { setError(`Enter a valid Host Profit Markup for ${substrate.label}.`); return; }
+    if (!Number.isFinite(markup) || markup < 0 || markup > 300) { setInlineAction(`grade-${substrate.key}`, 'error', `Enter a valid Host Profit Markup for ${substrate.label}.`); return; }
     const saved = await post({ action: 'save_grade', key: substrate.key, markupPercent: markup, active: substrate.active !== false }, `grade-${substrate.key}`);
     if (saved) setEditingGrades((current) => ({ ...current, [substrate.key]: false }));
   };
@@ -170,8 +185,8 @@ export default function MasterGradationController() {
   const saveMonthlyExpense = async () => {
     const gloves = Number(expenseDraft.gloves);
     const certificates = Number(expenseDraft.certificates);
-    if (!Number.isFinite(gloves) || gloves < 0 || !Number.isFinite(certificates) || certificates < 0) { setError('Enter valid non-negative monthly expense amounts.'); return; }
-    setBusy('monthly-expense'); setError(''); setNotice('');
+    if (!Number.isFinite(gloves) || gloves < 0 || !Number.isFinite(certificates) || certificates < 0) { setInlineAction('monthly-expense', 'error', 'Enter valid non-negative monthly expense amounts.'); return; }
+    setBusy('monthly-expense'); setError(''); setNotice(''); setInlineAction('monthly-expense', 'loading', 'Saving monthly expenses…');
     try {
       const response = await hostFetch('/api/owner/monthly-operating-expenses', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ month: expenseMonth, whiteGlovesExpense: gloves, goldFoilCertificatesExpense: certificates }) });
       const data = await response.json().catch(() => ({}));
@@ -180,9 +195,9 @@ export default function MasterGradationController() {
       setExpense({ white_gloves_expense: Number(row.white_gloves_expense || 0), gold_foil_certificates_expense: Number(row.gold_foil_certificates_expense || 0), total_expense: Number(row.total_expense || 0) });
       setExpenseDraft({ gloves: String(row.white_gloves_expense || 0), certificates: String(row.gold_foil_certificates_expense || 0) });
       setEditingExpense(false);
-      setNotice(data.message || 'Monthly expenses saved and locked.');
+      setInlineAction('monthly-expense', 'success', data.message || 'Monthly expenses saved and locked.');
       window.dispatchEvent(new Event('artiste:accounting-refresh'));
-    } catch (saveError) { setError(saveError.message || 'Could not save monthly operating expenses.'); }
+    } catch (saveError) { setInlineAction('monthly-expense', 'error', saveError.message || 'Could not save monthly operating expenses.'); }
     finally { setBusy(''); }
   };
 
@@ -218,8 +233,8 @@ export default function MasterGradationController() {
       image_url: String(frameDrafts[frame.id]?.image_url ?? frame.image_url ?? ''),
       active: frameDrafts[frame.id]?.active ?? frame.active !== false,
     }));
-    if (categoryFrames.some((frame) => !frame.name)) { setError('Every frame needs a title before the catalogue can be saved.'); return; }
-    if (Object.keys(editingFrames).some((id) => editingFrames[id] && categoryFrames.some((frame) => frame.id === id))) { setError('Save each open frame card before locking this catalogue.'); return; }
+    if (categoryFrames.some((frame) => !frame.name)) { setInlineAction(`frames-${category}`, 'error', 'Every frame needs a title before the catalogue can be saved.'); return; }
+    if (Object.keys(editingFrames).some((id) => editingFrames[id] && categoryFrames.some((frame) => frame.id === id))) { setInlineAction(`frames-${category}`, 'error', 'Save each open frame card before locking this catalogue.'); return; }
     const saved = await post({ action: 'save_frame_catalogue', category, frames: categoryFrames }, `frames-${category}`);
     if (saved) { setEditingCategories((current) => ({ ...current, [category]: false })); setFrameDrafts({}); setEditingFrames({}); }
   };
@@ -274,6 +289,7 @@ export default function MasterGradationController() {
               setEditingGrades({}); setEditingExpense(false); setEditingFrames({ [frame.id]: true });
               setFrameDrafts({ [frame.id]: { name: frame.name, image_url: frame.image_url || '', active: frame.active !== false } });
             }}>EDIT</button></>}</div>
+          {inlineAction(`frame-${frame.id}`)}
           </article>;
         })}
         <button type="button" onClick={() => addFrameOption(category)} className="flex min-h-[208px] flex-col items-center justify-center rounded-xl border-2 border-dashed border-[#B88746]/70 bg-[#F7F0E4]/70 p-5 text-center transition-colors hover:border-[#24332C] hover:bg-[#EFE4D1]">
@@ -282,7 +298,8 @@ export default function MasterGradationController() {
           <span className="mt-1 text-[9px] text-muted">Create the next {category === 'standard' ? 'standard finish' : 'canvas floating finish'}</span>
         </button>
       </div>
-      {isEditing && <div className="mt-4 mb-16 flex justify-end pb-2"><button type="button" className="btn-primary" disabled={Boolean(busy)} onClick={() => saveFrameCategory(category)}>{busy === `frames-${category}` ? 'Saving…' : 'SAVE & LOCK CATALOGUE'}</button></div>}
+      {isEditing && <div className="mt-4 mb-16 flex justify-end pb-2"><button type="button" className="btn-primary" disabled={Boolean(busy)} onClick={() => saveFrameCategory(category)}>{busy === `frames-${category}` ? <><span className="inline-spinner"/> SAVING CATALOGUE...</> : 'SAVE & LOCK CATALOGUE'}</button></div>}
+      {inlineAction(`frames-${category}`)}
     </section>;
   };
 
@@ -325,7 +342,8 @@ export default function MasterGradationController() {
     <section className="mt-4 rounded-2xl border border-[#CFC0A8] bg-[#FAF5EB] p-4">
       <div className="flex flex-wrap items-start justify-between gap-3"><div><h3 className="font-display text-xl text-[#24332C]">Gloves &amp; Certificates Monthly Expense</h3><p className="mt-1 text-[10px] leading-5 text-muted">Recorded as an operating expense in the Host Profit &amp; Loss statement. It is not included in artwork selling prices.</p></div><div className="flex items-center gap-2"><span className="rounded-full bg-[#24332C] px-2.5 py-1 text-[8px] font-bold tracking-[.14em] text-[#FAF5EB]">{editingExpense ? 'EDITING' : 'LOCKED'}</span><button type="button" className="action-btn" onClick={() => { if (editingExpense) { setExpenseDraft({ gloves: String(expense.white_gloves_expense), certificates: String(expense.gold_foil_certificates_expense) }); setEditingExpense(false); } else { setExpenseDraft({ gloves: String(expense.white_gloves_expense), certificates: String(expense.gold_foil_certificates_expense) }); setEditingExpense(true); setEditingGrades({}); setEditingCategories({ standard: false, floating_canvas: false }); setEditingFrames({}); setFrameDrafts({}); } }}>{editingExpense ? 'CANCEL' : 'EDIT'}</button></div></div>
       <div className="mt-3 grid gap-3 sm:grid-cols-[minmax(180px,.7fr)_1fr_1fr] sm:items-end"><label className="label">Month &amp; Year<input type="month" className="field mt-1" value={expenseMonth} onChange={(event) => setExpenseMonth(event.target.value)} /></label><div className="rounded-xl bg-white/75 p-3"><p className="text-[9px] font-bold uppercase tracking-wider text-muted">White Art-Handling Gloves Expense (₹)</p>{editingExpense ? <input className="field mt-2" type="number" min="0" step="0.01" value={expenseDraft.gloves} onChange={(event) => setExpenseDraft((value) => ({ ...value, gloves: event.target.value }))}/> : <p className="mt-2 font-display text-2xl">{money(expense.white_gloves_expense)}</p>}</div><div className="rounded-xl bg-white/75 p-3"><p className="text-[9px] font-bold uppercase tracking-wider text-muted">Gold-Foil Certificates Expense (₹)</p>{editingExpense ? <input className="field mt-2" type="number" min="0" step="0.01" value={expenseDraft.certificates} onChange={(event) => setExpenseDraft((value) => ({ ...value, certificates: event.target.value }))}/> : <p className="mt-2 font-display text-2xl">{money(expense.gold_foil_certificates_expense)}</p>}</div></div>
-      <div className="mt-3 flex flex-wrap items-center justify-between gap-3"><span className="inline-flex items-center gap-2 rounded-full bg-[#24332C] px-4 py-2 text-xs font-semibold text-[#FAF5EB]">Monthly Total · {money(editingExpense ? (Number(expenseDraft.gloves || 0) + Number(expenseDraft.certificates || 0)) : expense.total_expense)}</span>{editingExpense && <button type="button" className="btn-primary" disabled={Boolean(busy)} onClick={saveMonthlyExpense}>{busy === 'monthly-expense' ? 'Saving…' : 'SAVE & LOCK'}</button>}</div>
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-3"><span className="inline-flex items-center gap-2 rounded-full bg-[#24332C] px-4 py-2 text-xs font-semibold text-[#FAF5EB]">Monthly Total · {money(editingExpense ? (Number(expenseDraft.gloves || 0) + Number(expenseDraft.certificates || 0)) : expense.total_expense)}</span>{editingExpense && <button type="button" className="btn-primary" disabled={Boolean(busy)} onClick={saveMonthlyExpense}>{busy === 'monthly-expense' ? <><span className="inline-spinner"/> SAVING MONTHLY EXPENSES...</> : 'SAVE & LOCK'}</button>}</div>
+      {inlineAction('monthly-expense')}
     </section>
 
     <div className="mt-4 space-y-4">{matrix.map((substrate) => {
@@ -336,8 +354,9 @@ export default function MasterGradationController() {
         {editing && <div className="mt-3 grid gap-3 sm:grid-cols-[1fr_auto_auto] sm:items-end">
           <label className="label">HOST PROFIT MARKUP (%)<input className="field mt-1 max-w-xs" type="number" min="0" max="300" step="0.5" value={markup} onChange={(event) => setProfit((current) => ({ ...current, markups: { ...current.markups, [substrate.key]: event.target.value } }))}/></label>
           <label className="flex items-center gap-2 text-xs font-semibold"><input type="checkbox" checked={substrate.active !== false} onChange={(event) => setMatrix((current) => current.map((row) => row.key === substrate.key ? { ...row, active: event.target.checked } : row))}/> Active on storefront</label>
-          <button type="button" className="btn-primary" disabled={Boolean(busy)} onClick={() => saveGrade(substrate)}>{busy === `grade-${substrate.key}` ? 'Saving…' : 'SAVE & LOCK GRADE'}</button>
+          <button type="button" className="btn-primary" disabled={Boolean(busy)} onClick={() => saveGrade(substrate)}>{busy === `grade-${substrate.key}` ? <><span className="inline-spinner"/> SAVING GRADE...</> : 'SAVE & LOCK GRADE'}</button>
         </div>}
+        {inlineAction(`grade-${substrate.key}`)}
         {!editing && <p className="mt-2 text-xs font-semibold text-[#24332C]">HOST PROFIT MARKUP: {Number(markup)}% · {substrate.active === false ? 'Inactive on storefront' : 'Active on storefront'}</p>}
         <div className="mt-4 overflow-x-auto"><table className="w-full min-w-[1180px] text-left text-xs"><thead><tr className="border-b border-[#D8C7AA] text-[9px] uppercase tracking-wider text-muted"><th className="p-2">Size</th>{FORMATS.map((format) => <th key={format.key} className="p-2">{format.label}<br/><span className="normal-case font-normal">Vendor cost · Base MRP · net after active discount</span></th>)}</tr></thead><tbody>{(substrate.sizes || []).map((size) => <tr key={size.key} className="border-b border-[#EEE5D9]"><th className="p-2 font-semibold">{size.label}</th>{FORMATS.map((format) => { const cost = size.costs?.[format.key]; const savedQuote = masterQuote(substrate, size.key, format.key, savedProfit); const liveQuote = masterQuote(substrate, size.key, format.key, profit); return <td key={format.key} className="p-2 align-top">{!savedQuote || !liveQuote ? <span className="inline-block rounded-lg bg-[#EEE5D8] px-2.5 py-2 text-muted">Not offered</span> : <div className="min-w-[205px] rounded-lg border border-[#E4D8C7] bg-white/80 p-2.5 leading-5"><p className="flex justify-between gap-2"><span className="text-muted">PhotoStop cost</span><b>{money(cost)}</b></p><p className="flex justify-between gap-2"><span className="text-muted">Base MRP · saved</span><b>{money(savedQuote.base_sp)}</b></p><p className="flex justify-between gap-2"><span className="text-muted">Net after active discount</span><b>{money(savedQuote.collector_price)}</b></p><p className="mt-1 flex justify-between gap-2 border-t border-[#E9DFD1] pt-1"><span className="font-semibold text-[#2F4239]">Live Base MRP</span><b className="text-[#2F4239]">{money(liveQuote.base_sp)}</b></p><p className="flex justify-between gap-2"><span className="font-semibold text-[#2F4239]">Live net price</span><b className="text-[#2F4239]">{money(liveQuote.collector_price)}</b></p><p className="flex justify-between gap-2"><span className="text-muted">Net Host profit</span><b>{money(liveQuote.host_profit)}</b></p></div>}</td>; })}</tr>)}</tbody></table></div>
         {substrate.key === 'grade_2_canvas' && <p className="mt-2 text-[9px] text-muted">Floating Frame uses the Canvas Gallery Wrap vendor-cost basis; the selected floating finish remains a separate frame catalogue choice.</p>}

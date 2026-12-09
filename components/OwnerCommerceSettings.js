@@ -44,6 +44,7 @@ export default function OwnerCommerceSettings({ paintings = [], initialView = 'p
   const [discountScope, setDiscountScope] = useState('global');
   const [discountCategory, setDiscountCategory] = useState('photography');
   const [discountArtworkId, setDiscountArtworkId] = useState('');
+  const [discountResetTarget, setDiscountResetTarget] = useState('');
   const [profitValues, setProfitValues] = useState(['', '', '', '']);
   const [retailValues, setRetailValues] = useState(['', '', '', '']);
   const [packingCostsByGradeSize, setPackingCostsByGradeSize] = useState({});
@@ -62,6 +63,7 @@ export default function OwnerCommerceSettings({ paintings = [], initialView = 'p
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [actionFeedback, setActionFeedback] = useState({});
   const [collapsedSections, setCollapsedSections] = useState({ supportPhone: true, profit: true, discount: true, release: true, photoStop: true, grade5: true, bundle: true, occasion: true });
 
   const load = useCallback(async () => {
@@ -278,9 +280,20 @@ export default function OwnerCommerceSettings({ paintings = [], initialView = 'p
     setDiscount({ enabled: Boolean(source.discount_enabled), percent: String(source.discount_percent ?? 0), starts: dateInput(source.discount_starts_at), ends: dateInput(source.discount_ends_at) });
   }, [discountCategory, discountScope, selectedDiscountArtwork, snapshot.global]);
 
+  function setSaveFeedback(key, status, message) {
+    setActionFeedback((current) => ({ ...current, [key]: { status, message } }));
+  }
+
+  function renderSaveFeedback(key) {
+    const feedback = actionFeedback[key];
+    if (!feedback?.message) return null;
+    const tone = feedback.status === 'error' ? 'border-red-200 bg-red-50 text-red-800' : feedback.status === 'success' ? 'border-green-200 bg-green-50 text-green-800' : 'border-[#D5C5AA] bg-white/80 text-[#6B5A45]';
+    return <p className={`mt-3 rounded-xl border px-3 py-2 text-xs ${tone}`} role={feedback.status === 'error' ? 'alert' : 'status'} aria-live="polite">{feedback.status === 'loading' && <span className="inline-spinner mr-2 align-middle"/>}{feedback.message}</p>;
+  }
+
   async function save(payload, key, successMessage) {
     if (busy) return false;
-    setBusy(key); setError(''); setNotice('');
+    setBusy(key); setSaveFeedback(key, 'loading', 'Saving changes…');
     try {
       const response = await hostFetch('/api/owner/commerce-settings', {
         method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
@@ -288,14 +301,14 @@ export default function OwnerCommerceSettings({ paintings = [], initialView = 'p
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error || 'Could not save these settings.');
-      setNotice('✓ Saved Successfully');
+      setSaveFeedback(key, 'success', successMessage || 'Saved successfully.');
       setSectionCollapsed(key, true);
       await load();
       if (Object.prototype.hasOwnProperty.call(payload || {}, 'support_phone') || Object.prototype.hasOwnProperty.call(payload || {}, 'secondary_support_phone')) {
         window.dispatchEvent(new CustomEvent('artiste:support-contacts-updated'));
       }
       return true;
-    } catch (saveError) { setError(saveError.message || 'Could not save these settings.'); return false; }
+    } catch (saveError) { setSaveFeedback(key, 'error', saveError.message || 'Could not save these settings.'); return false; }
     finally { setBusy(''); }
   }
 
@@ -409,11 +422,11 @@ export default function OwnerCommerceSettings({ paintings = [], initialView = 'p
 
   function saveGrade5() {
     if (grade5.pricesPublished && (!(Number(grade5.small) > 0) || !(Number(grade5.large) > 0))) {
-      setError('Enter both final bespoke prices before publishing Grade V prices.');
+      setSaveFeedback('grade5', 'error', 'Enter both final bespoke prices before publishing Grade V prices.');
       return;
     }
     if (grade5.pricesPublished && grade5.finishes.length === 0) {
-      setError('Add at least one approved frame finish before publishing the Sovereign Edition.');
+      setSaveFeedback('grade5', 'error', 'Add at least one approved frame finish before publishing the Sovereign Edition.');
       return;
     }
     save({ scope: 'global', category: 'photography', grade_5_small_retail_price: grade5.small === '' ? null : Number(grade5.small), grade_5_large_retail_price: grade5.large === '' ? null : Number(grade5.large), grade_5_vendor_cost: grade5.cost === '' ? null : Number(grade5.cost), grade_5_material_note: grade5.note, grade_5_frame_finishes: grade5.finishes, grade_5_prices_published: Boolean(grade5.pricesPublished), grade_5_vendor_name: grade5Vendor.name, grade_5_vendor_contact_name: grade5Vendor.contactName, grade_5_bespoke_partner_email: grade5Vendor.email, grade_5_vendor_phone: grade5Vendor.phone, grade_5_vendor_whatsapp: grade5Vendor.whatsapp, grade_5_vendor_warehouse_address: grade5Vendor.address, grade_5_vendor_landmark: grade5Vendor.landmark, grade_5_vendor_locality: grade5Vendor.locality, grade_5_vendor_city: grade5Vendor.city, grade_5_vendor_state: grade5Vendor.state, grade_5_vendor_pincode: grade5Vendor.pincode, grade_5_vendor_pickup_instructions: grade5Vendor.instructions }, 'grade5', 'Sovereign grade configuration and live vendor contacts saved in the Host Vault.');
@@ -429,8 +442,7 @@ export default function OwnerCommerceSettings({ paintings = [], initialView = 'p
     if (!enabled && !name && !bundleDraft.id) {
       setEditingBundle('');
       setBundleDraft(createEmptyBundleDraft());
-      setError('');
-      setNotice('Form reset successfully. Offer is OFF; no empty offer was created and no saved offer was changed.');
+      setSaveFeedback('bundle', 'success', 'Form reset successfully. Offer is OFF; no empty offer was created and no saved offer was changed.');
       return;
     }
 
@@ -438,7 +450,7 @@ export default function OwnerCommerceSettings({ paintings = [], initialView = 'p
     // Disabled drafts can be saved without selecting works so they can be
     // prepared safely and remain unavailable to collectors.
     if (enabled && bundleDraft.mode === 'series' && selected.length < 2) {
-      setError('To turn this curated series ON, select at least two works. You can save it OFF without selecting any works.');
+      setSaveFeedback('bundle', 'error', 'To turn this curated series ON, select at least two works. You can save it OFF without selecting any works.');
       return;
     }
 
@@ -505,7 +517,7 @@ export default function OwnerCommerceSettings({ paintings = [], initialView = 'p
   }
 
   const spin = (key) => busy === key ? <span className="inline-spinner" aria-hidden="true"/> : <Save size={14}/>;
-  const savedSummary = (key, label, value) => <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#CFC0A8] bg-[#FAF5EB] p-4"><div className="min-w-0"><p className="inline-flex items-center gap-2 text-[9px] font-bold uppercase tracking-[.14em] text-[#24332C]"><LockKeyhole size={13}/> LOCKED</p><p className="mt-1 text-sm font-semibold text-[#231F1E]">{label}</p><p className="mt-1 truncate text-[10px] text-muted">{value || 'No saved configuration yet'}</p></div><button type="button" className="btn-secondary" onClick={() => setSectionCollapsed(key, false)}>EDIT</button></div>;
+  const savedSummary = (key, label, value) => <div className="rounded-2xl border border-[#CFC0A8] bg-[#FAF5EB] p-4"><div className="flex flex-wrap items-center justify-between gap-3"><div className="min-w-0"><p className="inline-flex items-center gap-2 text-[9px] font-bold uppercase tracking-[.14em] text-[#24332C]"><LockKeyhole size={13}/> LOCKED</p><p className="mt-1 text-sm font-semibold text-[#231F1E]">{label}</p><p className="mt-1 truncate text-[10px] text-muted">{value || 'No saved configuration yet'}</p></div><button type="button" className="btn-secondary" onClick={() => setSectionCollapsed(key, false)}>EDIT</button></div>{renderSaveFeedback(key)}</div>;
 
   return <section className="grid gap-6">
     <div hidden={!workspaceVisible}>
@@ -523,6 +535,7 @@ export default function OwnerCommerceSettings({ paintings = [], initialView = 'p
           <label className="label">Official Support Phone<div className="mt-1 flex items-center rounded-xl border border-[#D5C5AA] bg-white px-3"><span className="mr-2 text-sm text-muted">+91</span><input className="w-full bg-transparent py-3 text-sm outline-none" type="tel" inputMode="numeric" autoComplete="tel-national" maxLength={18} value={supportPhone} onChange={(event) => setSupportPhone(normaliseIndianPhone(event.target.value))} placeholder="10-digit mobile number" /></div></label>
           <label className="label">Secondary Support Phone<div className="mt-1 flex items-center rounded-xl border border-[#D5C5AA] bg-white px-3"><span className="mr-2 text-sm text-muted">+91</span><input className="w-full bg-transparent py-3 text-sm outline-none" type="tel" inputMode="numeric" autoComplete="tel-national" maxLength={18} value={secondarySupportPhone} onChange={(event) => setSecondarySupportPhone(normaliseIndianPhone(event.target.value))} placeholder="Optional second 10-digit number" /></div></label>
           <button type="button" className="btn-primary sm:col-span-2 sm:justify-self-end" disabled={Boolean(busy)} onClick={() => save({ scope: 'global', support_phone: supportPhone, secondary_support_phone: secondarySupportPhone }, 'supportPhone', 'Both Host support phone numbers saved successfully.')}>{spin('supportPhone')} {busy === 'supportPhone' ? 'Saving…' : 'SAVE & LOCK SUPPORT PHONES'}</button>
+           {renderSaveFeedback('supportPhone')}
         </div>
       </>}
     </section>
@@ -539,6 +552,7 @@ export default function OwnerCommerceSettings({ paintings = [], initialView = 'p
         <label className="label">End date &amp; time<input className="field mt-1" type="datetime-local" value={discount.ends} onChange={(event) => setDiscount((current) => ({ ...current, ends: event.target.value }))}/></label>
       </div>
       <div className="mt-4 flex flex-wrap items-center justify-between gap-3"><label className="inline-flex items-center gap-3 text-xs font-semibold"><input type="checkbox" checked={discount.enabled} onChange={(event) => setDiscount((current) => ({ ...current, enabled: event.target.checked }))} className="h-4 w-4 accent-[#C69249]"/> {discountScope === 'global' ? 'CATEGORY MASTER ON' : 'ARTWORK OVERRIDE ON'}</label><div className="flex gap-2"><button type="button" className="btn-secondary" disabled={Boolean(busy) || (discountScope === 'artwork' && !selectedDiscountArtwork)} onClick={resetDiscount}>Reset / Remove</button><button type="button" className="btn-primary" disabled={Boolean(busy) || (discountScope === 'artwork' && !selectedDiscountArtwork)} onClick={saveDiscount} aria-busy={busy === 'discount'}>{spin('discount')} {busy === 'discount' ? 'Saving…' : 'SAVE & LOCK DISCOUNT'}</button></div></div>
+       {renderSaveFeedback('discount')}
       <p className="mt-3 text-[10px] leading-5 text-muted">Painting discounts are capped at the platform commission margin; the Painter's original guaranteed payout remains unchanged. Photography discounts do not reduce the Photographer's fixed payout. Only active date windows are advertised or charged. A 0% setting never produces a discount badge or crossed-out price.</p>
       <p className="mt-5 rounded-xl border border-[#D5C5AA] bg-white/60 p-3 text-xs leading-5 text-muted">The Global Default applies to artworks without an individual override. An Individual Artwork override marked ON with a percentage above 0% runs independently, even when the Global Default is OFF. An individual override marked OFF or set to 0% never creates a discount; stored percentages with their ON control disabled are ignored.</p>
 
@@ -553,7 +567,7 @@ export default function OwnerCommerceSettings({ paintings = [], initialView = 'p
             <p className="text-xs font-semibold">{item.title || 'Untitled artwork'} · {item.discount_override_percent}% saved</p>
             <p className="mt-1 text-[10px] text-muted">{item.category} · {item.artist_name || 'Artist'} · {item.discount_override_status}</p>
           </div>
-          <button type="button" className="btn-secondary" disabled={Boolean(busy)} onClick={() => save({ scope: 'artwork', category: item.category === 'Painting' ? 'painting' : 'photography', painting_id: item.id, discount_enabled: false, discount_percent: 0, discount_starts_at: null, discount_ends_at: null }, 'discount', `Discount for ${item.title || 'artwork'} reset to 0%.`)}>Reset to 0%</button>
+          <div className="flex flex-col items-end gap-1"><button type="button" className="btn-secondary" disabled={Boolean(busy)} onClick={() => { setDiscountResetTarget(item.id); save({ scope: 'artwork', category: item.category === 'Painting' ? 'painting' : 'photography', painting_id: item.id, discount_enabled: false, discount_percent: 0, discount_starts_at: null, discount_ends_at: null }, 'discount', `Discount for ${item.title || 'artwork'} reset to 0%.`); }}>{busy === 'discount' && <span className="inline-spinner mr-1"/>}Reset to 0%</button>{discountResetTarget === item.id && renderSaveFeedback('discount')}</div>
         </article>)}</div> : <p className="mt-3 rounded-xl border border-dashed border-[#D5C5AA] p-3 text-xs text-muted">No individual artwork discount overrides are saved. Global category settings control the default discount.</p>}
       </div>
     </section>
@@ -568,6 +582,7 @@ export default function OwnerCommerceSettings({ paintings = [], initialView = 'p
         <div className="mt-3 flex flex-wrap gap-2"><button type="button" className="btn-secondary" onClick={() => setRelease((current) => ({ ...current, grades: [1,2,3,4,5] }))}>Release All Grades</button><button type="button" className="btn-secondary" onClick={saveRelease}>Release Selected Grades</button><button type="button" className="btn-secondary" onClick={() => setRelease((current) => ({ ...current, grades: [] }))}>Release None</button></div>
         {release.grades.length < 5 && <label className="label mt-3">Curatorial Release Note<textarea className="field mt-1 min-h-24" maxLength={500} value={release.note} onChange={(event) => setRelease((current) => ({ ...current, note: event.target.value }))} placeholder="A short curatorial reason for this restricted release."/></label>}
         <div className="mt-4 flex justify-end"><button type="button" className="btn-primary" disabled={Boolean(busy)} onClick={saveRelease} aria-busy={busy === 'release'}>{spin('release')} {busy === 'release' ? 'Saving…' : 'Save Grade Availability'}</button></div>
+         {renderSaveFeedback('release')}
       </> : <p className="mt-3 text-xs text-muted">Choose a fine-art photograph above to manage its individual grade switches.</p>}
 
       </>}
@@ -592,6 +607,7 @@ export default function OwnerCommerceSettings({ paintings = [], initialView = 'p
           <label className="label md:col-span-2">Production & Courier Pickup Instructions<textarea className="field mt-1 min-h-20" maxLength={1500} value={photoStop.instructions} onChange={(event) => setPhotoStop((current) => ({ ...current, instructions: event.target.value }))} placeholder="Pickup hours, gate / floor details, contact sequence, handling or arrival notes"/></label>
         </div>
         <div className="mt-4 flex flex-wrap justify-end gap-2"><button type="button" className="btn-secondary" disabled={Boolean(busy)} onClick={() => sendTestHoneycomb(3)} aria-busy={busy === 'test-email'}>{busy === 'test-email' ? 'Sending test…' : 'Test Photo Stop Dispatch'}</button><button type="button" className="btn-primary" disabled={Boolean(busy)} onClick={savePhotoStop} aria-busy={busy === 'photoStop'}>{spin('photoStop')} {busy === 'photoStop' ? 'Saving…' : 'SAVE & LOCK PHOTOSTOP DETAILS'}</button></div>
+         {renderSaveFeedback('photoStop')}
       </>}
     </section>
 
@@ -605,6 +621,7 @@ export default function OwnerCommerceSettings({ paintings = [], initialView = 'p
       <label className="label mt-3">Material specification note<textarea className="field mt-1 min-h-20" maxLength={1200} value={grade5.note} onChange={(event) => setGrade5((current) => ({ ...current, note: event.target.value }))}/></label>
       <div className="mt-4 rounded-2xl border border-[#D5C5AA] bg-[#F9F4EA] p-4"><div className="flex items-center justify-between gap-3"><div><p className="text-[9px] font-bold uppercase tracking-[.16em] text-[#72583D]">Approved bespoke frame finishes</p><p className="mt-1 text-[10px] text-muted">Add each finish by name and colour. Up to eight finishes.</p></div><span className="pill">{grade5.finishes.length} / 8</span></div><div className="mt-3 grid gap-2">{grade5.finishes.map((finish) => <div key={finish.id} className="flex items-center gap-3 rounded-xl border border-[#D5C5AA] bg-white/80 p-2"><span className="h-9 w-9 shrink-0 rounded-lg border border-black/15 shadow-inner" style={{ background: finish.color }}/><span className="min-w-0 flex-1 text-xs font-semibold">{finish.name}</span><span className="text-[9px] text-muted">{finish.color}</span><button type="button" className="rounded-full p-2 text-[#8B4C39] hover:bg-red-50" aria-label={`Remove ${finish.name}`} onClick={() => setGrade5((current) => ({ ...current, finishes: current.finishes.filter((item) => item.id !== finish.id) }))}><Trash2 size={14}/></button></div>)}{!grade5.finishes.length && <p className="text-xs text-muted">No bespoke finishes added yet.</p>}</div><div className="mt-3 grid gap-2 sm:grid-cols-[1fr_100px_auto]"><label className="label">Finish name<input className="field mt-1" maxLength={80} value={finishDraft.name} onChange={(event) => setFinishDraft((current) => ({ ...current, name: event.target.value }))} placeholder="e.g. Burnished Bronze"/></label><label className="label">Colour<input className="mt-1 h-11 w-full cursor-pointer rounded-lg border border-[#D5C5AA] bg-white p-1" type="color" value={finishDraft.color} onChange={(event) => setFinishDraft((current) => ({ ...current, color: event.target.value }))}/></label><button type="button" className="btn-secondary self-end" disabled={grade5.finishes.length >= 8} onClick={addGrade5Finish}><Plus size={14}/> Add Frame Finish</button></div></div>
       <div className="mt-3 flex flex-wrap justify-end gap-2"><button type="button" className="btn-secondary" disabled={Boolean(busy)} onClick={() => sendTestHoneycomb(5)} aria-busy={busy === 'test-email'}>{busy === 'test-email' ? 'Sending test…' : 'Test Grade V Bespoke Dispatch'}</button><button type="button" className="btn-primary" disabled={Boolean(busy)} onClick={saveGrade5} aria-busy={busy === 'grade5'}>{spin('grade5')} {busy === 'grade5' ? 'Saving…' : 'SAVE & LOCK GRADE V'}</button></div>
+       {renderSaveFeedback('grade5')}
       <p className="mt-2 text-[10px] leading-5 text-muted">The two Sovereign sizes share one edition counter. Vendor cost, material notes and finishes remain private to Host APIs.</p>
 
       </>}
@@ -617,6 +634,7 @@ export default function OwnerCommerceSettings({ paintings = [], initialView = 'p
       {bundleDraft.mode === 'series' && <div className="mt-3 rounded-xl border border-[#D5C5AA] bg-[#F9F4EA] p-3"><p className="text-[9px] font-bold uppercase tracking-wider text-[#72583D]">Select the works in this series</p><div className="mt-2 max-h-56 overflow-y-auto">{snapshot.artworks.filter((item) => item.category === bundleDraft.category).map((item) => <label key={item.id} className="flex cursor-pointer items-center gap-3 border-b border-[#E6DACA] py-2 text-xs"><input type="checkbox" checked={bundleDraft.artwork_ids.includes(item.id)} onChange={(event) => setBundleDraft((current) => ({ ...current, artwork_ids: event.target.checked ? [...new Set([...current.artwork_ids, item.id])] : current.artwork_ids.filter((id) => id !== item.id) }))} className="h-4 w-4 accent-[#A6722E]"/><span className="min-w-0 flex-1">{item.title}</span><small className="text-muted">{item.artist_name}</small></label>)}</div><p className="mt-2 text-[10px] text-muted">{bundleDraft.artwork_ids.length} selected · choose at least two works.</p></div>}
       <div className="mt-3 grid gap-3 md:grid-cols-2"><label className="label">Start date &amp; time (optional)<input className="field mt-1" type="datetime-local" value={bundleDraft.starts} onChange={(event) => setBundleDraft((current) => ({ ...current, starts: event.target.value }))}/></label><label className="label">End date &amp; time (optional)<input className="field mt-1" type="datetime-local" value={bundleDraft.ends} onChange={(event) => setBundleDraft((current) => ({ ...current, ends: event.target.value }))}/></label></div>
       <div className="mt-4 flex flex-wrap items-center justify-between gap-3"><p className="text-[10px] leading-5 text-muted">Reset Form clears only this editor and switches Offer OFF. Previously saved offers remain unchanged; use the delete control on a saved offer to remove it.</p><div className="flex flex-wrap justify-end gap-2"><button type="button" className="btn-secondary" onClick={() => { setEditingBundle(''); setBundleDraft(createEmptyBundleDraft()); setError(''); setNotice('Form reset successfully. Offer is OFF; no empty offer was created and no saved offer was changed.'); }}>RESET FORM (OFFER OFF)</button><button type="button" className="btn-primary" disabled={Boolean(busy)} onClick={saveBundle} aria-busy={busy === 'bundle'}>{spin('bundle')} {editingBundle ? 'SAVE & LOCK OFFER' : 'SAVE & LOCK DISCOUNTS & PROMO CODES'}</button></div></div>
+       {renderSaveFeedback('discount')}
       <div className="mt-4 grid gap-2">{snapshot.bundle_discounts.map((rule) => <article key={rule.id} className="flex flex-wrap items-center gap-3 rounded-xl border border-[#D5C5AA] bg-[#F9F4EA] p-3"><div className="min-w-0 flex-1"><p className="text-xs font-semibold">{rule.name || 'Curated bundle'} · {rule.discount_percent}% DISCOUNT</p><p className="mt-1 text-[10px] text-muted">{rule.category} · {rule.artwork_ids?.length ? `${rule.artwork_ids.length} selected works` : 'Any works'} · Buy {rule.minimum_quantity}+ · {rule.availability_mode === 'bundle_only' ? 'Bundle only' : 'Individual + bundled'} · {rule.enabled ? 'ON' : 'OFF'}</p></div><button type="button" className="btn-secondary" onClick={() => editBundle(rule)}>Edit</button><button type="button" className="rounded-full p-2 text-[#8B4C39] hover:bg-red-50" aria-label={`Delete ${rule.name || 'bundle'}`} onClick={() => deleteBundle(rule.id)}><Trash2 size={14}/></button></article>)}{!snapshot.bundle_discounts.length && <p className="text-xs text-muted">No series or bundle offers have been saved.</p>}</div>
       </>}
     </section>
@@ -627,6 +645,7 @@ export default function OwnerCommerceSettings({ paintings = [], initialView = 'p
       <label className="label mt-4">Floating occasion announcement<input className="field mt-1" maxLength={220} value={occasion.message} onChange={(event) => setOccasion((current) => ({ ...current, message: event.target.value }))} placeholder="Museum Season — a private collector offer"/></label>
       <div className="mt-3 grid gap-3 md:grid-cols-2"><label className="label">Start date &amp; time (optional)<input className="field mt-1" type="datetime-local" value={occasion.starts} onChange={(event) => setOccasion((current) => ({ ...current, starts: event.target.value }))}/></label><label className="label">End date &amp; time (optional)<input className="field mt-1" type="datetime-local" value={occasion.ends} onChange={(event) => setOccasion((current) => ({ ...current, ends: event.target.value }))}/></label><label className="label md:col-span-2">Scroll Speed Controller<select className="field mt-1" value={String(occasion.scrollDuration || 14)} onChange={(event) => setOccasion((current) => ({ ...current, scrollDuration: event.target.value }))}><option value="24">Slow · 24s</option><option value="14">Normal (Fast) · 14s</option><option value="11">Brisk · 11s</option><option value="7">Express · 7s</option></select><small className="mt-1 block text-muted">Choose how quickly the champagne-brass announcement ribbon glides across the storefront.</small></label></div>
       <div className="mt-4 flex flex-wrap items-center justify-between gap-3"><label className="inline-flex items-center gap-3 text-xs font-semibold"><input type="checkbox" checked={occasion.enabled} onChange={(event) => setOccasion((current) => ({ ...current, enabled: event.target.checked }))} className="h-4 w-4 accent-[#C69249]"/> Floating Occasion Announcement Banner ON</label><button type="button" className="btn-primary" disabled={Boolean(busy)} onClick={saveOccasion} aria-busy={busy === 'occasion'}>{spin('occasion')} {busy === 'occasion' ? 'Saving…' : 'SAVE & LOCK OCCASION BANNER'}</button></div>
+       {renderSaveFeedback('occasion')}
       <p className="mt-3 text-[10px] leading-5 text-muted">When OFF, outside its time window, or without a message, no public banner element is rendered.</p>
 
       </>}

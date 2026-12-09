@@ -16,7 +16,7 @@ export async function GET(request) {
     }
     const supabase = requireServiceRole();
     const [{ data: painting, error: paintingError }, { data: global, error: globalError }, { data: artwork, error: artworkError }] = await Promise.all([
-      supabase.from('paintings').select('id,artist_id,category,is_approved,price,host_profit_markup_pct,presentation_options,framed_status,delivery_format,delivery_format_other').eq('id', paintingId).maybeSingle(),
+      supabase.from('paintings').select('id,artist_id,category,is_approved,price,host_profit_markup_pct,presentation_options,framed_status,delivery_format,delivery_format_other,packing_mode').eq('id', paintingId).maybeSingle(),
       supabase.from('photography_global_settings').select('painting_discount_enabled,painting_discount_percent,painting_discount_starts_at,painting_discount_ends_at').eq('id', 1).maybeSingle(),
       supabase.from('painting_discount_settings').select('discount_enabled,discount_percent,discount_starts_at,discount_ends_at').eq('painting_id', paintingId).maybeSingle(),
     ]);
@@ -49,9 +49,17 @@ export async function GET(request) {
       effectivePaintingDiscountSettings(global || {}, artwork || {}),
       new Date(), painting.host_profit_markup_pct,
     );
+    const selfPackingCost = painting.packing_mode === 'self'
+      ? Math.max(0, Number(painting.presentation_options?.self_packing_cost || 0))
+      : 0;
+    const totalOriginalPrice = Math.round((pricing.original_price + selfPackingCost) * 100) / 100;
+    const totalCollectorPrice = Math.round((pricing.collector_price + selfPackingCost) * 100) / 100;
     return NextResponse.json({
-      original_price: pricing.original_price,
-      collector_price: pricing.collector_price,
+      original_price: totalOriginalPrice,
+      collector_price: totalCollectorPrice,
+      artwork_original_price: pricing.original_price,
+      artwork_collector_price: pricing.collector_price,
+      self_packing_cost: selfPackingCost,
       discount_amount: pricing.discount_amount,
       discount_percent: pricing.discount_percent,
       discount_active: pricing.discount_active,

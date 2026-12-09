@@ -8,7 +8,7 @@ export default async function HomePage() {
   try {
     const supabase = getPublicServerSupabaseClient();
     let result = await supabase.from('paintings')
-      .select('id,title,medium,dimensions,artwork_width_cm,artwork_height_cm,price,weight_kg,length_cm,breadth_cm,height_cm,image_url,is_sold,artist_id,artist_name,avatar_url,is_approved,category,stock_quantity,edition_details,print_details,gallery_images,framed_status,framed_image_url,certificate_id,description,delivery_format,delivery_format_other')
+      .select('id,title,medium,dimensions,artwork_width_in,artwork_height_in,artwork_width_cm,artwork_height_cm,price,weight_kg,length_cm,breadth_cm,height_cm,image_url,is_sold,artist_id,artist_name,avatar_url,is_approved,category,stock_quantity,edition_details,print_details,gallery_images,framed_status,framed_image_url,certificate_id,description,delivery_format,delivery_format_other')
       .eq('is_sold', false).gt('stock_quantity', 0).eq('is_approved', true).order('created_at', { ascending: false });
     if (result.error && /stock_quantity|edition_details|print_details|gallery_images|framed_status|certificate_id|description|category|weight_kg|length_cm|breadth_cm|height_cm|delivery_format|delivery_format_other|framed_image_url|artwork_width_cm|artwork_height_cm|schema cache|does not exist/i.test(result.error.message || '')) {
       // Keep legacy paintings visible if an optional V9 column migration is still pending.

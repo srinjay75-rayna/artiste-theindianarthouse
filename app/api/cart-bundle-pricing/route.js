@@ -24,7 +24,7 @@ export async function POST(request) {
     const requestMap = new Map(requested.map((item) => [String(item.paintingId || item.id || '').trim(), item]));
     const supabase = requireServiceRole();
     const [{ data: paintings, error: paintingsError }, { data: global, error: globalError }, { data: bundles, error: bundlesError }] = await Promise.all([
-      supabase.from('paintings').select('id,title,price,is_approved,is_sold,stock_quantity,artist_id,category,artist_fee_grade_1,grade_1_artist_fee,host_profit_markup_pct,presentation_options,framed_status,delivery_format,delivery_format_other').in('id', ids),
+      supabase.from('paintings').select('id,title,price,is_approved,is_sold,stock_quantity,artist_id,category,artist_fee_grade_1,grade_1_artist_fee,host_profit_markup_pct,presentation_options,framed_status,delivery_format,delivery_format_other,packing_mode').in('id', ids),
       supabase.from('photography_global_settings').select('*').eq('id', 1).maybeSingle(),
       supabase.from('curated_bundle_discounts').select('*').eq('enabled', true),
     ]);
@@ -95,7 +95,10 @@ export async function POST(request) {
       const rate = Number(artist.commission_rate ?? (artist.is_founding_artist ? 0.20 : 0.25));
       const settings = effectivePaintingDiscountSettings(global || {}, paintingMap.get(String(painting.id)) || {});
       const pricing = calculatePaintingDiscountedPrice(baseArtworkPrice, rate, settings, new Date(), painting.host_profit_markup_pct);
-      return { ...painting, ...(selectedPresentation ? { framed_status: selectedPresentation.framed_status, delivery_format: selectedPresentation.delivery_format, delivery_format_other: selectedPresentation.delivery_format_other, presentation_key: selectedPresentation.key, presentation_label: selectedPresentation.label } : {}), category: painting.category || 'Painting', creator_role: artist.creator_role || 'Painter', price: pricing.collector_price, paintingPricing: { ...pricing, platform_fee: pricing.platform_fee } };
+      const selfPackingCost = painting.packing_mode === 'self'
+        ? Math.max(0, money(painting.presentation_options?.self_packing_cost || 0))
+        : 0;
+      return { ...painting, ...(selectedPresentation ? { framed_status: selectedPresentation.framed_status, delivery_format: selectedPresentation.delivery_format, delivery_format_other: selectedPresentation.delivery_format_other, presentation_key: selectedPresentation.key, presentation_label: selectedPresentation.label } : {}), category: painting.category || 'Painting', creator_role: artist.creator_role || 'Painter', price: money(pricing.collector_price + selfPackingCost), self_packing_cost: selfPackingCost, paintingPricing: { ...pricing, platform_fee: pricing.platform_fee } };
     });
 
     const priced = applyCuratedBundleDiscounts(enriched, bundles || []);
@@ -103,7 +106,11 @@ export async function POST(request) {
     let subtotal = 0;
     for (const item of priced) {
       const finalPrice = money(item.price);
-      const basePrice = money(item.photographyPricing?.collector_price + Number(item.bundleDiscountAmount || 0) || item.paintingPricing?.collector_price + Number(item.bundleDiscountAmount || 0) || item.price);
+      const basePrice = money(
+        item.photographyPricing?.collector_price + Number(item.bundleDiscountAmount || 0)
+        || item.paintingPricing?.collector_price + Number(item.bundleDiscountAmount || 0) + Number(item.self_packing_cost || 0)
+        || item.price
+      );
       result[String(item.id)] = {
         price: finalPrice,
         base_price: basePrice,
@@ -114,6 +121,7 @@ export async function POST(request) {
         presentation_label: item.presentation_label || '',
         framed_status: item.framed_status || '',
         delivery_format: item.delivery_format || '',
+        self_packing_cost: money(item.self_packing_cost || 0),
       };
       subtotal += finalPrice;
     }

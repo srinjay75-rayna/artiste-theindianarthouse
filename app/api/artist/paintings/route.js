@@ -122,7 +122,15 @@ export async function POST(request) {
     let deliveryFormatOther = String(body.delivery_format_other || '').trim().slice(0, 160);
     if (!photographerStudio) {
       try {
-        presentationOptions = validatePaintingPresentationOptions(body.presentation_options, { framed_status: framedStatus, delivery_format: deliveryFormat, delivery_format_other: deliveryFormatOther, price: body.price });
+        const requestedPackingMode = String(body.packing_mode || 'self').trim();
+        const requestedSelfPackingCost = requestedPackingMode === 'self' ? body.self_packing_cost : 0;
+        presentationOptions = validatePaintingPresentationOptions(body.presentation_options, {
+          framed_status: framedStatus,
+          delivery_format: deliveryFormat,
+          delivery_format_other: deliveryFormatOther,
+          price: body.price,
+          self_packing_cost: requestedSelfPackingCost,
+        });
       } catch (presentationError) { return NextResponse.json({ error: presentationError.message }, { status: 400 }); }
       const defaultPresentation = presentationOptions.options.find((option) => option.key === presentationOptions.default_key);
       framedStatus = defaultPresentation.framed_status;
@@ -164,8 +172,8 @@ export async function POST(request) {
     const numeric = {};
     let artistFeeGrade1 = null;
     let photoAspectRatio = null;
-    let artworkWidthCm = null;
-    let artworkHeightCm = null;
+    let artworkWidthIn = null;
+    let artworkHeightIn = null;
     let dimensions = '';
     let stockQuantity = photographerStudio ? 65 : Number(body.stock_quantity || 1);
     const editionDetails = String(body.edition_details || '').trim().slice(0, 180);
@@ -184,22 +192,22 @@ export async function POST(request) {
       if (artistFeeSaveError) throw artistFeeSaveError;
       dimensions = 'Grade I · 12 × 18 Inches · Edition of 30';
     } else {
-      artworkWidthCm = Number(body.artwork_width_cm);
-      artworkHeightCm = Number(body.artwork_height_cm);
-      if (!Number.isFinite(artworkWidthCm) || artworkWidthCm <= 0 || artworkWidthCm > 10000 || !Number.isFinite(artworkHeightCm) || artworkHeightCm <= 0 || artworkHeightCm > 10000) {
-        return NextResponse.json({ error: 'Enter the actual artwork width and height in centimetres.' }, { status: 400 });
+      artworkWidthIn = Number(body.artwork_width_in);
+      artworkHeightIn = Number(body.artwork_height_in);
+      if (!Number.isFinite(artworkWidthIn) || artworkWidthIn <= 0 || artworkWidthIn > 1000 || !Number.isFinite(artworkHeightIn) || artworkHeightIn <= 0 || artworkHeightIn > 1000) {
+        return NextResponse.json({ error: 'Enter the actual artwork width and height in inches.' }, { status: 400 });
       }
       for (const field of ['price', 'length_cm', 'breadth_cm', 'height_cm', 'weight_kg']) {
         numeric[field] = Number(body[field]);
         if (!Number.isFinite(numeric[field]) || numeric[field] <= 0) return NextResponse.json({ error: `${field.replaceAll('_', ' ')} must be a positive number.` }, { status: 400 });
       }
       if (numeric.weight_kg < 0.2) return NextResponse.json({ error: 'Packed weight must be at least 0.2 kg.' }, { status: 400 });
-      dimensions = `${numeric.length_cm} × ${numeric.breadth_cm} × ${numeric.height_cm} cm`;
+      dimensions = `${Number(artworkWidthIn.toFixed(2))} × ${Number(artworkHeightIn.toFixed(2))} in`;
     }
     if (!title || title.length > 120 || (!photographerStudio && (!medium || medium.length > 120))) return NextResponse.json({ error: 'Enter a valid artwork title and medium.' }, { status: 400 });
 
     const { data, error } = await supabase.from('paintings').insert({
-      title, medium, dimensions, artwork_width_cm: artworkWidthCm, artwork_height_cm: artworkHeightCm, description, framed_status: framedStatus, delivery_format: deliveryFormat, delivery_format_other: deliveryFormatOther,
+      title, medium, dimensions, artwork_width_in: artworkWidthIn, artwork_height_in: artworkHeightIn, description, framed_status: framedStatus, delivery_format: deliveryFormat, delivery_format_other: deliveryFormatOther,
       packing_mode: packingMode, gallery_images: galleryImages,
       presentation_options: photographerStudio ? {} : presentationOptions,
       video_urls: videoUrls,

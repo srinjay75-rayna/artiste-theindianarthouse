@@ -14,6 +14,7 @@ export default function GaneshPartnerSettings({ refreshKey = 0 }) {
   const [notice, setNotice] = useState('');
   const [saved, setSaved] = useState(false);
   const [editing, setEditing] = useState(false);
+  const [saveFeedback, setSaveFeedback] = useState(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -48,7 +49,7 @@ export default function GaneshPartnerSettings({ refreshKey = 0 }) {
 
   async function save() {
     if (busy) return;
-    setBusy('save'); setError(''); setNotice('');
+    setBusy('save'); setSaveFeedback({ status: 'loading', message: 'Saving Ganesh partner details…' }); setError(''); setNotice('');
     try {
       const response = await hostFetch('/api/owner/packer-dispatch', {
         method: 'PATCH', headers: { 'Content-Type': 'application/json' },
@@ -60,8 +61,8 @@ export default function GaneshPartnerSettings({ refreshKey = 0 }) {
       setValues(partner);
       setSaved(true);
       setEditing(false);
-      setNotice(data.message || 'Ganesh partner details saved in the Host Vault. New painting dispatches will use these details automatically.');
-    } catch (saveError) { setError(saveError.message || 'Could not save partner details.'); }
+      setSaveFeedback({ status: 'success', message: data.message || 'Ganesh partner details saved and locked.' });
+    } catch (saveError) { setSaveFeedback({ status: 'error', message: saveError.message || 'Could not save partner details.' }); }
     finally { setBusy(''); }
   }
 
@@ -104,8 +105,9 @@ export default function GaneshPartnerSettings({ refreshKey = 0 }) {
       {notice && <p className="mt-3 rounded-xl bg-green-50 p-3 text-xs text-green-800" role="status">{notice}</p>}
       <div className="mt-4 flex flex-wrap justify-end gap-2">
         <button type="button" className="btn-secondary" disabled={loading || Boolean(busy)} onClick={sendTest} aria-busy={busy === 'test'}>{busy === 'test' ? <><span className="inline-spinner"/> Sending test…</> : 'Send Test Dispatch'}</button>
-        {editing && <button type="button" className="btn-primary" disabled={loading || Boolean(busy)} onClick={save} aria-busy={busy === 'save'}>{busy === 'save' ? <><span className="inline-spinner"/> Saving…</> : 'SAVE & LOCK GANESH PARTNER'}</button>}
+        {editing && <button type="button" className="btn-primary" disabled={loading || Boolean(busy)} onClick={save} aria-busy={busy === 'save'}>{busy === 'save' ? <><span className="inline-spinner"/> SAVING PARTNER DETAILS...</> : 'SAVE & LOCK GANESH PARTNER'}</button>}
       </div>
+      {saveFeedback && <p role={saveFeedback.status === 'error' ? 'alert' : 'status'} className={`mt-2 rounded-xl p-3 text-xs ${saveFeedback.status === 'error' ? 'bg-red-50 text-red-800' : saveFeedback.status === 'success' ? 'bg-emerald-50 text-emerald-800' : 'bg-[#F0E7D8] text-[#554631]'}`}>{saveFeedback.message}</p>}
     </section>
   );
 }

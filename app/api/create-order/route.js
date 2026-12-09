@@ -235,7 +235,11 @@ export async function POST(request) {
         return {
           ...painting,
           ...(selectedPresentation ? { framed_status: selectedPresentation.framed_status, delivery_format: selectedPresentation.delivery_format, delivery_format_other: selectedPresentation.delivery_format_other, presentation_key: selectedPresentation.key, presentation_label: selectedPresentation.label } : {}),
-          ...(paintingPricing ? { price: paintingPricing.collector_price, paintingPricing } : {}),
+          ...(paintingPricing ? {
+            price: money(paintingPricing.collector_price + (painting.packing_mode === 'self' ? Number(painting.presentation_options?.self_packing_cost || 0) : 0)),
+            self_packing_cost: painting.packing_mode === 'self' ? money(painting.presentation_options?.self_packing_cost || 0) : 0,
+            paintingPricing,
+          } : {}),
           artist_name: artist.artist_name, creator_role: artist.creator_role || 'Painter',
           is_founding_artist: Boolean(artist.is_founding_artist), commission_rate: commissionRate,
           pickup_pincode: artist.pickup_pincode, pickup_location: artist.pickup_location || process.env.SHIPROCKET_PICKUP_LOCATION || 'Primary',
@@ -342,7 +346,10 @@ export async function POST(request) {
       const creatorRole = painting.creator_role === 'Photographer' ? 'Photographer' : 'Painter';
       const isPhotographerPrint = painting.creator_role === 'Photographer' && painting.print_lab_managed && painting.photographyPricing;
       const commissionRate = isPhotographerPrint ? 0 : Number(painting.commission_rate ?? (painting.is_founding_artist ? 0.20 : 0.25));
-      const platformFee = isPhotographerPrint ? 0 : (painting.paintingPricing ? money(painting.paintingPricing.platform_fee) : money(price * commissionRate));
+      const selfPackingCost = !isPhotographerPrint && painting.packing_mode === 'self'
+        ? money(painting.self_packing_cost || 0)
+        : 0;
+      const platformFee = isPhotographerPrint ? 0 : (painting.paintingPricing ? money(painting.paintingPricing.platform_fee) : money((price - selfPackingCost) * commissionRate));
       return {
         id: painting.id,
         title: painting.title,
@@ -362,9 +369,10 @@ export async function POST(request) {
         pickup_snapshot: { pickup_contact_name: painting.dispatchSnapshot?.pickup_contact_name || painting.artist_name || 'Artiste™ Studio', artist_name: painting.artist_name || 'Artiste™ Studio', pickup_phone: painting.dispatchSnapshot?.pickup_phone || '', pickup_address: painting.dispatchSnapshot?.pickup_address || '', pickup_landmark: painting.dispatchSnapshot?.pickup_landmark || '', pickup_locality: painting.dispatchSnapshot?.pickup_locality || '', pickup_city: painting.dispatchSnapshot?.pickup_city || '', pickup_state: painting.dispatchSnapshot?.pickup_state || '', pickup_pincode: painting.pickup_pincode, pickup_location: painting.pickup_location || '', partner_type: painting.dispatchSnapshot?.partner_type || '' },
         certificate_id: isPhotographerPrint ? (painting.certificate_id || '') : '',
         price,
+        self_packing_cost: selfPackingCost,
         platform_fee: platformFee,
-        artist_payout: isPhotographerPrint ? money(painting.photographyPricing.artist_payout) : (painting.paintingPricing ? money(painting.paintingPricing.artist_payout) : money(price - platformFee)),
-        painting_original_price: painting.paintingPricing ? money(painting.paintingPricing.original_price) : null,
+        artist_payout: isPhotographerPrint ? money(painting.photographyPricing.artist_payout) : (painting.paintingPricing ? money(painting.paintingPricing.artist_payout + selfPackingCost) : money(price - platformFee)),
+        painting_original_price: painting.paintingPricing ? money(painting.paintingPricing.original_price + selfPackingCost) : null,
         painting_discount_amount: painting.paintingPricing ? money(painting.paintingPricing.discount_amount) : null,
         painting_discount_percent: painting.paintingPricing ? money(painting.paintingPricing.discount_percent) : null,
         bundle_discount_amount: money(painting.bundleDiscountAmount),
@@ -420,7 +428,7 @@ export async function POST(request) {
     const platformFee = money(orderItems.reduce((sum, item) => sum + item.platform_fee, 0));
     const artistPayout = money(orderItems.reduce((sum, item) => sum + item.artist_payout, 0));
     const insuredPackingAmount = money(orderItems.reduce((sum, item) => sum + Number(item.partner_packing_amount || 0), 0));
-    // Courier and insured partner packing are separate from artwork value; Artist earnings remain based on artworkPrice only.
+    // Self-packing is part of the painting line price and is paid 100% to its Artist. Courier and insured partner packing remain separate.
     const totalAmount = money(artworkPrice + shippingAmount + insuredPackingAmount);
     const amountPaise = Math.round(totalAmount * 100);
     if (!Number.isSafeInteger(amountPaise) || amountPaise < 100 || amountPaise > 100000000) return NextResponse.json({ error: 'The payable amount is invalid.' }, { status: 400 });

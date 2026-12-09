@@ -148,6 +148,7 @@ export default function OrderDocument({ mode = 'invoice' }) {
                       {item.edition_details ? ` · ${item.edition_details}` : ''}
                       {item.print_details ? ` · ${item.print_details}` : ''}
                     </p>
+                    {Number(item.self_packing_cost || 0) > 0 && <p className="mt-1 text-[10px] text-[#74685e]">Self-packing cost (100% Artist recovery): {amountInr(item.self_packing_cost)} · included in the artwork line total.</p>}
                   </td>
                   <td className="p-3">{isPhotography ? '4911' : '9701'}</td>
                   <td className="p-3 text-right">{quantity}</td>
