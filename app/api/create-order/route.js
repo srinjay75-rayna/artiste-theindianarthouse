@@ -5,7 +5,7 @@ import { ensureShiprocketPickupLocation, getCourierRatesByPickup, groupPaintings
 import { photographyPartnerForGrade, validatePhotographyPartner } from '@/lib/photography-partners';
 import { getUserFromRequest } from '@/lib/auth-server';
 import { normaliseIndianPhone } from '@/lib/india-address';
-import { calculatePartnerPackingCharge, calculateSelfPackingRecovery, requiresManualPartnerPackingQuote } from '@/lib/packing';
+import { calculatePartnerPackingCharge } from '@/lib/packing';
 import { GRADE_II_FRAME_FINISHES, GRADE_IV_FRAME_FINISHES, PHOTOGRAPHY_SIZE_OPTIONS, photographyGrade } from '@/lib/photography-pricing';
 import { calculatePhotographySizePricing, calculateSovereignPhotographyPricing, validateGradeOneArtistFee } from '@/lib/pricingEngine';
 import { applyConfiguredPhotographyRetail, configuredPhotographyGrade, effectiveDiscountSettings, effectiveHostProfitOverrides, isDiscountCurrentlyActive, isPhotographyGradePurchasable } from '@/lib/photography-commerce';
@@ -14,6 +14,13 @@ import { calculatePaintingDiscountedPrice, effectivePaintingDiscountSettings } f
 import { applyCuratedBundleDiscounts } from '@/lib/bundle-discounts';
 
 export const runtime = 'nodejs';
+
+function parseExactPhotographyDimensions(value) {
+  const label = String(value || '').trim();
+  if (/^A4$/i.test(label)) return { width: 8.27, height: 11.69 };
+  const match = label.match(/(\d+(?:\.\d+)?)\s*[×x]\s*(\d+(?:\.\d+)?)/i);
+  return match ? { width: Number(match[1]), height: Number(match[2]) } : null;
+}
 const money = (value) => Math.round(Number(value || 0) * 100) / 100;
 const COPYRIGHT_CONSENT_STATEMENT = 'I confirm that this artwork is being acquired for my personal collection or private display. I understand that buying the physical artwork does not transfer copyright or reproduction rights. I will not reproduce, publish, distribute, license, or commercially exploit the artwork without the rights holder’s prior written permission, except where applicable law permits.';
 
@@ -26,7 +33,7 @@ function validateProfile(profile) {
   return null;
 }
 
-async function createRazorpayOrder({ keyId, keySecret, amountPaise, merchantRef, ids, artworkPrice, shippingAmount, insuredPackingAmount, selfPackingAmount }) {
+async function createRazorpayOrder({ keyId, keySecret, amountPaise, merchantRef, ids, artworkPrice, shippingAmount, insuredPackingAmount }) {
   const auth = Buffer.from(`${keyId}:${keySecret}`).toString('base64');
   const response = await fetch('https://api.razorpay.com/v1/orders', {
     method: 'POST',
@@ -35,7 +42,7 @@ async function createRazorpayOrder({ keyId, keySecret, amountPaise, merchantRef,
       amount: amountPaise,
       currency: 'INR',
       receipt: merchantRef,
-      notes: { painting_ids: ids.join(','), item_count: String(ids.length), artwork_total_inr: money(artworkPrice).toFixed(2), courier_shipping_inr: money(shippingAmount).toFixed(2), partner_packing_estimate_inr: money(insuredPackingAmount).toFixed(2), artist_self_packing_recovery_inr: money(selfPackingAmount).toFixed(2) },
+      notes: { painting_ids: ids.join(','), item_count: String(ids.length), artwork_total_inr: money(artworkPrice).toFixed(2), courier_shipping_inr: money(shippingAmount).toFixed(2), insured_studio_packing_inr: money(insuredPackingAmount).toFixed(2) },
     }),
     cache: 'no-store',
     signal: AbortSignal.timeout(15000),
@@ -71,7 +78,7 @@ export async function POST(request) {
     const [{ data: profile, error: profileError }, { data: paintings, error: paintingError }] = await Promise.all([
       supabase.from('profiles').select('*').eq('id', user.id).maybeSingle(),
       supabase.from('paintings')
-        .select('id,title,medium,dimensions,price,weight_kg,length_cm,breadth_cm,height_cm,image_url,is_sold,is_approved,stock_quantity,artist_id,artist_name,category,edition_details,print_details,description,framed_status,certificate_id,gallery_images,high_res_storage_path,master_storage_paths,delivery_format,delivery_format_other,packing_mode,self_packing_cost,artist_fee_grade_1,grade_1_artist_fee,print_lab_managed,host_profit_markup_pct,presentation_options')
+        .select('id,title,medium,dimensions,price,weight_kg,length_cm,breadth_cm,height_cm,image_url,is_sold,is_approved,stock_quantity,artist_id,artist_name,category,edition_details,print_details,description,framed_status,certificate_id,gallery_images,high_res_storage_path,master_storage_paths,delivery_format,delivery_format_other,packing_mode,artist_fee_grade_1,grade_1_artist_fee,print_lab_managed,host_profit_markup_pct,presentation_options')
         .in('id', ids).eq('is_sold', false).gt('stock_quantity', 0).eq('is_approved', true),
     ]);
     if (profileError) throw profileError;
@@ -157,9 +164,9 @@ export async function POST(request) {
           if (!pricing) throw new Error(grade.grade === 5 ? 'The Sovereign Edition has not yet been configured by the Host.' : 'The selected photography edition price is unavailable.');
           let selectedWidth = null; let selectedHeight = null;
           if (substrateKey) {
-            const dimensions = String(frameMeta.sizeLabel || '').match(/(\d+(?:\.\d+)?)\s*[×x]\s*(\d+(?:\.\d+)?)/i);
+            const dimensions = parseExactPhotographyDimensions(frameMeta.sizeLabel);
             if (!dimensions) throw new Error('Choose a valid exact size variant for this photography edition.');
-            selectedWidth = Number(dimensions[1]); selectedHeight = Number(dimensions[2]);
+            selectedWidth = dimensions.width; selectedHeight = dimensions.height;
           } else if (grade.grade <= 4) {
             const approvedSize = PHOTOGRAPHY_SIZE_OPTIONS.find((item) => item.key === sizeOption);
             if (!approvedSize) throw new Error('Choose an approved size from the current photography rate card.');
@@ -235,7 +242,11 @@ export async function POST(request) {
         return {
           ...painting,
           ...(selectedPresentation ? { framed_status: selectedPresentation.framed_status, delivery_format: selectedPresentation.delivery_format, delivery_format_other: selectedPresentation.delivery_format_other, presentation_key: selectedPresentation.key, presentation_label: selectedPresentation.label } : {}),
-          ...(paintingPricing ? { price: paintingPricing.collector_price, paintingPricing } : {}),
+          ...(paintingPricing ? {
+            price: money(paintingPricing.collector_price + (painting.packing_mode === 'self' ? Number(painting.presentation_options?.self_packing_cost || 0) : 0)),
+            self_packing_cost: painting.packing_mode === 'self' ? money(painting.presentation_options?.self_packing_cost || 0) : 0,
+            paintingPricing,
+          } : {}),
           artist_name: artist.artist_name, creator_role: artist.creator_role || 'Painter',
           is_founding_artist: Boolean(artist.is_founding_artist), commission_rate: commissionRate,
           pickup_pincode: artist.pickup_pincode, pickup_location: artist.pickup_location || process.env.SHIPROCKET_PICKUP_LOCATION || 'Primary',
@@ -263,12 +274,8 @@ export async function POST(request) {
     }));
     const bundleAdjusted = applyCuratedBundleDiscounts(enrichedPaintings, bundleRules || []);
     enrichedPaintings.splice(0, enrichedPaintings.length, ...bundleAdjusted);
-    const quoteOnlyItems = enrichedPaintings.filter((item) => !item.print_lab_managed && item.packing_mode === 'partner' && requiresManualPartnerPackingQuote(item));
-    if (quoteOnlyItems.length) return NextResponse.json({ error: `A confirmed custom-crate quotation is required before payment for: ${quoteOnlyItems.map((item) => item.title).join(', ')}. No automatic crate amount has been added.` }, { status: 409 });
-
     for (const painting of enrichedPaintings) {
       painting.partner_packing_amount = painting.print_lab_managed ? 0 : calculatePartnerPackingCharge(painting);
-      painting.self_packing_amount = painting.print_lab_managed ? 0 : calculateSelfPackingRecovery(painting);
     }
 
     const groups = groupPaintingsByPickup(enrichedPaintings);
@@ -314,7 +321,7 @@ export async function POST(request) {
           dimensions: item.dimensions || '', weight_kg: Number(item.weight_kg || 0),
           length_cm: Number(item.length_cm || 0), breadth_cm: Number(item.breadth_cm || 0), height_cm: Number(item.height_cm || 0),
           edition_grade: item.selectedPhotographyGrade?.grade || null,
-          edition_grade_name: item.selectedPhotographyGrade?.name || '', edition_size: item.selectedPhotographyGrade?.size || '',
+          edition_grade_name: item.selectedPhotographyGrade?.name || '', edition_size: item.photographyExactSizeLabel || item.selectedPhotographyGrade?.size || '',
           edition_size_option: item.photographySizeOption || null,
           frame_finish_id: item.photographyFrameFinish?.id || '', frame_finish_name: item.photographyFrameFinish?.name || '', frame_finish_color: item.photographyFrameFinish?.color || '', frame_finish_image_url: item.photographyFrameFinish?.image_url || '', frame_catalogue_category: item.photographyFrameFinish?.category || '', photography_substrate_key: item.photographySubstrateKey || '', photography_presentation_format: item.photographyPresentationFormat || '',
           edition_limit: item.selectedPhotographyGrade?.edition || null,
@@ -324,12 +331,10 @@ export async function POST(request) {
           print_lab_managed: Boolean(item.print_lab_managed),
           delivery_format: item.delivery_format || '', delivery_format_other: item.delivery_format_other || '', presentation_key: item.presentation_key || '', presentation_label: item.presentation_label || '',
           packing_mode: item.print_lab_managed ? 'print_lab' : (item.packing_mode || 'self'),
-          self_packing_cost: money(item.self_packing_cost), self_packing_amount: money(item.self_packing_amount),
           partner_packing_amount: money(item.partner_packing_amount), price: money(item.price),
           bundle_discount_amount: money(item.bundleDiscountAmount), bundle_discount_percent: money(item.bundleDiscountPercent), bundle_discount_rule_id: item.bundleDiscountRuleId || null, bundle_discount_name: item.bundleDiscountName || '',
         })),
         partner_packing_amount: money(group.items.reduce((sum, item) => sum + Number(item.partner_packing_amount || 0), 0)),
-        self_packing_amount: money(group.items.reduce((sum, item) => sum + Number(item.self_packing_amount || 0), 0)),
         package_weight_kg: group.package.weight,
         package_length_cm: group.package.length_cm,
         package_breadth_cm: group.package.breadth_cm,
@@ -348,7 +353,10 @@ export async function POST(request) {
       const creatorRole = painting.creator_role === 'Photographer' ? 'Photographer' : 'Painter';
       const isPhotographerPrint = painting.creator_role === 'Photographer' && painting.print_lab_managed && painting.photographyPricing;
       const commissionRate = isPhotographerPrint ? 0 : Number(painting.commission_rate ?? (painting.is_founding_artist ? 0.20 : 0.25));
-      const platformFee = isPhotographerPrint ? 0 : (painting.paintingPricing ? money(painting.paintingPricing.platform_fee) : money(price * commissionRate));
+      const selfPackingCost = !isPhotographerPrint && painting.packing_mode === 'self'
+        ? money(painting.self_packing_cost || 0)
+        : 0;
+      const platformFee = isPhotographerPrint ? 0 : (painting.paintingPricing ? money(painting.paintingPricing.platform_fee) : money((price - selfPackingCost) * commissionRate));
       return {
         id: painting.id,
         title: painting.title,
@@ -364,15 +372,14 @@ export async function POST(request) {
         presentation_key: painting.presentation_key || '',
         presentation_label: painting.presentation_label || '',
         packing_mode: isPhotographerPrint ? 'print_lab' : (painting.packing_mode || 'self'),
-        self_packing_cost: isPhotographerPrint ? 0 : money(painting.self_packing_cost),
-        self_packing_amount: isPhotographerPrint ? 0 : money(painting.self_packing_amount),
         partner_packing_amount: money(painting.partner_packing_amount),
         pickup_snapshot: { pickup_contact_name: painting.dispatchSnapshot?.pickup_contact_name || painting.artist_name || 'Artiste™ Studio', artist_name: painting.artist_name || 'Artiste™ Studio', pickup_phone: painting.dispatchSnapshot?.pickup_phone || '', pickup_address: painting.dispatchSnapshot?.pickup_address || '', pickup_landmark: painting.dispatchSnapshot?.pickup_landmark || '', pickup_locality: painting.dispatchSnapshot?.pickup_locality || '', pickup_city: painting.dispatchSnapshot?.pickup_city || '', pickup_state: painting.dispatchSnapshot?.pickup_state || '', pickup_pincode: painting.pickup_pincode, pickup_location: painting.pickup_location || '', partner_type: painting.dispatchSnapshot?.partner_type || '' },
         certificate_id: isPhotographerPrint ? (painting.certificate_id || '') : '',
         price,
+        self_packing_cost: selfPackingCost,
         platform_fee: platformFee,
-        artist_payout: isPhotographerPrint ? money(painting.photographyPricing.artist_payout) : money((painting.paintingPricing ? Number(painting.paintingPricing.artist_payout) : Number(price - platformFee)) + Number(painting.self_packing_amount || 0)),
-        painting_original_price: painting.paintingPricing ? money(painting.paintingPricing.original_price) : null,
+        artist_payout: isPhotographerPrint ? money(painting.photographyPricing.artist_payout) : (painting.paintingPricing ? money(painting.paintingPricing.artist_payout + selfPackingCost) : money(price - platformFee)),
+        painting_original_price: painting.paintingPricing ? money(painting.paintingPricing.original_price + selfPackingCost) : null,
         painting_discount_amount: painting.paintingPricing ? money(painting.paintingPricing.discount_amount) : null,
         painting_discount_percent: painting.paintingPricing ? money(painting.paintingPricing.discount_percent) : null,
         bundle_discount_amount: money(painting.bundleDiscountAmount),
@@ -428,9 +435,8 @@ export async function POST(request) {
     const platformFee = money(orderItems.reduce((sum, item) => sum + item.platform_fee, 0));
     const artistPayout = money(orderItems.reduce((sum, item) => sum + item.artist_payout, 0));
     const insuredPackingAmount = money(orderItems.reduce((sum, item) => sum + Number(item.partner_packing_amount || 0), 0));
-    const selfPackingAmount = money(orderItems.reduce((sum, item) => sum + Number(item.self_packing_amount || 0), 0));
-    // Both packing methods are separate from artwork value. Self-packing recovery is added 100% to Artist payout; partner packing is payable to Ganesh.
-    const totalAmount = money(artworkPrice + shippingAmount + insuredPackingAmount + selfPackingAmount);
+    // Self-packing is part of the painting line price and is paid 100% to its Artist. Courier and insured partner packing remain separate.
+    const totalAmount = money(artworkPrice + shippingAmount + insuredPackingAmount);
     const amountPaise = Math.round(totalAmount * 100);
     if (!Number.isSafeInteger(amountPaise) || amountPaise < 100 || amountPaise > 100000000) return NextResponse.json({ error: 'The payable amount is invalid.' }, { status: 400 });
 
@@ -438,7 +444,7 @@ export async function POST(request) {
     const keySecret = process.env.RAZORPAY_KEY_SECRET;
     if (!keyId || !keySecret) throw new Error('Razorpay keys are missing from the server environment.');
     const merchantRef = `AR${Date.now()}${crypto.randomInt(1000, 9999)}`.slice(0, 20);
-    const razorpayOrder = await createRazorpayOrder({ keyId, keySecret, amountPaise, merchantRef, ids, artworkPrice, shippingAmount, insuredPackingAmount, selfPackingAmount });
+    const razorpayOrder = await createRazorpayOrder({ keyId, keySecret, amountPaise, merchantRef, ids, artworkPrice, shippingAmount, insuredPackingAmount });
 
     const customerName = String(profile.full_name).trim();
     const customerEmail = String(user.email || '').trim().toLowerCase();
@@ -470,7 +476,6 @@ export async function POST(request) {
       shipping_price: shippingAmount,
       shipping_amount: shippingAmount,
       insured_packing_amount: insuredPackingAmount,
-      self_packing_amount: selfPackingAmount,
       courier_cost: shippingAmount,
       shipping_included: false,
       total_amount: totalAmount,
@@ -512,7 +517,6 @@ export async function POST(request) {
       artworkPrice,
       shippingAmount,
       insuredPackingAmount,
-      selfPackingAmount,
       totalAmount,
       shipmentCount: shipmentRows.length,
     });

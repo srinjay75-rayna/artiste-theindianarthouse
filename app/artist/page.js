@@ -55,13 +55,36 @@ const emptyPickup = {
   pincode: '',
 };
 
+const MARKET_CANVAS_SIZES = [
+  [8, 10], [10, 12], [12, 16], [14, 18], [16, 20], [18, 24],
+  [20, 24], [24, 30], [24, 36], [30, 40], [36, 48],
+];
+
+const formatInches = (value) => {
+  const number = Number(value);
+  if (!Number.isFinite(number)) return '';
+  return String(Number(number.toFixed(2)));
+};
+
+function InlineActionFeedback({ feedback }) {
+  if (!feedback?.message) return null;
+  const success = feedback.type === 'success';
+  const loading = feedback.type === 'loading';
+  return (
+    <p role={success || loading ? 'status' : 'alert'} aria-live="polite"
+      className={`mt-3 rounded-xl border px-3 py-2 text-xs leading-5 ${success ? 'border-emerald-200 bg-emerald-50 text-emerald-800' : loading ? 'border-[#D5C5AA] bg-[#F9F4EA] text-[#675B4C]' : 'border-red-200 bg-red-50 text-red-800'}`}>
+      {success ? '✓ ' : loading ? '◌ ' : '! '}{feedback.message}
+    </p>
+  );
+}
+
 const artworkBlank = {
   category: 'Painting',
   title: '',
   medium: '',
   dimensions: '',
-  artwork_width_cm: '',
-  artwork_height_cm: '',
+  artwork_width_in: '',
+  artwork_height_in: '',
   description: '',
   framed_status: 'Unframed',
   price: '',
@@ -184,12 +207,13 @@ export default function ArtistPage() {
 
   const [form, setForm] = useState(artworkBlank);
   const [photos, setPhotos] = useState([]);
-  const [materialCost, setMaterialCost] = useState('0');
-  const [hoursWorked, setHoursWorked] = useState('0');
-  const [hourlyRate, setHourlyRate] = useState('250');
-  const [additionalOverheads, setAdditionalOverheads] = useState('0');
-  const [profitMarginPct, setProfitMarginPct] = useState('20');
   const [editingPaintingId, setEditingPaintingId] = useState(null);
+  const [savingPaintingId, setSavingPaintingId] = useState(null);
+  const [actionFeedback, setActionFeedback] = useState({});
+  const setActionResult = (key, type, message) => setActionFeedback((current) => ({
+    ...current,
+    [key]: { type, message },
+  }));
   const [paintingEditForm, setPaintingEditForm] = useState({});
   const [paintingEditPhotos, setPaintingEditPhotos] = useState([]);
   const [paintingEditGalleryImages, setPaintingEditGalleryImages] = useState([]);
@@ -279,15 +303,18 @@ export default function ArtistPage() {
      Rendered only inside the authenticated Creator Studio.
   ========================================== */
 
-  const payoutRate = 0.80;
-  const platformRate = 0.20;
-  const safeAmount = (value) => Math.max(0, Number(value) || 0);
-  const marginRate = Math.min(0.80, safeAmount(profitMarginPct) / 100);
-  const baseCost = safeAmount(materialCost) + safeAmount(hoursWorked) * safeAmount(hourlyRate) + safeAmount(additionalOverheads);
-  const artworkValue = Math.round(baseCost * (1 + marginRate));
-  const recommendedListingPrice = artworkValue;
-  const artistNetPreview = Math.round(artworkValue * payoutRate) + (form.packing_mode === 'self' ? safeAmount(form.self_packing_cost) : 0);
-  const platformSharePreview = Math.round(artworkValue * 0.20);
+  const artistCommissionRate = Math.min(1, Math.max(0, Number(artist?.commission_rate ?? (artist?.is_founding_artist ? 0.20 : 0.25))));
+  const artistShareRate = 1 - artistCommissionRate;
+  const previewArtworkPrice = Math.max(0, Number(form.presentation_mode === 'both' ? form.unframed_price : form.price) || 0);
+  const previewSelfPackingCost = form.packing_mode === 'self' ? Math.max(0, Number(form.self_packing_cost) || 0) : 0;
+  const previewArtistShare = Math.round(previewArtworkPrice * artistShareRate * 100) / 100;
+  const previewPlatformShare = Math.round(previewArtworkPrice * artistCommissionRate * 100) / 100;
+  const previewArtistTotal = previewArtistShare + previewSelfPackingCost;
+  const editSelectedPresentation = paintingEditForm.presentation_options?.options?.find((option) => option.key === paintingEditForm.presentation_options?.default_key) || paintingEditForm.presentation_options?.options?.[0];
+  const editArtworkPrice = Math.max(0, Number(editSelectedPresentation?.price ?? paintingEditForm.price) || 0);
+  const editSelfPackingCost = paintingEditForm.packing_mode === 'self' ? Math.max(0, Number(paintingEditForm.self_packing_cost) || 0) : 0;
+  const editArtistPayout = Math.round((editArtworkPrice * artistShareRate + editSelfPackingCost) * 100) / 100;
+  const editPlatformPayout = Math.round(editArtworkPrice * artistCommissionRate * 100) / 100;
 
   /* ==========================================
      UNIFIED AUTHENTICATED API HELPER
@@ -314,15 +341,22 @@ export default function ArtistPage() {
 
   async function updatePhotographerExperience(value) {
     if (experienceSaving) return;
+    const experienceYears15Plus = value === 'true';
+    const currentFee = Number(form.artist_fee_grade_1 || artist?.grade_1_artist_fee || 1000);
+    const feeForSelectedBand = !experienceYears15Plus && currentFee > 1500 ? '1500' : String(form.artist_fee_grade_1 || '1000');
+    if (!experienceYears15Plus && currentFee > 1500) {
+      setForm((current) => ({ ...current, artist_fee_grade_1: '1500' }));
+    }
     setExperienceSaving(true);
     setError('');
     try {
       const result = await api('/api/artist/photography-pricing', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ experience_years_15_plus: value === 'true', grade_1_artist_fee: form.artist_fee_grade_1 }),
+        body: JSON.stringify({ experience_years_15_plus: experienceYears15Plus, grade_1_artist_fee: feeForSelectedBand }),
       });
       setArtist((current) => current ? { ...current, experience_years_15_plus: result.experience_years_15_plus, grade_1_artist_fee: result.grade_1_artist_fee } : current);
+      setForm((current) => ({ ...current, artist_fee_grade_1: String(result.grade_1_artist_fee) }));
       setNotice(result.message || 'Photography experience saved.');
     } catch (err) {
       setError(err.message || 'Could not update photography experience.');
@@ -548,7 +582,8 @@ export default function ArtistPage() {
 
   async function saveProfile(event) {
     event.preventDefault();
-    setBusy(true); setError(''); setNotice('');
+    setActionResult('profile', 'loading', 'Saving your Studio Profile…');
+    setBusy(true);
     try {
       let photoPath = '';
       if (profilePhoto) {
@@ -574,9 +609,10 @@ export default function ArtistPage() {
       const result = await api('/api/artist/profile', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
       setArtist(result.artist);
       setForm((current) => ({ ...current, category: result.artist?.creator_role === 'Photographer' ? 'Photography' : 'Painting' }));
-      setProfilePhoto(null); setNotice(result.message);
+      setProfilePhoto(null);
+      setActionResult('profile', 'success', result.message || 'Studio Profile saved successfully.');
       await loadArtistStudio(false);
-    } catch (err) { setError(err.message || 'Could not save Artist profile.'); }
+    } catch (err) { setActionResult('profile', 'error', err.message || 'Could not save Artist profile.'); }
     finally { setBusy(false); }
   }
 
@@ -587,8 +623,8 @@ export default function ArtistPage() {
   async function verifyIFSC() {
     const ifsc = payoutForm.ifsc_code.trim().toUpperCase();
 
+    setActionResult('ifsc', 'loading', 'Verifying IFSC…');
     setIfscBusy(true);
-    setError('');
     setVerifiedIfsc(null);
 
     try {
@@ -603,11 +639,9 @@ export default function ArtistPage() {
         ifsc_code: result.ifsc,
       }));
 
-      setNotice(
-        `Verified: ${result.bank_name}, ${result.branch_name}.`
-      );
+      setActionResult('ifsc', 'success', `Verified: ${result.bank_name}, ${result.branch_name}.`);
     } catch (err) {
-      setError(err.message);
+      setActionResult('ifsc', 'error', err.message || 'Could not verify this IFSC code.');
     } finally {
       setIfscBusy(false);
     }
@@ -620,9 +654,8 @@ export default function ArtistPage() {
   async function savePayout(event) {
     event.preventDefault();
 
+    setActionResult('payout', 'loading', 'Saving verified payout details…');
     setBusy(true);
-    setError('');
-    setNotice('');
 
     try {
       const result = await api('/api/artist/payout-account', {
@@ -648,14 +681,14 @@ export default function ArtistPage() {
         branch_name: result.account.branch_name,
       });
 
-      setNotice(result.message);
+      setActionResult('payout', 'success', result.message || 'Verified payout details saved securely.');
 
       await loadArtistStudio(false);
 
       setEditingPayout(false);
       setEditingDetails(false);
     } catch (err) {
-      setError(err.message);
+      setActionResult('payout', 'error', err.message || 'Could not save payout details.');
     } finally {
       setBusy(false);
     }
@@ -663,9 +696,10 @@ export default function ArtistPage() {
 
   async function addAchievement(event) {
     event.preventDefault();
-    if (achievementPhotos.length < 1 || achievementPhotos.length > 3) { setError('Upload 1–3 award or exhibition photos.'); return; }
-    if (achievementPhotos.some((file) => file.size > 10 * 1024 * 1024)) { setError('Each achievement photo must be 10 MB or smaller.'); return; }
-    setAchievementBusy(true); setError(''); setNotice('');
+    if (achievementPhotos.length < 1 || achievementPhotos.length > 3) { setActionResult('achievement', 'error', 'Upload 1–3 award or exhibition photos.'); return; }
+    if (achievementPhotos.some((file) => file.size > 10 * 1024 * 1024)) { setActionResult('achievement', 'error', 'Each achievement photo must be 10 MB or smaller.'); return; }
+    setActionResult('achievement', 'loading', 'Saving achievement…');
+    setAchievementBusy(true);
     const uploadedPaths = [];
     try {
       const preparedFiles = await Promise.all(achievementPhotos.map((file) => compressImageForUpload(file)));
@@ -681,10 +715,12 @@ export default function ArtistPage() {
       const result = await api('/api/artist/achievements', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title: achievementForm.title, year: achievementForm.year, description: achievementForm.description, photo_paths: uploadedPaths }) });
       setAchievements((current) => [result.achievement, ...current]);
       setAchievementForm({ title: '', year: String(new Date().getFullYear()), description: '' });
-      setAchievementPhotos([]); setNotice(result.message || 'Achievement added.');
+      setAchievementPhotos([]);
+      setActionResult('achievement', 'success', result.message || 'Achievement added.');
     } catch (err) {
       if (uploadedPaths.length) { try { await api('/api/artist/media-upload-url', { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ kind: 'achievement', paths: uploadedPaths }) }); } catch {} }
-      setError(err.message || 'Could not save this achievement.');
+      setActionResult('achievement', 'error', err.message || 'Could not save this achievement.');
+
     } finally { setAchievementBusy(false); }
   }
 
@@ -836,29 +872,30 @@ export default function ArtistPage() {
       const gradeOneFee = Number(form.artist_fee_grade_1);
       const maximumFee = artist?.experience_years_15_plus ? 1000000 : 1500;
       if (!Number.isFinite(gradeOneFee) || gradeOneFee < 1000 || gradeOneFee > maximumFee) {
-        setError(`Your Grade I Artist Fee must be between ₹1,000 and ₹${maximumFee.toLocaleString('en-IN')} for the selected experience band.`);
+        setActionResult('publish', 'error', `Your Grade I Artist Fee must be between ₹1,000 and ₹${maximumFee.toLocaleString('en-IN')} for the selected experience band.`);
         return;
       }
       if (!/^\d+(?:\.\d+)?:\d+(?:\.\d+)?$/.test(String(form.photo_aspect_ratio || '').trim())) {
-        setError('Confirm the original photograph aspect ratio (for example 2:3, 3:2, 4:3 or 1:1) before publishing.');
+        setActionResult('publish', 'error', 'Confirm the original photograph aspect ratio (for example 2:3, 3:2, 4:3 or 1:1) before publishing.');
         return;
       }
     }
     if (photos.length < minimumPhotos || photos.length > photoLimit) {
-      setError(photographerStudio ? 'Choose exactly 1 master photograph for Fine-Art Photography.' : 'Choose between 1 and 4 master images for Original Painting.');
+      setActionResult('publish', 'error', photographerStudio ? 'Choose exactly 1 master photograph for Fine-Art Photography.' : 'Choose between 1 and 4 master images for Original Painting.');
       return;
     }
     if (photos.some((file) => file.size > 50 * 1024 * 1024)) {
-      setError('Each original artwork photo must be 50 MB or smaller.');
+      setActionResult('publish', 'error', 'Each original artwork photo must be 50 MB or smaller.');
       return;
     }
     if (artist?.is_suspended) {
-      setError('Your Artist account is suspended. Please contact Artiste™ support.');
+      setActionResult('publish', 'error', 'Your Artist account is suspended. Please contact Artiste™ support.');
       return;
     }
     setBusy(true);
     setError('');
     setNotice('');
+    setActionResult('publish', 'loading', photographerStudio ? 'Publishing artwork…' : 'Publishing artwork…');
     setUploadProgress({ percent: 0, label: 'Preparing artwork uploads…' });
     try {
       if (!artist?.id) throw new Error('Your Artist profile could not be verified. Refresh the portal and try again.');
@@ -867,7 +904,6 @@ export default function ArtistPage() {
       });
       const payload = {
         ...form,
-        self_packing_cost: photographerStudio || form.packing_mode !== 'self' ? 0 : Number(form.self_packing_cost || 0),
         artist_id: artist.id,
         category: photographerStudio ? 'Photography' : 'Painting',
         files: uploads,
@@ -890,6 +926,10 @@ export default function ArtistPage() {
           payload.framed_status = 'Unframed';
           payload.price = form.unframed_price;
         }
+        payload.presentation_options = {
+          ...payload.presentation_options,
+          self_packing_cost: form.packing_mode === 'self' ? Number(form.self_packing_cost || 0) : 0,
+        };
       }
       delete payload.dimensions;
       const result = await api('/api/artist/paintings', {
@@ -897,14 +937,14 @@ export default function ArtistPage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       });
-      setNotice(result.message);
+      setActionResult('publish', 'success', result.message || 'Artwork published successfully.');
       setForm({ ...artworkBlank, category: photographerStudio ? 'Photography' : 'Painting' });
       setPhotos([]);
       const photoInput = document.getElementById('artist-painting-photo');
       if (photoInput) photoInput.value = '';
       await loadArtistStudio(false);
     } catch (err) {
-      setError(err.message || 'Artwork upload failed.');
+      setActionResult('publish', 'error', err.message || 'Artwork upload failed.');
     } finally {
       setBusy(false);
       setUploadProgress(null);
@@ -1010,6 +1050,9 @@ export default function ArtistPage() {
 
   async function savePaintingDetails(event, painting) {
     event.preventDefault();
+    if (savingPaintingId) return;
+    setSavingPaintingId(painting.id);
+    setActionResult(`edit-${painting.id}`, 'loading', 'Saving artwork…');
     const before = painting;
     const draft = paintingEditForm;
     const optimistic = { ...painting, ...draft };
@@ -1038,16 +1081,18 @@ export default function ArtistPage() {
       setArtworks((current) => current.map((item) => item.id === painting.id ? result.painting : item));
       setPaintingEditPhotos([]);
       setEditingPaintingId(null);
-      setNotice('Artwork details saved.');
+      setActionResult(`edit-${painting.id}`, 'success', 'Artwork details saved successfully.');
     } catch (err) {
       setArtworks((current) => current.map((item) => item.id === painting.id ? before : item));
-      setError(err.message);
+      setActionResult(`edit-${painting.id}`, 'error', err.message || 'Could not save artwork details.');
     } finally {
       setUploadProgress(null);
+      setSavingPaintingId(null);
     }
   }
 
   function beginPaintingEdit(painting) {
+    setActionFeedback((current) => ({ ...current, [`edit-${painting.id}`]: undefined }));
     setEditingPaintingId(painting.id);
 
     setPaintingEditForm({
@@ -1055,11 +1100,8 @@ export default function ArtistPage() {
       description: painting.description || '',
       medium: painting.medium || '',
       dimensions: painting.dimensions || '',
-      artwork_width_cm: painting.artwork_width_cm == null ? '' : String(painting.artwork_width_cm),
-      artwork_height_cm: painting.artwork_height_cm == null ? '' : String(painting.artwork_height_cm),
-      length_cm: painting.length_cm == null ? '' : String(painting.length_cm),
-      breadth_cm: painting.breadth_cm == null ? '' : String(painting.breadth_cm),
-      height_cm: painting.height_cm == null ? '' : String(painting.height_cm),
+      artwork_width_in: painting.artwork_width_in != null ? String(painting.artwork_width_in) : (painting.artwork_width_cm != null ? String(Number(painting.artwork_width_cm / 2.54).toFixed(2)) : ''),
+      artwork_height_in: painting.artwork_height_in != null ? String(painting.artwork_height_in) : (painting.artwork_height_cm != null ? String(Number(painting.artwork_height_cm / 2.54).toFixed(2)) : ''),
       photo_aspect_ratio: painting.photo_aspect_ratio || '',
       series_collection: painting.series_collection || '',
       capture_location: painting.capture_location || '',
@@ -1075,7 +1117,7 @@ export default function ArtistPage() {
         : (painting.delivery_format || 'Canvas Board'),
       delivery_format_other: painting.delivery_format_other || '',
       packing_mode: painting.packing_mode || 'self',
-      self_packing_cost: String(painting.self_packing_cost ?? 0),
+      self_packing_cost: String(painting.presentation_options?.self_packing_cost ?? 0),
       price: String(painting.price || ''),
     });
 
@@ -1173,7 +1215,7 @@ export default function ArtistPage() {
 
   return (
     <main className="paper-grain min-h-screen px-5 py-8 md:px-10">
-      <div className="mx-auto max-w-6xl">
+      <div className="mx-auto w-full max-w-[1600px] px-4 sm:px-8 lg:px-12">
 
         <div className="mb-8 flex justify-end">
           <a
@@ -1385,13 +1427,14 @@ export default function ArtistPage() {
                           <input className="field mt-1" type="text" required inputMode="decimal" pattern="\d+(?:\.\d+)?:\d+(?:\.\d+)?" value={form.photo_aspect_ratio || ''} onChange={(event) => setForm((current) => ({ ...current, photo_aspect_ratio: event.target.value.replace(/\s/g, '') }))} placeholder="Auto-detected · e.g. 2:3, 3:2, 4:3 or 1:1" />
                           <small className="mt-1 block text-muted">Detected automatically from the uploaded photograph’s original pixel dimensions. Please confirm the ratio shown. If your browser cannot read a TIFF, enter the ratio manually. This helps collectors choose a print size that preserves the photograph’s natural proportions.</small>
                         </label>
-                        <label className="label">Your Desired Artist Fee for Grade I (12 × 18 in · Edition of 30) in ₹
-                          <input className="field mt-1" type="number" min="1000" max={artist?.experience_years_15_plus ? 1000000 : 1500} step="1" required value={form.artist_fee_grade_1} onChange={(e) => setForm((current) => ({ ...current, artist_fee_grade_1: e.target.value }))} placeholder="₹1,000 minimum" />
+                        <label className="label">Your Desired Artist Fee for Grade I (Edition of 30 · All Sizes) in ₹
+                          <input className="field mt-1" type="number" min="1000" max={artist?.experience_years_15_plus ? 1000000 : 1500} step="1" required value={form.artist_fee_grade_1} onChange={(e) => { const typed = e.target.value; const underFifteen = !artist?.experience_years_15_plus; const safeValue = underFifteen && typed !== '' && Number(typed) > 1500 ? '1500' : typed; setForm((current) => ({ ...current, artist_fee_grade_1: safeValue })); }} placeholder="₹1,000 minimum" />
                           <small className="mt-1 block text-muted">Default ₹1,000 · {artist?.experience_years_15_plus ? 'No ₹1,500 experience cap · custom Grade I fee' : 'Maximum ₹1,500 for under 15 years'}</small>
                         </label>
                         <div className="rounded-xl border border-[#D5C5AA] bg-white/70 p-4"><p className="eyebrow">Automatic private artist-fee schedule</p><div className="mt-2 grid grid-cols-2 gap-2 text-xs sm:grid-cols-4">{[['Grade I',1],['Grade II',2],['Grade III',3],['Grade IV',5]].map(([label,multiple]) => <div key={label} className="rounded-lg bg-[#F5EFE5] p-2"><span className="block text-muted">{label} · {multiple}×</span><b>{money(Number(form.artist_fee_grade_1 || 1000) * multiple)}</b></div>)}</div><p className="mt-2 text-[10px] text-muted">Grade II Canvas uses the Grade II 2× fee tier.</p></div>
                         {uploadProgress && <div className="rounded-xl border border-[#D5C5AA] bg-white p-3" role="status" aria-live="polite"><div className="flex items-center justify-between gap-3 text-xs"><span>{uploadProgress.label}</span><b className="tabular-nums">{uploadProgress.percent}%</b></div><div className="mt-2 h-2 overflow-hidden rounded-full bg-[#eee5d9]"><div className="h-full rounded-full bg-[#C69249] transition-[width] duration-200" style={{ width: `${uploadProgress.percent}%` }}/></div></div>}
-                        <button disabled={busy || isSuspended} aria-busy={busy} className="btn-primary inline-flex items-center justify-center gap-2">{busy ? <><span className="inline-spinner"/> Publishing…</> : isSuspended ? 'Studio suspended' : <>Publish Photography <ArrowUpRight size={15}/></>}</button>
+                        <button disabled={busy || isSuspended} aria-busy={busy} className="btn-primary inline-flex items-center justify-center gap-2">{busy ? <><span className="inline-spinner"/> PUBLISHING ARTWORK...</> : isSuspended ? 'Studio suspended' : <>Publish Photography <ArrowUpRight size={15}/></>}</button>
+                        <InlineActionFeedback feedback={actionFeedback.publish}/>
                       </form>
                     ) : (
                     <form
@@ -1515,52 +1558,21 @@ export default function ArtistPage() {
                           <p className="label">Packing choice</p>
                           <label className={`flex cursor-pointer items-start gap-3 rounded-xl border p-3 ${form.packing_mode === 'self' ? 'border-[#8D6B4F] bg-[#F7F0E7]' : 'border-[#e6ddd1] bg-white'}`}>
                             <input type="radio" name="packing_mode" className="mt-1" checked={form.packing_mode === 'self'} onChange={() => setForm((current) => ({ ...current, packing_mode: 'self' }))} />
-                            <span><b className="block text-sm">I will pack this artwork myself</b><small className="text-xs text-muted">Enter your packing recovery below. It is added separately and 100% paid to you; the 80/20 or 75/25 split applies only to the artwork price.</small></span>
+                            <span><b className="block text-sm">I will pack this artwork myself</b><small className="text-xs text-muted">Your declared self-packing cost is added separately at checkout and recovered 100% by you.</small></span>
                           </label>
-                          {form.packing_mode === 'self' && <label className="label">Self-Packing Cost (₹)<input className="field mt-1" type="number" min="0" max="50000" step="1" value={form.self_packing_cost} onChange={(event) => setForm((current) => ({ ...current, self_packing_cost: event.target.value }))} /><small className="mt-1 block text-muted">This amount is added above the artwork price and fully recovered by you. No platform commission is deducted from it.</small></label>}
                           <label className={`flex cursor-pointer items-start gap-3 rounded-xl border p-3 ${form.packing_mode === 'partner' ? 'border-[#8D6B4F] bg-[#F7F0E7]' : 'border-[#e6ddd1] bg-white'}`}>
                             <input type="radio" name="packing_mode" className="mt-1" checked={form.packing_mode === 'partner'} onChange={() => setForm((current) => ({ ...current, packing_mode: 'partner' }))} />
-                            <span><b className="block text-sm">Pack with Ganesh Packers and Movers</b><small className="text-xs text-muted">Artiste™ estimates standard packing from the packed parcel dimensions and published material-cost benchmarks, with no platform margin. Oversized works requiring a custom crate need a confirmed quotation before checkout. Your artwork must be ready for collection within 72 hours of order confirmation. The partner charge is payable to the packing partner, not Artiste™.</small></span>
+                            <span><b className="block text-sm">Pack with Ganesh Packers and Movers (★ 4.9/5 rated on Google)</b><small className="text-xs text-muted">Your artwork must be packed and ready for collection within 72 hours of order confirmation. The packing charge is separate from your artwork price and Artist share.</small></span>
                           </label>
                         </div>
                       </section>
 
-                      {/* PRIVATE MATERIAL + HOURS PRICE CALCULATOR — studio-only */}
-                      {artist?.creator_role !== 'Photographer' && (
-                      <section className="rounded-3xl border border-[#D5C5AA] bg-[#F9F4EA] p-6 shadow-soft md:p-7">
-                        <div className="flex flex-wrap items-start justify-between gap-3">
-                          <div><p className="eyebrow">Private artist studio</p><h3 className="mt-1 font-display text-2xl">Artwork pricing planner</h3><p className="mt-2 max-w-xl text-xs leading-5 text-muted">Build a considered price from your materials, time and studio. Packing is added separately and recovered in full.</p></div>
-                          <span className="pill">{Math.round(payoutRate * 100)}% artist share</span>
-                        </div>
-                        <div className="mt-6 grid gap-x-5 gap-y-5 sm:grid-cols-2">
-                          <label className="label">Material Costs (₹)<input className="field mt-2" type="number" min="0" step="1" value={materialCost} onChange={(e) => setMaterialCost(e.target.value)} /><small className="mt-1 block text-muted">Canvas, paints, paper, brushes, or framing</small></label>
-                          <label className="label">Hours Worked<input className="field mt-2" type="number" min="0" step="0.5" value={hoursWorked} onChange={(e) => setHoursWorked(e.target.value)} /></label>
-                          <label className="label">Hourly Rate (₹/hr)<input className="field mt-2" type="number" min="0" step="1" value={hourlyRate} onChange={(e) => setHourlyRate(e.target.value)} /><small className="mt-1 block text-muted">Recommended starting hourly rate: ₹250/hr (editable).</small></label>
-                          <label className="label">Studio Overheads (₹)<input className="field mt-2" type="number" min="0" step="1" value={additionalOverheads} onChange={(e) => setAdditionalOverheads(e.target.value)} /><small className="mt-1 block text-muted">Optional: Share of electricity, studio lighting, or workspace upkeep (enter ₹0 if none).</small></label>
-                          <label className="label">Profit Margin (%)<input className="field mt-2" type="number" min="0" max="80" step="1" value={profitMarginPct} onChange={(e) => setProfitMarginPct(e.target.value === '' ? '' : String(Math.min(80, Math.max(0, Number(e.target.value) || 0))))} /></label>
-                        </div>
-                        <div className="mt-6 grid gap-4 md:grid-cols-[1fr_.9fr]">
-                          <div className="rounded-2xl border border-[#E6D9C8] bg-white p-5">
-                            <p className="eyebrow">Suggested selling price</p>
-                            <p className="mt-2 font-display text-4xl text-ink">{money(recommendedListingPrice)}</p>
-                            <button type="button" onClick={() => setForm((current) => ({ ...current, price: String(recommendedListingPrice), ...(current.presentation_mode === 'both' ? { unframed_price: String(recommendedListingPrice) } : {}) }))} className="btn-primary mt-4 w-full">Apply Suggested Price</button>
-                          </div>
-                          <div className="rounded-2xl bg-[#18221D] p-5 text-[#F5F1E8]">
-                            <p className="text-[10px] font-bold uppercase tracking-[.2em] text-[#D0B48C]">PRIVATE PAYOUT PREVIEW</p>
-                            <p className="mt-3 text-xs text-[#C6D3CA]">Your estimated artist payout · artwork share + 100% self-packing recovery (if selected)</p>
-                            <p className="mt-1 font-display text-3xl">{money(artistNetPreview)}</p>
-                            <div className="mt-4 border-t border-white/15 pt-3"><p className="text-[10px] uppercase tracking-wider text-[#C6D3CA]">Platform commission · applicable share of artwork value only</p><p className="mt-1 font-display text-xl">{money(platformSharePreview)}</p></div>
-                          </div>
-                        </div>
-                        <p className="mt-4 text-[10px] leading-5 text-muted">This estimate is private to your authenticated studio. It is never included in public artwork details, the cart or customer invoices.</p>
-                      </section>
 
-                      )}
 
                       {/* LISTING PRICE */}
 
                       {form.presentation_mode !== 'both' && <label className="label">
-                        Listing Price (INR)
+                        Artwork Selling Price (₹) · excludes packing
 
                         <input
                           className="field mt-1"
@@ -1574,11 +1586,22 @@ export default function ArtistPage() {
                           min="1"
                           step="0.01"
                         />
-
-                        <small className="text-muted">
-                          Apply the recommended amount or enter any custom listing price.
-                        </small>
+                        <small className="text-muted">Enter the retail selling price for the artwork before packing. Your Artist / Platform split is shown below.</small>
                       </label>}
+                      {form.presentation_mode === 'both' && <p className="rounded-xl border border-[#D5C5AA] bg-white/70 p-3 text-xs leading-5 text-muted">Enter separate Unframed and Framed artwork selling prices above. The self-packing amount below is added once to the selected presentation at checkout.</p>}
+                      {form.packing_mode === 'self' && <label className="label">
+                        Self-Packing Cost (₹)
+                        <input className="field mt-1" type="number" min="0" max="1000000" step="0.01" value={form.self_packing_cost} onChange={(event) => setForm((current) => ({ ...current, self_packing_cost: event.target.value }))} />
+                        <small className="mt-1 block text-muted">₹0 by default. This amount is added separately to the artwork selling price and recovered 100% by you.</small>
+                      </label>}
+                      <section className="rounded-2xl border border-[#D5C5AA] bg-[#FAF7F0] p-4">
+                        <p className="text-xs leading-6 text-[#51483F]">Your artwork selling price (excluding packing cost) is split <b>{Math.round(artistShareRate * 100)}% Artist / {Math.round(artistCommissionRate * 100)}% Platform</b> ({artist?.is_founding_artist ? 'Founding Artist' : 'Standard Artist'}). Any self-packing cost entered above is added separately and 100% recovered by you.</p>
+                        <div className="mt-3 grid gap-2 sm:grid-cols-3">
+                          <div><span className="block text-[9px] font-bold uppercase tracking-wider text-muted">Artist share</span><b className="font-display text-xl">{money(previewArtistTotal)}</b><small className="block text-[10px] text-muted">Includes 100% self-packing recovery</small></div>
+                          <div><span className="block text-[9px] font-bold uppercase tracking-wider text-muted">Platform commission</span><b className="font-display text-xl">{money(previewPlatformShare)}</b><small className="block text-[10px] text-muted">Artwork selling price only</small></div>
+                          <div><span className="block text-[9px] font-bold uppercase tracking-wider text-muted">Collector total</span><b className="font-display text-xl">{money(previewArtworkPrice + previewSelfPackingCost)}</b><small className="block text-[10px] text-muted">Before courier charges</small></div>
+                        </div>
+                      </section>
 
                       {/* STOCK, EDITION AND PRINT DETAILS */}
 
@@ -1660,27 +1683,47 @@ export default function ArtistPage() {
                       <section className="rounded-2xl border border-[#D5C5AA] bg-white/60 p-4">
                         <p className="eyebrow">Exact artwork dimensions · public size callout</p>
                         <p className="mt-1 text-xs leading-5 text-muted">Enter the actual artwork width and height. These measurements appear on the public listing and its separate dimension-guide view.</p>
+                        <label className="label mt-3 block">Quick-select canvas board size
+                          <select className="field mt-1" value={MARKET_CANVAS_SIZES.some(([width, height]) => Number(form.artwork_width_in) === width && Number(form.artwork_height_in) === height) ? `${form.artwork_width_in}x${form.artwork_height_in}` : 'custom'} onChange={(event) => {
+                            const selected = MARKET_CANVAS_SIZES.find(([width, height]) => `${width}x${height}` === event.target.value);
+                            if (selected) setForm((current) => ({ ...current, artwork_width_in: String(selected[0]), artwork_height_in: String(selected[1]) }));
+                          }}>
+                            <option value="custom">Custom inches</option>
+                            {MARKET_CANVAS_SIZES.map(([width, height]) => <option key={`${width}x${height}`} value={`${width}x${height}`}>{width} × {height} in</option>)}
+                          </select>
+                        </label>
                         <div className="mt-3 grid grid-cols-2 gap-3">
-                          <label className="label">Artwork width (cm)<input className="field mt-1" type="number" min="0.1" max="10000" step="0.1" required value={form.artwork_width_cm} onChange={(event) => setForm((current) => ({ ...current, artwork_width_cm: event.target.value }))}/></label>
-                          <label className="label">Artwork height (cm)<input className="field mt-1" type="number" min="0.1" max="10000" step="0.1" required value={form.artwork_height_cm} onChange={(event) => setForm((current) => ({ ...current, artwork_height_cm: event.target.value }))}/></label>
+                          <label className="label">Width (in)<input className="field mt-1" type="number" min="0.1" max="1000" step="0.01" required value={form.artwork_width_in} onChange={(event) => setForm((current) => ({ ...current, artwork_width_in: event.target.value }))}/></label>
+                          <label className="label">Height (in)<input className="field mt-1" type="number" min="0.1" max="1000" step="0.01" required value={form.artwork_height_in} onChange={(event) => setForm((current) => ({ ...current, artwork_height_in: event.target.value }))}/></label>
                         </div>
                       </section>
 
-                      <div className="rounded-xl border border-[#D5C5AA] bg-white/70 p-3">
-                        <p className="label">Packed parcel dimensions · outside measurements</p>
-                        <p className="mb-3 text-xs leading-5 text-muted">Enter the parcel's outside length, breadth and depth after protective materials are applied. Shiprocket uses these dimensions for courier quotes; Ganesh partner packing uses them for its size-based estimate.</p>
-                        <div className="grid grid-cols-3 gap-2">
-                          {[
-                            ['length_cm', 'Packed length (cm)'],
-                            ['breadth_cm', 'Packed breadth (cm)'],
-                            ['height_cm', 'Packed depth (cm)'],
-                          ].map(([name, label]) => (
-                            <label key={name} className="label">
-                              {label}
-                              <input className="field mt-1" type="number" min="1" max="1000" step="0.1" required value={form[name]} onChange={(event) => setForm((current) => ({ ...current, [name]: event.target.value }))} />
-                            </label>
-                          ))}
-                        </div>
+                      <div className="grid grid-cols-3 gap-2">
+                        {[
+                          'length_cm',
+                          'breadth_cm',
+                          'height_cm',
+                        ].map((name) => (
+                          <label
+                            key={name}
+                            className="label"
+                          >
+                            {name.replace('_cm', '')} cm
+
+                            <input
+                              className="field mt-1"
+                              type="number"
+                              min="0.1"
+                              step="0.1"
+                              required
+                              value={form[name]}
+                              onChange={(e) => setForm({
+                                ...form,
+                                [name]: e.target.value,
+                              })}
+                            />
+                          </label>
+                        ))}
                       </div>
 
                       {uploadProgress && <div className="rounded-xl border border-[#D5C5AA] bg-white p-3" role="status" aria-live="polite"><div className="flex items-center justify-between gap-3 text-xs"><span>{uploadProgress.label}</span><b className="tabular-nums">{uploadProgress.percent}%</b></div><div className="mt-2 h-2 overflow-hidden rounded-full bg-[#eee5d9]"><div className="h-full rounded-full bg-[#C69249] transition-[width] duration-200" style={{ width: `${uploadProgress.percent}%` }}/></div></div>}
@@ -1690,13 +1733,12 @@ export default function ArtistPage() {
                         className="btn-primary inline-flex items-center justify-center gap-2"
                       >
                         {busy
-                          ? 'Publishing…'
+                          ? <><span className="inline-spinner"/> PUBLISHING ARTWORK...</>
                           : isSuspended
                             ? 'Studio suspended'
-                            : 'Publish Artwork'}
-
-                        <ArrowUpRight size={15} />
+                            : <>Publish Artwork <ArrowUpRight size={15}/></>}
                       </button>
+                      <InlineActionFeedback feedback={actionFeedback.publish}/>
 
                     </form>
                     )}
@@ -1721,7 +1763,8 @@ export default function ArtistPage() {
                             <label className="label">Award / Exhibition Title<input className="field mt-1" required maxLength={180} value={achievementForm.title} onChange={(e) => setAchievementForm((current) => ({ ...current, title: e.target.value }))} placeholder="e.g. State Akademi Award 2025" /></label>
                             <div className="grid gap-3 sm:grid-cols-2"><label className="label">Year<input className="field mt-1" type="number" min="1900" max={new Date().getFullYear() + 1} required value={achievementForm.year} onChange={(e) => setAchievementForm((current) => ({ ...current, year: e.target.value }))} /></label><label className="label">Award / Exhibition Photos (1–3)<input className="mt-2 block w-full text-xs" type="file" accept="image/jpeg,image/png,image/webp,image/avif,image/tiff" multiple required onChange={(e) => setAchievementPhotos(Array.from(e.target.files || []).slice(0, 3))} /><small className="text-muted">{achievementPhotos.length} selected · JPG, PNG, WEBP or AVIF · 10 MB max each</small></label></div>
                             <label className="label">Short Description<textarea className="field mt-1 min-h-20" maxLength={1600} value={achievementForm.description} onChange={(e) => setAchievementForm((current) => ({ ...current, description: e.target.value }))} placeholder="A few lines about the award, recognition or exhibition." /></label>
-                            <button disabled={achievementBusy || isSuspended} aria-busy={achievementBusy} className="btn-primary">{achievementBusy ? <><span className="inline-spinner"/> Saving…</> : 'Add Achievement'}</button>
+                            <button disabled={achievementBusy || isSuspended} aria-busy={achievementBusy} className="btn-primary">{achievementBusy ? <><span className="inline-spinner"/> SAVING ACHIEVEMENT...</> : 'Add Achievement'}</button>
+                            <InlineActionFeedback feedback={actionFeedback.achievement}/>
                           </form>
                           {achievements.length > 0 && <div className="mt-5 grid gap-3">{achievements.map((award) => <article key={award.id} className="rounded-xl border border-[#D5C5AA] bg-white/70 p-3"><div className="flex flex-wrap items-start justify-between gap-2"><div><p className="text-sm font-semibold">{award.title}</p><p className="text-[10px] uppercase tracking-widest text-clay">{award.achievement_year}</p><p className="mt-1 text-xs leading-5 text-muted">{award.description}</p></div><button type="button" disabled={achievementBusy} onClick={() => removeAchievement(award.id)} className="text-[10px] font-bold uppercase text-red-700 underline">Remove</button></div><div className="mt-2 flex gap-2">{(award.photo_urls || []).map((url, index) => <img key={index} src={url} alt={`${award.title} photo ${index + 1}`} className="h-14 w-14 rounded-lg object-cover" />)}</div></article>)}</div>}
                         </section>
@@ -1910,9 +1953,18 @@ export default function ArtistPage() {
 
 
 
-                                    <div className="grid grid-cols-2 gap-2">
-                                      <label className="label">Artwork width (cm)<input className="field mt-1" type="number" min="0.1" max="10000" step="0.1" required value={paintingEditForm.artwork_width_cm || ''} onChange={(event) => setPaintingEditForm((current) => ({ ...current, artwork_width_cm: event.target.value }))}/></label>
-                                      <label className="label">Artwork height (cm)<input className="field mt-1" type="number" min="0.1" max="10000" step="0.1" required value={paintingEditForm.artwork_height_cm || ''} onChange={(event) => setPaintingEditForm((current) => ({ ...current, artwork_height_cm: event.target.value }))}/></label>
+                                    <label className="label sm:col-span-2">Quick-select canvas board size
+                                      <select className="field mt-1" value={MARKET_CANVAS_SIZES.some(([width, height]) => Number(paintingEditForm.artwork_width_in) === width && Number(paintingEditForm.artwork_height_in) === height) ? `${paintingEditForm.artwork_width_in}x${paintingEditForm.artwork_height_in}` : 'custom'} onChange={(event) => {
+                                        const selected = MARKET_CANVAS_SIZES.find(([width, height]) => `${width}x${height}` === event.target.value);
+                                        if (selected) setPaintingEditForm((current) => ({ ...current, artwork_width_in: String(selected[0]), artwork_height_in: String(selected[1]) }));
+                                      }}>
+                                        <option value="custom">Custom inches</option>
+                                        {MARKET_CANVAS_SIZES.map(([width, height]) => <option key={`${width}x${height}`} value={`${width}x${height}`}>{width} × {height} in</option>)}
+                                      </select>
+                                    </label>
+                                    <div className="grid grid-cols-2 gap-2 sm:col-span-2">
+                                      <label className="label">Width (in)<input className="field mt-1" type="number" min="0.1" max="1000" step="0.01" required value={paintingEditForm.artwork_width_in || ''} onChange={(event) => setPaintingEditForm((current) => ({ ...current, artwork_width_in: event.target.value }))}/></label>
+                                      <label className="label">Height (in)<input className="field mt-1" type="number" min="0.1" max="1000" step="0.01" required value={paintingEditForm.artwork_height_in || ''} onChange={(event) => setPaintingEditForm((current) => ({ ...current, artwork_height_in: event.target.value }))}/></label>
                                     </div>
 
                                     <label className="label">
@@ -1952,23 +2004,15 @@ export default function ArtistPage() {
                                       <input className="field mt-1" maxLength={160} required value={paintingEditForm.delivery_format_other || ''} onChange={(e) => setPaintingEditForm((current) => ({ ...current, delivery_format_other: e.target.value }))} placeholder="Specify the presentation / packing format" />
                                     </label>}
                                     <label className="label">Packing choice
-                                      <select className="field mt-1" value={paintingEditForm.packing_mode || 'self'} onChange={(e) => setPaintingEditForm((current) => ({ ...current, packing_mode: e.target.value, self_packing_cost: e.target.value === 'partner' ? '0' : current.self_packing_cost }))}>
+                                      <select className="field mt-1" value={paintingEditForm.packing_mode || 'self'} onChange={(e) => setPaintingEditForm((current) => ({ ...current, packing_mode: e.target.value, self_packing_cost: e.target.value === 'self' ? (current.self_packing_cost || '0') : '0' }))}>
                                         <option value="self">I will pack this artwork myself</option>
-                                        <option value="partner">Pack with Ganesh Packers and Movers</option>
+                                        <option value="partner">Pack with Ganesh Packers and Movers (★ 4.9/5 rated on Google)</option>
                                       </select>
                                     </label>
-                                    {artist?.creator_role !== 'Photographer' && (paintingEditForm.packing_mode || 'self') === 'partner' && <div className="rounded-xl border border-[#D5C5AA] bg-[#FAF7F1] p-3">
-                                      <p className="label">Packed parcel dimensions · outside measurements</p>
-                                      <p className="mb-3 text-xs leading-5 text-muted">These outside dimensions drive the direct-cost packing estimate and Shiprocket parcel quote. Enter the actual outside measurements after protective materials are applied. Works with a packed side of 48 inches (121.92 cm) or more require a custom-crate quotation; no automatic amount will be collected.</p>
-                                      <div className="grid grid-cols-3 gap-2">
-                                        {[
-                                          ['length_cm', 'Packed length (cm)'],
-                                          ['breadth_cm', 'Packed breadth (cm)'],
-                                          ['height_cm', 'Packed depth (cm)'],
-                                        ].map(([name, label]) => <label key={name} className="label">{label}<input className="field mt-1" type="number" min="1" max="1000" step="0.1" required value={paintingEditForm[name] || ''} onChange={(event) => setPaintingEditForm((current) => ({ ...current, [name]: event.target.value }))}/></label>)}
-                                      </div>
-                                    </div>}
-                                    {artist?.creator_role !== 'Photographer' && (paintingEditForm.packing_mode || 'self') === 'self' && <label className="label">Self-Packing Cost (₹)<input className="field mt-1" type="number" min="0" max="50000" step="1" value={paintingEditForm.self_packing_cost ?? '0'} onChange={(event) => setPaintingEditForm((current) => ({ ...current, self_packing_cost: event.target.value }))}/><small className="mt-1 block text-muted">Added separately and 100% paid to you. Your platform split remains on artwork price only.</small></label>}
+                                    {artist?.creator_role !== 'Photographer' && paintingEditForm.packing_mode === 'self' && <label className="label">Self-Packing Cost (₹)
+                                      <input className="field mt-1" type="number" min="0" max="1000000" step="0.01" value={paintingEditForm.self_packing_cost || '0'} onChange={(event) => setPaintingEditForm((current) => ({ ...current, self_packing_cost: event.target.value }))}/>
+                                      <small className="mt-1 block text-muted">Added separately to the artwork selling price and recovered 100% by you.</small>
+                                    </label>}
 
                                     {artist?.creator_role === 'Photographer' ? (
                                       <p className="rounded-lg border border-[#D5C5AA] bg-[#FAF7F1] p-3 text-xs leading-5 text-[#675B4C]">
@@ -1993,6 +2037,10 @@ export default function ArtistPage() {
                                         />
                                       </label>
                                     )}
+                                    {artist?.creator_role !== 'Photographer' && <section className="rounded-xl border border-[#D5C5AA] bg-[#FAF7F0] p-3 sm:col-span-2">
+                                      <p className="text-xs leading-5 text-[#51483F]">Your artwork selling price (excluding packing cost) is split <b>{Math.round(artistShareRate * 100)}% Artist / {Math.round(artistCommissionRate * 100)}% Platform</b> ({artist?.is_founding_artist ? 'Founding Artist' : 'Standard Artist'}). Any self-packing cost entered above is added separately and 100% recovered by you.</p>
+                                      <div className="mt-2 grid grid-cols-3 gap-2 text-xs"><div><span className="block text-[9px] uppercase tracking-wider text-muted">Artist payout</span><b>{money(editArtistPayout)}</b></div><div><span className="block text-[9px] uppercase tracking-wider text-muted">Platform</span><b>{money(editPlatformPayout)}</b></div><div><span className="block text-[9px] uppercase tracking-wider text-muted">Collector total</span><b>{money(editArtworkPrice + editSelfPackingCost)}</b></div></div>
+                                    </section>}
 
                                   </div>
 
@@ -2059,13 +2107,18 @@ export default function ArtistPage() {
 
                                   <button
                                     type="submit"
-                                    className="btn-secondary"
-                                    disabled={isSuspended}
+                                    className="btn-secondary inline-flex items-center justify-center gap-2"
+                                    disabled={isSuspended || savingPaintingId === painting.id}
+                                    aria-busy={savingPaintingId === painting.id}
                                   >
-                                    Save Artwork
+                                    {savingPaintingId === painting.id ? <><span className="inline-spinner"/> SAVING ARTWORK...</> : 'Save Artwork'}
                                   </button>
+                                  <InlineActionFeedback feedback={actionFeedback[`edit-${painting.id}`]}/>
 
                                 </form>
+                              )}
+                              {!editingPaintingId && actionFeedback[`edit-${painting.id}`]?.type === 'success' && (
+                                <InlineActionFeedback feedback={actionFeedback[`edit-${painting.id}`]}/>
                               )}
 
                               {/* STOCK MANAGEMENT */}
@@ -2530,9 +2583,9 @@ export default function ArtistPage() {
                           aria-busy={busy}
                           className="btn-primary mt-5 inline-flex items-center gap-2"
                         >
-                          {busy ? <><span className="inline-spinner"/> Saving profile…</> : <>Save Studio Profile <ArrowUpRight size={15}/></>}
+                          {busy ? <><span className="inline-spinner"/> SAVING PROFILE...</> : <>Save Studio Profile <ArrowUpRight size={15}/></>}
                         </button>
-
+                        <InlineActionFeedback feedback={actionFeedback.profile}/>
                       </form>
 
                       {/* VERIFIED BANK AND UPI PAYOUT DETAILS */}
@@ -2698,9 +2751,10 @@ export default function ArtistPage() {
                                 className="btn-secondary mt-2 w-full"
                               >
                                 {ifscBusy
-                                  ? 'Verifying…'
+                                  ? <><span className="inline-spinner"/> VERIFYING IFSC...</>
                                   : 'Verify IFSC'}
                               </button>
+                              <InlineActionFeedback feedback={actionFeedback.ifsc}/>
 
                             </div>
 
@@ -2725,11 +2779,10 @@ export default function ArtistPage() {
                                 className="btn-primary inline-flex items-center gap-2"
                               >
                                 {busy
-                                  ? 'Saving securely…'
-                                  : 'Save verified payout details'}
-
-                                <ArrowUpRight size={15} />
+                                  ? <><span className="inline-spinner"/> SAVING PAYOUT DETAILS...</>
+                                  : <>Save verified payout details <ArrowUpRight size={15}/></>}
                               </button>
+                              <InlineActionFeedback feedback={actionFeedback.payout}/>
 
                               {editingPayout && (
                                 <button
@@ -2744,6 +2797,9 @@ export default function ArtistPage() {
                             </div>
 
                           </form>
+                        )}
+                        {!editingPayout && actionFeedback.payout?.type === 'success' && (
+                          <InlineActionFeedback feedback={actionFeedback.payout}/>
                         )}
 
                       </section>
