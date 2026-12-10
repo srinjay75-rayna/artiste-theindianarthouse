@@ -2,28 +2,37 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { hostFetch } from '@/lib/host-fetch';
+import { calculateMasterGradationPrice } from '@/lib/photography-master-gradation';
 
 const money = (value) => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }).format(Number(value || 0));
 const PHOTO_FORMATS = [
   { key: 'only_print', label: 'Only Print' },
-  { key: 'print_1_frame', label: 'Print + 1" Frame' },
-  { key: 'margin_2_frame', label: '2" Margin + 1" Frame' },
-  { key: 'floating_frame', label: 'Floating Frame' },
+  { key: 'print_1_frame', label: 'Print + 1\" Frame' },
+  { key: 'margin_2_frame', label: '2\" Margin + 1\" Frame' },
+  { key: 'gallery_wrap', label: 'Gallery Wrap' },
+  { key: 'gallery_wrap_floating_frame', label: 'Gallery Wrap + Floating Frame', canvasOnly: true },
 ];
 
 function calculate(context, selection, markup) {
   if (context?.type === 'photography') {
-    const substrate = (context.matrix || []).find((row) => row.key === selection.substrateKey);
-    const size = substrate?.sizes?.find((row) => row.key === selection.sizeKey);
-    const costKey = selection.formatKey === 'floating_frame' ? 'gallery_wrap' : selection.formatKey;
-    const costValue = size?.costs?.[costKey];
-    if (costValue === null || costValue === undefined || costValue === '') return null;
-    const vendorCost = Number(costValue);
-    const artistPayout = Number(context.artistBaseFee || 1000) * Number(substrate?.ratio || 1);
-    if (!Number.isFinite(vendorCost) || !Number.isFinite(artistPayout)) return null;
-    const selling = Math.round((vendorCost + artistPayout) * (1 + Number(markup || 0) / 100));
-    const profit = selling - vendorCost - artistPayout;
-    return { vendorCost, artistPayout, selling, profit, markup: Number(markup || 0), substrateLabel: substrate?.label, sizeLabel: size?.label };
+    try {
+      const quote = calculateMasterGradationPrice({
+        matrix: context.matrix || [],
+        profit: context.profitEngine || {},
+        artistBaseFee: Number(context.artistBaseFee || 1000),
+        substrateKey: selection.substrateKey,
+        sizeKey: selection.sizeKey,
+        formatKey: selection.formatKey,
+        discountPercent: 0,
+        experienceYears15Plus: Boolean(context.experienceYears15Plus),
+        hostProfitMarkupPercent: markup,
+      });
+      const substrate = (context.matrix || []).find((row) => row.key === selection.substrateKey);
+      const size = substrate?.sizes?.find((row) => row.key === selection.sizeKey);
+      return { vendorCost: quote.vendor_cost, artistPayout: quote.artist_payout, selling: quote.base_sp, profit: quote.host_profit_before_discount, markup: quote.markup_percent, substrateLabel: substrate?.label, sizeLabel: size?.label };
+    } catch {
+      return null;
+    }
   }
   const base = Number(context?.baseArtistPrice || 0);
   const artistPayout = Number(context?.artistPayout ?? base);
@@ -48,7 +57,7 @@ export default function ArtworkProfitOverride({ artworkId, title, currentValue =
   const selectedSize = selectedSubstrate?.sizes?.find((row) => row.key === sizeKey) || selectedSubstrate?.sizes?.[0] || null;
   const availablePhotoFormats = selectedSubstrate?.key === 'grade_2_canvas'
     ? PHOTO_FORMATS
-    : PHOTO_FORMATS.filter((row) => row.key !== 'floating_frame');
+    : PHOTO_FORMATS.filter((row) => !row.canvasOnly && row.key !== 'gallery_wrap_floating_frame');
   const [formatKey, setFormatKey] = useState('only_print');
   const standardMarkup = isPhotography
     ? Number(pricingContext?.profitEngine?.markups?.[substrateKey] ?? 25)

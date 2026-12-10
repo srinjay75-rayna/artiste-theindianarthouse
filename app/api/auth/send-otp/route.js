@@ -444,9 +444,7 @@ export async function POST(request) {
 
     const transporter = createTransport();
 
-    const from =
-      process.env.SMTP_FROM ||
-      `Artiste™ Verification <${process.env.SMTP_USER}>`;
+    const from = `"Artiste™ — The Indian Art House" <${process.env.SMTP_USER}>`;
 
     const portalName = accountType === 'artist'
       ? `${creatorRole} Portal`
@@ -458,6 +456,7 @@ export async function POST(request) {
 
     await transporter.sendMail({
       from,
+      replyTo: process.env.SMTP_USER,
       to: email,
       subject: `${code} is your Artiste™ verification code`,
 

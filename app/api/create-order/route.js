@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import crypto from 'node:crypto';
 import { requireServiceRole } from '@/lib/supabase';
 import { ensureShiprocketPickupLocation, getCourierRatesByPickup, groupPaintingsByPickup } from '@/lib/shiprocket';
+import { getGaneshPartnerContact } from '@/lib/packer-dispatch';
 import { photographyPartnerForGrade, validatePhotographyPartner } from '@/lib/photography-partners';
 import { getUserFromRequest } from '@/lib/auth-server';
 import { normaliseIndianPhone } from '@/lib/india-address';
@@ -125,6 +126,9 @@ export async function POST(request) {
     const artistMap = new Map((artists || []).map((artist) => [artist.id, artist]));
     const payoutMap = new Map((payoutAccounts || []).map((account) => [account.artist_id, account]));
     const originMap = new Map((legacyOrigins || []).map((origin) => [origin.painting_id, origin]));
+    const hasGaneshPartnerItems = paintings.some((painting) => painting.packing_mode === 'partner' && painting.category !== 'Photography' && painting.print_lab_managed !== true);
+    const ganeshHubContact = hasGaneshPartnerItems ? await getGaneshPartnerContact(supabase) : null;
+    const ganeshPackingBuffer = Number(ganeshHubContact?.partner_packing_buffer_rupees ?? 1500);
 
     const enrichedPaintings = await Promise.all(paintings.map(async (painting) => {
       if (painting.artist_id) {
@@ -144,7 +148,8 @@ export async function POST(request) {
           const discountActive = isDiscountCurrentlyActive(discountSettings);
           const sizeOption = photographySizeById.get(String(painting.id)) || (grade.grade === 5 ? 'smaller' : ({ 1: '12x18', 2: '16x24', 3: '24x36', 4: '36x48' })[grade.grade]);
           const substrateKey = requestedSubstrateKey;
-          const presentationFormat = photographyFormatById.get(String(painting.id)) || '';
+          const requestedPresentationFormat = photographyFormatById.get(String(painting.id)) || '';
+          const presentationFormat = requestedPresentationFormat === 'floating_frame' ? (substrateKey === 'grade_2_canvas' ? 'gallery_wrap_floating_frame' : 'gallery_wrap') : requestedPresentationFormat;
           const frameMeta = photographyFrameMetaById.get(String(painting.id)) || {};
           if (grade.grade === 5 && !globalCommerce?.grade_5_prices_published) throw new Error('The Sovereign Edition price is yet to be announced by the Host.');
           let basePricing;
@@ -176,7 +181,7 @@ export async function POST(request) {
           let approvedFinishes = [];
           if (substrateKey) {
             const frameCatalogue = sanitisePhotographyFrameCatalogue(globalCommerce?.photography_frame_catalogue);
-            approvedFinishes = presentationFormat === 'floating_frame' ? frameCatalogue.floating_canvas : frameCatalogue.standard;
+            approvedFinishes = presentationFormat === 'gallery_wrap_floating_frame' ? frameCatalogue.floating_canvas : frameCatalogue.standard;
           } else {
             if (grade.grade === 2) approvedFinishes = GRADE_II_FRAME_FINISHES;
             if (grade.grade === 4) approvedFinishes = GRADE_IV_FRAME_FINISHES;
@@ -185,7 +190,7 @@ export async function POST(request) {
           const selectedFrame = substrateKey
             ? approvedFinishes.find((finish) => finish.id === requestedFrame.id && finish.name === requestedFrame.name && finish.image_url === requestedFrame.imageUrl && finish.category === requestedFrame.category && String(finish.color || '').toLowerCase() === String(requestedFrame.color || '').toLowerCase())
             : approvedFinishes.find((finish) => String(finish.name || '') === String(requestedFrame.name || '') && String(finish.color || '').toLowerCase() === String(requestedFrame.color || '').toLowerCase());
-          const needsFrame = substrateKey ? ['print_1_frame','margin_2_frame','floating_frame'].includes(presentationFormat) : [2,4,5].includes(grade.grade);
+          const needsFrame = substrateKey ? ['print_1_frame','margin_2_frame','gallery_wrap_floating_frame'].includes(presentationFormat) : [2,4,5].includes(grade.grade);
           if (needsFrame && (!selectedFrame || selectedFrame.active === false)) throw new Error('Choose an active Host-approved frame finish with a reference photo before checkout.');
           const selectedGrade = substrateKey
             ? { ...grade, grade:masterSubstrate.grade, name:masterSubstrate.name, label:masterSubstrate.label, substrate:masterSubstrate.specs, framing:presentationFormat, size:frameMeta.sizeLabel || '', copy:masterSubstrate.specs, edition:grade.edition }
@@ -198,7 +203,8 @@ export async function POST(request) {
             const frameAllowance = needsFrame ? 18 : (substrateKey === 'grade_2_canvas' ? 10 : 8);
             selectedPackage = { ...packageGrade.package, weight:Math.max(1, Math.round(packageGrade.package.weight * Math.sqrt((selectedWidth * selectedHeight) / baseArea) * 1000) / 1000), length_cm:Math.ceil(Math.max(selectedWidth, selectedHeight) * 2.54 + frameAllowance), breadth_cm:Math.ceil(Math.min(selectedWidth, selectedHeight) * 2.54 + frameAllowance) };
           }
-          const partner = validatePhotographyPartner(photographyPartnerForGrade(globalCommerce || {}, grade.grade));
+          const photoPartner = photographyPartnerForGrade(globalCommerce || {}, grade.grade);
+          const partner = validatePhotographyPartner({ ...photoPartner, shiprocketPickupLocation: grade.grade <= 4 ? process.env.PHOTOSTOP_HUB : '' });
           const shiprocketPickup = await ensureShiprocketPickupLocation(partner);
           const printPin = partner.pincode;
           const pickupSnapshot = {
@@ -227,7 +233,7 @@ export async function POST(request) {
             },
           };
         }
-        if (!/^\d{6}$/.test(String(artist.pickup_pincode || ''))) throw new Error(`The Artist “${artist.artist_name}” has not completed a valid pickup PIN code.`);
+        if (!(process.env.GANESH_STUDIO_HUB && painting.packing_mode === 'partner') && !/^\d{6}$/.test(String(artist.pickup_pincode || ''))) throw new Error(`The Artist “${artist.artist_name}” has not completed a valid pickup PIN code.`);
         const commissionRate = Number(artist.commission_rate ?? (artist.is_founding_artist ? 0.20 : 0.25));
         let selectedPresentation = null;
         let baseArtworkPrice = Number(painting.price);
@@ -239,6 +245,10 @@ export async function POST(request) {
         }
         const discountSettings = effectivePaintingDiscountSettings(globalCommerce || {}, paintingDiscountMap.get(String(painting.id)) || {});
         const paintingPricing = painting.category === 'Photography' ? null : calculatePaintingDiscountedPrice(baseArtworkPrice, commissionRate, discountSettings, new Date(), painting.host_profit_markup_pct);
+        const useGaneshHub = Boolean(process.env.GANESH_STUDIO_HUB && painting.packing_mode === 'partner' && painting.category !== 'Photography' && painting.print_lab_managed !== true);
+        if (useGaneshHub && (!/^\d{6}$/.test(String(ganeshHubContact?.partner_pincode || '')) || !ganeshHubContact?.partner_address || !ganeshHubContact?.partner_city || !ganeshHubContact?.partner_state)) {
+          throw new Error('Complete Ganesh Studio Hub address, city, state and PIN code in Host Vault ledger 2020 before enabling GANESH_STUDIO_HUB.');
+        }
         return {
           ...painting,
           ...(selectedPresentation ? { framed_status: selectedPresentation.framed_status, delivery_format: selectedPresentation.delivery_format, delivery_format_other: selectedPresentation.delivery_format_other, presentation_key: selectedPresentation.key, presentation_label: selectedPresentation.label } : {}),
@@ -249,8 +259,10 @@ export async function POST(request) {
           } : {}),
           artist_name: artist.artist_name, creator_role: artist.creator_role || 'Painter',
           is_founding_artist: Boolean(artist.is_founding_artist), commission_rate: commissionRate,
-          pickup_pincode: artist.pickup_pincode, pickup_location: artist.pickup_location || process.env.SHIPROCKET_PICKUP_LOCATION || 'Primary',
-          pickup_city: artist.city || '', pickup_state: artist.state || '',
+          pickup_pincode: useGaneshHub ? String(ganeshHubContact.partner_pincode) : artist.pickup_pincode,
+          pickup_location: useGaneshHub ? process.env.GANESH_STUDIO_HUB : (artist.pickup_location || process.env.SHIPROCKET_PICKUP_LOCATION || 'Primary'),
+          pickup_city: useGaneshHub ? ganeshHubContact.partner_city : (artist.city || ''),
+          pickup_state: useGaneshHub ? ganeshHubContact.partner_state : (artist.state || ''),
           dispatchSnapshot: {
             artist_id: artist.id, artist_name: artist.artist_name, creator_role: artist.creator_role || 'Painter',
             is_founding_artist: Boolean(artist.is_founding_artist), commission_rate: commissionRate,
@@ -258,6 +270,15 @@ export async function POST(request) {
             pickup_address: artist.pickup_address, pickup_landmark: artist.pickup_landmark,
             pickup_locality: artist.pickup_locality, pickup_city: artist.city, pickup_state: artist.state,
             pickup_pincode: artist.pickup_pincode, pickup_location: artist.pickup_location || process.env.SHIPROCKET_PICKUP_LOCATION || 'Primary',
+            shiprocket_pickup_contact_name: useGaneshHub ? (ganeshHubContact.partner_contact_name || 'Ganesh Packers and Movers') : '',
+            shiprocket_pickup_phone: useGaneshHub ? ganeshHubContact.partner_phone : '',
+            shiprocket_pickup_address: useGaneshHub ? ganeshHubContact.partner_address : '',
+            shiprocket_pickup_landmark: useGaneshHub ? ganeshHubContact.partner_landmark : '',
+            shiprocket_pickup_locality: useGaneshHub ? ganeshHubContact.partner_locality : '',
+            shiprocket_pickup_city: useGaneshHub ? ganeshHubContact.partner_city : '',
+            shiprocket_pickup_state: useGaneshHub ? ganeshHubContact.partner_state : '',
+            shiprocket_pickup_pincode: useGaneshHub ? ganeshHubContact.partner_pincode : '',
+            shiprocket_pickup_location: useGaneshHub ? process.env.GANESH_STUDIO_HUB : '',
             payout_info: payout?.verified_at ? {
               account_holder_name: payout.account_holder_name, bank_account_number_encrypted: payout.bank_account_number_encrypted,
               bank_account_number_masked: payout.bank_account_number_masked, ifsc_code: payout.ifsc_code, bank_name: payout.bank_name,
@@ -276,7 +297,7 @@ export async function POST(request) {
     enrichedPaintings.splice(0, enrichedPaintings.length, ...bundleAdjusted);
     for (const painting of enrichedPaintings) {
       Object.assign(painting, resolvePartnerParcelDimensions(painting));
-      painting.partner_packing_amount = painting.print_lab_managed ? 0 : calculatePartnerPackingCharge(painting);
+      painting.partner_packing_amount = painting.print_lab_managed ? 0 : calculatePartnerPackingCharge(painting, ganeshPackingBuffer);
     }
 
     const groups = groupPaintingsByPickup(enrichedPaintings);
@@ -303,13 +324,13 @@ export async function POST(request) {
         artist_id: group.artist_id,
         artist_name: group.artist_name,
         dispatch_type: group.print_lab_managed ? 'print_lab' : 'artist',
-        pickup_contact_name: snapshot.pickup_contact_name || '',
-        pickup_phone: snapshot.pickup_phone || '',
-        pickup_address: snapshot.pickup_address || '',
-        pickup_landmark: snapshot.pickup_landmark || '',
-        pickup_locality: snapshot.pickup_locality || '',
-        pickup_city: snapshot.pickup_city || '',
-        pickup_state: snapshot.pickup_state || '',
+        pickup_contact_name: snapshot.shiprocket_pickup_contact_name || snapshot.pickup_contact_name || '',
+        pickup_phone: snapshot.shiprocket_pickup_phone || snapshot.pickup_phone || '',
+        pickup_address: snapshot.shiprocket_pickup_address || snapshot.pickup_address || '',
+        pickup_landmark: snapshot.shiprocket_pickup_landmark || snapshot.pickup_landmark || '',
+        pickup_locality: snapshot.shiprocket_pickup_locality || snapshot.pickup_locality || '',
+        pickup_city: snapshot.shiprocket_pickup_city || snapshot.pickup_city || '',
+        pickup_state: snapshot.shiprocket_pickup_state || snapshot.pickup_state || '',
         pickup_pincode: group.pickupPincode,
         pickup_location: group.pickupLocation,
         pickup_instructions: 'Please contact the Artist / studio using the details below to agree a private collection appointment. Bring your order reference and handle the artwork with care.',

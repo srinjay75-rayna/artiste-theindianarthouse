@@ -113,14 +113,16 @@ export async function POST(request) {
       if (body.action === 'save_vendor_costs') {
         const incoming = Array.isArray(body.masterMatrix) ? body.masterMatrix : [];
         if (incoming.length !== matrix.length) throw new Error('The CSV must contain all five substrates.');
-        const formats = ['only_print','print_1_frame','margin_2_frame','gallery_wrap'];
+        const baseFormats = ['only_print','print_1_frame','margin_2_frame','gallery_wrap'];
         for (const currentGrade of matrix) {
           const importedGrade = incoming.find((row) => row.key === currentGrade.key);
           if (!importedGrade) throw new Error(`The CSV is missing ${currentGrade.label}.`);
           for (const currentSize of currentGrade.sizes) {
             const importedSize = (importedGrade.sizes || []).find((row) => row.key === currentSize.key);
             if (!importedSize) throw new Error(`The CSV is missing ${currentGrade.label} · ${currentSize.label}.`);
+            const formats = currentGrade.key === 'grade_2_canvas' ? [...baseFormats, 'gallery_wrap_floating_frame'] : baseFormats;
             for (const format of formats) {
+              if (format === 'gallery_wrap_floating_frame' && !Object.hasOwn(importedSize.costs || {}, format)) continue;
               const raw = importedSize.costs?.[format];
               const value = raw === null || raw === '' || raw === undefined ? null : Number(raw);
               if (value !== null && (!Number.isFinite(value) || value < 0 || value > 10000000)) throw new Error(`Invalid vendor cost for ${currentGrade.label} · ${currentSize.label} · ${format}.`);
@@ -130,7 +132,7 @@ export async function POST(request) {
         }
         const { error } = await supabase.from('photography_global_settings').update({ photography_master_gradation_matrix: matrix, updated_at: updatedAt }).eq('id', 1);
         if (error) throw error;
-        return NextResponse.json({ ok: true, masterMatrix: matrix, message: 'Photo Stop GST-inclusive vendor costs imported and saved. Retail pricing has been recalculated.' });
+        return NextResponse.json({ ok: true, masterMatrix: matrix, message: 'Photo Stop vendor costs imported and saved. Retail pricing has been recalculated.' });
       }
     }
     if (body.action === 'save_master_matrix') {

@@ -5,7 +5,6 @@ import { requireServiceRole } from '@/lib/supabase';
 import { buildCoaPdf } from '@/lib/coaGenerator';
 import { photographyGrade } from '@/lib/photography-pricing';
 import { photographyPartnerForGrade } from '@/lib/photography-partners';
-import { sendPrintLabPartnerWhatsAppTest } from '@/lib/print-lab-dispatch';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -585,7 +584,8 @@ export async function POST(request) {
     const emailResult = { sent: false, reason: '' };
     try {
       await smtpTransport().sendMail({
-        from: process.env.SMTP_FROM || `Artiste™ <${process.env.SMTP_USER}>`,
+        from: `"Artiste™ — The Indian Art House" <${process.env.SMTP_USER}>`,
+        replyTo: process.env.SMTP_USER,
         to: recipient,
         subject: emailContent.subject,
         text: emailContent.text,
@@ -596,26 +596,14 @@ export async function POST(request) {
       emailResult.reason = emailError.message || 'Email test failed.';
     }
 
-    const whatsappResult = await sendPrintLabPartnerWhatsAppTest({
-      order: sampleOrder,
-      payload: samplePayload,
-      partner,
-    });
-
     const label = grade === 5 ? 'Grade V bespoke partner' : 'Photo Stop';
-    const successful = emailResult.sent || whatsappResult.sent;
-    const failureDetails = [
-      !emailResult.sent && emailResult.reason ? `Email detail: ${emailResult.reason}` : '',
-      !whatsappResult.sent && whatsappResult.reason ? `WhatsApp detail: ${whatsappResult.reason}` : '',
-    ].filter(Boolean).join(' ');
-    const message = `${label} Host Vault test — Email: ${emailResult.sent ? 'sent' : 'not sent'}; WhatsApp: ${whatsappResult.sent ? 'sent' : 'not sent'}. ${failureDetails} This test does not create an order or book a pickup.`;
+    const message = `${label} Host Vault test — Email: ${emailResult.sent ? 'sent' : 'not sent'}. This test does not create an order or book a pickup.`;
 
     return NextResponse.json({
-      ok: successful,
+      ok: emailResult.sent,
       message,
       recipient,
       email: emailResult,
-      whatsapp: whatsappResult,
       coa_filename: TEST_COA_FILENAME,
       coa_sample_serial: TEST_COA_SERIAL,
       coa_generated_in_memory: true,
@@ -628,7 +616,7 @@ export async function POST(request) {
       artwork_title: artworkTitle,
       artist_name: artistName,
       grade,
-    }, { status: successful ? 200 : 502 });
+    }, { status: emailResult.sent ? 200 : 502 });
   } catch (error) {
     console.error('Photography production partner test dispatch failed:', error?.message || error);
 

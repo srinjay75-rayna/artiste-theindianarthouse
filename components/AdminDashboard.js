@@ -120,6 +120,8 @@ export default function AdminDashboard() {
   const [accountingEntries, setAccountingEntries] = useState([]);
   const [payoutModalRow, setPayoutModalRow] = useState(null);
   const [packerBusyId, setPackerBusyId] = useState('');
+  const [retryBusyId, setRetryBusyId] = useState('');
+  const [packerPartner, setPackerPartner] = useState({});
   const [payoutPayment, setPayoutPayment] = useState({ amount: '', utr: '', proof: null });
   const [ledgerForm, setLedgerForm] = useState({ ledger_code: '', ledger_name: '', ledger_type: 'asset', description: '' });
   const [showLedgerCreator, setShowLedgerCreator] = useState(false);
@@ -136,22 +138,45 @@ export default function AdminDashboard() {
     if (!res.ok) throw new Error(data.error || 'Request failed.');
     return data;
   };
-  async function sendPackerWhatsApp(order) {
-    if (!order?.id || packerBusyId) return;
-    setPackerBusyId(order.id);
+  function sendPackerWhatsApp(order) {
+    if (!order?.id) return;
+    const phoneDigits = String(packerPartner.whatsapp || packerPartner.phone || '').replace(/\D/g, '').replace(/^0+/, '');
+    const recipient = phoneDigits.startsWith('91') ? phoneDigits : (phoneDigits.length === 10 ? `91${phoneDigits}` : '');
+    if (!recipient) {
+      setError('Save a valid Ganesh WhatsApp number in Host Vault → Ganesh Partner Settings first.');
+      return;
+    }
+    const items = Array.isArray(order.items) ? order.items.filter((item) => item.packing_mode === 'partner' && item.category !== 'Photography' && item.print_lab_managed !== true) : [];
+    const shipments = Array.isArray(order.shipments) ? order.shipments : [];
+    const courier = shipments.filter((row) => items.some((item) => (row.items || []).some((entry) => String(entry.id) === String(item.id))));
+    const message = [
+      'Artiste™ — Ganesh Packers & Movers dispatch coordination',
+      `Order: ${order.merchant_order_ref || order.id}`,
+      `Order date: ${new Date(order.paid_at || order.created_at || Date.now()).toLocaleString('en-IN')}`,
+      `Painter artwork(s): ${items.map((item) => `${item.title || 'Painting'} (${item.medium || 'Medium not recorded'}; ${item.dimensions || 'Dimensions not recorded'})`).join('; ') || 'See attached order details'}`,
+      `Collector: ${order.customer_name || order.buyer_name || 'Not recorded'}`,
+      `Collector phone: ${order.customer_phone || order.buyer_phone || 'Not recorded'}`,
+      `Delivery address: ${[order.shipping_address || order.buyer_address, order.landmark, order.locality, order.city, order.state, order.pincode || order.buyer_pincode].filter(Boolean).join(', ')}`,
+      `Selected courier / AWB: ${courier.map((row) => `${row.courier_name || 'Courier'} · ${row.awb_code || 'AWB pending'}`).join('; ') || 'Refer Host Vault order record'}`,
+      'Please complete archival protective packing and make all parcels ready for courier pickup within 72 hours of order confirmation. Please confirm packed parcel dimensions, weight and readiness here.',
+    ].join('\n');
+    window.open(`https://wa.me/${recipient}?text=${encodeURIComponent(message)}`, '_blank', 'noopener,noreferrer');
+    setNotice('WhatsApp opened with the Ganesh dispatch message. Send it from your WhatsApp account.');
+  }
+
+  async function retryOrderEmailsAndAwb(order) {
+    if (!order?.id || retryBusyId) return;
+    setRetryBusyId(order.id);
     setError('');
     setNotice('');
     try {
-      const result = await request('/api/owner/packer-dispatch', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ orderId: order.id }),
-      });
-      setNotice(result.message || 'Packing dispatch sent.');
-    } catch (dispatchError) {
-      setError(dispatchError.message || 'Could not send the Ganesh packing dispatch.');
+      const result = await request(`/api/owner/orders/${order.id}/retry`, { method: 'POST' });
+      setNotice(result.message || 'Resend and shipment retry completed.');
+      await load();
+    } catch (retryError) {
+      setError(retryError.message || 'Could not retry the order emails or AWB.');
     } finally {
-      setPackerBusyId('');
+      setRetryBusyId('');
     }
   }
 
@@ -183,7 +208,8 @@ export default function AdminDashboard() {
   }
 
   const load = useCallback(async () => {
-    const [p, o, fa, ac] = await Promise.all([request('/api/admin/paintings'), request('/api/admin/overview'), request('/api/admin/artist-applications'), request('/api/owner/accounting').catch(() => ({ ledgers: [], entries: [] }))]);
+    const [p, o, fa, ac, ganesh] = await Promise.all([request('/api/admin/paintings'), request('/api/admin/overview'), request('/api/admin/artist-applications'), request('/api/owner/accounting').catch(() => ({ ledgers: [], entries: [] })), request('/api/owner/packer-dispatch').catch(() => ({ partner: {} }))]);
+    setPackerPartner(ganesh.partner || {});
     setFoundingApplications(fa.applications || []);
     setApprovedApplications(fa.approvedApplications || []);
     setAccountingLedgers(ac.ledgers || []);
@@ -522,7 +548,8 @@ export default function AdminDashboard() {
               const orderPayouts = payouts.filter((p) => p.order_id === o.id);
               return <article key={o.id} className="overflow-hidden rounded-2xl border border-[#D5C5AA] bg-[#F9F4EA]">
                 <div className="grid gap-4 bg-[#f0e9df] p-4 md:grid-cols-4">
-                  <div><small className="eyebrow">Order reference</small><p className="font-semibold">{o.merchant_order_ref}</p><p className="mt-1 text-xs text-muted">{new Date(o.created_at).toLocaleString('en-IN')}</p>{String(o.status || '').toLowerCase() === 'paid' && <a href={`/invoice/${o.id}`} target="_blank" rel="noreferrer" className="mt-2 inline-flex items-center gap-1 text-xs font-bold text-clay underline"><FileText size={12}/> Download / Print Bill</a>}{String(o.status || '').toLowerCase() === 'paid' && Array.isArray(o.items) && o.items.some((item) => item.print_lab_managed || item.creator_role === 'Photographer') && <a href={`/certificate/${o.id}`} target="_blank" rel="noreferrer" className="mt-2 ml-3 inline-flex items-center gap-1 text-xs font-bold text-[#9a6a3c] underline"><FileText size={12}/> Download Gold-Sealed COA</a>}</div>
+                  <div><small className="eyebrow">Order reference</small><p className="font-semibold">{o.merchant_order_ref}</p><p className="mt-1 text-xs text-muted">{new Date(o.created_at).toLocaleString('en-IN')}</p>{String(o.status || '').toLowerCase() === 'paid' && <a href={`/invoice/${o.id}`} target="_blank" rel="noreferrer" className="mt-2 inline-flex items-center gap-1 text-xs font-bold text-clay underline"><FileText size={12}/> Download / Print Receipt</a>}
+                  <button type="button" className="mt-2 inline-flex items-center gap-1 text-xs font-bold text-clay underline disabled:opacity-40" disabled={String(o.status || '').toLowerCase() !== 'paid' || retryBusyId === o.id} onClick={() => retryOrderEmailsAndAwb(o)}>{retryBusyId === o.id ? 'Retrying…' : 'Resend Emails / Retry AWB'}</button>{String(o.status || '').toLowerCase() === 'paid' && Array.isArray(o.items) && o.items.some((item) => item.print_lab_managed || item.creator_role === 'Photographer') && <a href={`/certificate/${o.id}`} target="_blank" rel="noreferrer" className="mt-2 ml-3 inline-flex items-center gap-1 text-xs font-bold text-[#9a6a3c] underline"><FileText size={12}/> Download Gold-Sealed COA</a>}</div>
                   <div><small className="eyebrow">Customer</small><p className="font-semibold">{o.customer_name || o.buyer_name}</p><p className="text-xs">{o.customer_email || o.buyer_email}</p><p className="text-xs">{o.customer_phone || o.buyer_phone}</p></div>
                   <div><small className="eyebrow">Total / Payment</small><p className="font-semibold">{money(o.total_amount ?? o.amount_paise / 100)} · {o.status}</p><p className="text-xs text-muted">Ship: {money(o.shipping_amount ?? o.shipping_price)}</p></div>
                   <div><small className="eyebrow">Artist / Platform allocation ledger</small><p className="font-semibold">Platform fee: {money(orderPayouts.reduce((sum, row) => sum + Number(row.platform_fee || 0), 0))}</p><p className="text-sm font-semibold text-clay">Creator net payout: {money(orderPayouts.reduce((sum, row) => sum + Number(row.artist_payout || 0), 0))}</p><p className="text-xs text-muted">{orderPayouts.map((row) => row.creator_role === 'Photographer' ? 'Photographer · fixed grade payout' : `Painter · ${Math.round(Number(row.commission_rate ?? 0.25) * 100)}% platform allocation`).join(' · ') || 'No creator ledger'} · Payout: {o.payout_status || 'Pending'}</p></div>
@@ -530,7 +557,7 @@ export default function AdminDashboard() {
                 <div className="grid gap-4 p-4 lg:grid-cols-2">
                   <div className="rounded-xl border border-[#eee6db] p-3 text-xs leading-5"><b className="eyebrow">Customer delivery address</b><p className="mt-2">{dash(o.shipping_address || o.buyer_address)}, {dash(o.landmark)}, {dash(o.locality || o.city || o.buyer_city)}, {dash(o.city)}, {dash(o.state || o.buyer_state)} – {dash(o.pincode || o.buyer_pincode)}</p></div>
                   <div className="rounded-xl border border-[#eee6db] p-3 text-xs leading-5"><b className="eyebrow">Purchased artworks</b>{Array.isArray(o.items) ? o.items.map((item, index) => <div key={`${item.id || item.painting_id || index}`} className="mt-2"><p>{item.title || item.painting_title || 'Artwork'} · {item.artist_name || 'Artiste™ Studio'} · {money(item.price || item.unit_price)}</p><p className="text-[10px] text-muted">{item.delivery_format === 'Other (Specify exact format)' ? (item.delivery_format_other || 'Custom presentation format') : (item.delivery_format || 'Presentation format not recorded')} · {item.packing_mode === 'partner' ? 'Ganesh partner packing' : 'Artist self-packing'}</p>{item.print_lab_managed && <><p className="mt-1 text-[10px] text-[#8A623D]">Print Lab · Grade {item.edition_grade}{Number(item.edition_grade) === 5 ? ' · The Sovereign Baryta (Single Edition 1 of 1)' : ''} · Edition #{item.edition_number || 'Reserved'} of {item.edition_total || item.edition_limit} · {item.coa_serial || item.certificate_id || 'COA pending'}</p><p className="mt-1 text-[10px] text-muted">Internal only · Artist payout {money(item.photography_artist_fee || item.artist_payout)} · Lab payable {money(item.photography_lab_cost)}{item.photography_lab_cost_is_estimate ? ' (estimate; framing quotations pending)' : ''} · Artiste™ host profit {money(item.photography_host_profit)}</p>{item.coa_pdf_signed_url && <a href={item.coa_pdf_signed_url} target="_blank" rel="noreferrer" className="mt-2 inline-flex items-center gap-2 rounded-full border border-[#C69249] bg-[#ECE2D0] px-3 py-2 text-[11px] font-bold tracking-wide text-[#231F1E] transition-colors duration-200 hover:bg-[#C69249]/10"><Download size={13}/> Download COA PDF</a>}</>}</div>) : <p className="mt-1">{o.painting_title}</p>}{Number(o.insured_packing_amount || 0) > 0 && <p className="mt-2 font-semibold text-clay">Ganesh partner packing estimate (provisional; no Artiste margin): {money(o.insured_packing_amount)}</p>}</div>
-                  {String(o.status || '').toLowerCase() === 'paid' && Array.isArray(o.items) && o.items.some((item) => item.packing_mode === 'partner') && <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#D5C5AA] bg-white/70 p-3"><div><b className="text-xs">Ganesh Packers and Movers</b><p className="text-[10px] text-muted">Packing completion due within 72 hours of order confirmation.</p></div><button type="button" className="action-btn" disabled={packerBusyId === o.id} onClick={() => sendPackerWhatsApp(o)}>{packerBusyId === o.id ? 'Sending…' : 'Resend Email + WhatsApp dispatch'}</button></div>}
+                  {String(o.status || '').toLowerCase() === 'paid' && Array.isArray(o.items) && o.items.some((item) => item.packing_mode === 'partner' && item.category !== 'Photography' && item.print_lab_managed !== true) && <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#D5C5AA] bg-white/70 p-3"><div><b className="text-xs">Ganesh Packers and Movers</b><p className="text-[10px] text-muted">Packing completion due within 72 hours of order confirmation.</p></div><button type="button" className="action-btn" disabled={packerBusyId === o.id} onClick={() => sendPackerWhatsApp(o)}>Send WhatsApp to Ganesh</button></div>}
                 </div>
                 <div className="border-t border-[#eee6db] p-4">
                   <div className="mb-3 flex flex-wrap items-center justify-between gap-2"><h3 className="font-display text-xl">Artist dispatch &amp; courier details</h3><span className="pill">{(o.shipments || []).length} shipment group(s)</span></div>

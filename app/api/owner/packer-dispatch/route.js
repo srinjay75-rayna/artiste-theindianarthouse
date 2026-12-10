@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { isAdminRequest } from '@/lib/admin-auth';
 import { requireServiceRole } from '@/lib/supabase';
+import { toIndianPhone91 } from '@/lib/india-address';
 import { getGaneshPartnerContact, sendPartnerPackingNotifications, sendPartnerTestDispatch } from '@/lib/packer-dispatch';
 
 export const runtime = 'nodejs';
@@ -13,7 +14,7 @@ export async function GET(request) {
   if (!(await isAdminRequest(request))) return NextResponse.json({ error: 'Admin authentication required.' }, { status: 401 });
   try {
     const contact = await getGaneshPartnerContact(requireServiceRole());
-    return NextResponse.json({ partner: { businessName: contact.partner_business_name || 'Ganesh Packers and Movers', contactName: contact.partner_contact_name || '', phone: contact.partner_phone || '', whatsapp: contact.partner_whatsapp || '', email: contact.partner_email || '', address: contact.partner_address || '', landmark: contact.partner_landmark || '', locality: contact.partner_locality || '', city: contact.partner_city || '', state: contact.partner_state || '', pincode: contact.partner_pincode || '', instructions: contact.partner_pickup_instructions || '' } }, { headers: { 'Cache-Control': 'no-store' } });
+    return NextResponse.json({ partner: { businessName: contact.partner_business_name || 'Ganesh Packers and Movers', contactName: contact.partner_contact_name || '', phone: contact.partner_phone || '', whatsapp: contact.partner_whatsapp || '', email: contact.partner_email || '', address: contact.partner_address || '', landmark: contact.partner_landmark || '', locality: contact.partner_locality || '', city: contact.partner_city || '', state: contact.partner_state || '', pincode: contact.partner_pincode || '', instructions: contact.partner_pickup_instructions || '', partnerPackingBuffer: Number(contact.partner_packing_buffer_rupees ?? 1500) } }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (error) { return NextResponse.json({ error: error.message || 'Could not load the existing Ganesh partner entry.' }, { status: 404 }); }
 }
 
@@ -39,9 +40,13 @@ export async function PATCH(request) {
     if (pincode && !/^\d{6}$/.test(pincode)) return NextResponse.json({ error: 'Partner office PIN code must contain six digits.' }, { status: 400 });
     const supabase = requireServiceRole();
     const existing = await getGaneshPartnerContact(supabase);
-    const { error } = await supabase.from('accounting_ledgers').update({ partner_business_name: businessName, partner_contact_name: contactName, partner_phone: phone || null, partner_whatsapp: whatsapp || null, partner_email: email || null, partner_address: address, partner_landmark: landmark, partner_locality: locality, partner_city: city, partner_state: state, partner_pincode: pincode, partner_pickup_instructions: instructions }).eq('id', existing.id).eq('ledger_code', '2020').eq('ledger_name', 'Ganesh Packers and Movers Payable');
+    const partnerPackingBuffer = body.partnerPackingBuffer === undefined || body.partnerPackingBuffer === null || body.partnerPackingBuffer === ''
+      ? Number(existing.partner_packing_buffer_rupees ?? 1500)
+      : Number(body.partnerPackingBuffer);
+    if (!Number.isFinite(partnerPackingBuffer) || partnerPackingBuffer < 0 || partnerPackingBuffer > 50000) return NextResponse.json({ error: 'The private Ganesh packing buffer must be between ₹0 and ₹50,000.' }, { status: 400 });
+    const { error } = await supabase.from('accounting_ledgers').update({ partner_business_name: businessName, partner_contact_name: contactName, partner_phone: phone || null, partner_whatsapp: whatsapp || null, partner_email: email || null, partner_address: address, partner_landmark: landmark, partner_locality: locality, partner_city: city, partner_state: state, partner_pincode: pincode, partner_pickup_instructions: instructions, partner_packing_buffer_rupees: Math.round(partnerPackingBuffer) }).eq('id', existing.id).eq('ledger_code', '2020').eq('ledger_name', 'Ganesh Packers and Movers Payable');
     if (error) throw error;
-    return NextResponse.json({ ok: true, partner: { businessName, contactName, phone, whatsapp, email, address, landmark, locality, city, state, pincode, instructions }, message: 'Partner business name, contact, dispatch and pickup coordination details saved in the existing Host Vault ledger entry. New painting dispatches will use them automatically.' });
+    return NextResponse.json({ ok: true, partner: { businessName, contactName, phone, whatsapp, email, address, landmark, locality, city, state, pincode, instructions, partnerPackingBuffer: Math.round(partnerPackingBuffer) }, message: 'Partner business name, contact, dispatch and pickup coordination details saved in the existing Host Vault ledger entry. New painting dispatches will use them automatically.' });
   } catch (error) { return NextResponse.json({ error: error.message || 'Could not save Ganesh partner details.' }, { status: 500 }); }
 }
 
@@ -52,13 +57,10 @@ export async function POST(request) {
     const supabase = requireServiceRole();
     if (body.action === 'test') {
       const result = await sendPartnerTestDispatch(supabase);
-      const success = result.email.sent || result.whatsapp.sent;
-      const failureDetails = [
-        !result.email.sent && result.email.reason ? `Email detail: ${result.email.reason}` : '',
-        !result.whatsapp.sent && result.whatsapp.message ? `WhatsApp detail: ${result.whatsapp.message}` : '',
-      ].filter(Boolean).join(' ');
+      const success = Boolean(result.email?.sent);
+      const failureDetails = !success && result.email?.reason ? `Email detail: ${result.email.reason}` : '';
       const partnerName = result.partnerName || 'Ganesh Packers and Movers';
-      const message = `${partnerName} Host Vault test — Email: ${result.email.sent ? 'sent' : 'not sent'}; WhatsApp: ${result.whatsapp.sent ? 'sent' : 'not sent'}. ${failureDetails}`;
+      const message = `${partnerName} Host Vault test — Email: ${success ? 'sent' : 'not sent'}. ${failureDetails}`;
       return NextResponse.json({ ...result, message }, { status: success ? 200 : 409 });
     }
     const orderId = validText(body.orderId, 40);
@@ -68,6 +70,6 @@ export async function POST(request) {
     if (!order) return NextResponse.json({ error: 'Paid order not found.' }, { status: 404 });
     const result = await sendPartnerPackingNotifications(supabase, order);
     if (!result.partnerPacking) return NextResponse.json({ error: 'This order is not configured for Ganesh Packers and Movers.' }, { status: 409 });
-    return NextResponse.json({ ...result, message: `Ganesh dispatch retried. Email: ${result.email?.sent ? 'sent' : 'not sent'}; WhatsApp: ${result.whatsapp?.sent ? 'sent' : 'not sent'}.` }, { status: 200 });
+    return NextResponse.json({ ...result, message: `Ganesh dispatch email: ${result.email?.sent ? 'sent' : 'not sent'}.` }, { status: 200 });
   } catch (error) { return NextResponse.json({ error: error.message || 'Could not send Ganesh dispatch.' }, { status: 500 }); }
 }

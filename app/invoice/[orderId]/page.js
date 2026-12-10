@@ -15,7 +15,6 @@ const CUSTOMER_COLUMNS = [
 const CUSTOMER_TOTAL_LABELS = [
   'Artwork Subtotal',
   'Shipping & Handling Charges (₹)',
-  'Tax / GST (₹0.00 — Non-GST)',
   'Grand Total Paid (₹)',
 ];
 
@@ -48,10 +47,6 @@ function cleanCustomerInvoice(root) {
       if (!labelCell) return;
 
       if (labelCell.colSpan !== 5) labelCell.colSpan = 5;
-      const label = CUSTOMER_TOTAL_LABELS[index];
-      if (label && labelCell.textContent.trim() !== label) {
-        labelCell.textContent = label;
-      }
     });
 
     if (invoiceTable.style.minWidth !== '0px') {

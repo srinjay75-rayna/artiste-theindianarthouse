@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { requireServiceRole } from '@/lib/supabase';
 import { ensureShiprocketPickupLocation, getCourierRatesByPickup, groupPaintingsByPickup } from '@/lib/shiprocket';
+import { getGaneshPartnerContact } from '@/lib/packer-dispatch';
 import { photographyPartnerForGrade, validatePhotographyPartner } from '@/lib/photography-partners';
 import { calculatePartnerPackingCharge, resolvePartnerParcelDimensions } from '@/lib/packing';
 import { getUserFromRequest } from '@/lib/auth-server';
@@ -59,6 +60,9 @@ export async function POST(request) {
     const artistMap = new Map((artists || []).map((artist) => [artist.id, artist]));
     const accountMap = new Map((accounts || []).map((account) => [account.artist_id, account]));
     const originMap = new Map((legacyOrigins || []).map((origin) => [origin.painting_id, origin]));
+    const hasGaneshPartnerItems = paintings.some((painting) => painting.packing_mode === 'partner' && painting.category !== 'Photography' && painting.print_lab_managed !== true);
+    const ganeshHubContact = hasGaneshPartnerItems ? await getGaneshPartnerContact(supabase) : null;
+    const ganeshPackingBuffer = Number(ganeshHubContact?.partner_packing_buffer_rupees ?? 1500);
     const photographyPaintingIds = paintings
       .filter((painting) => artistMap.get(painting.artist_id)?.creator_role === 'Photographer' && painting.category === 'Photography')
       .map((painting) => painting.id);
@@ -109,7 +113,7 @@ export async function POST(request) {
             const baseAreaByGrade = { 1:12*18, 2:16*24, 3:24*36, 4:36*48 };
             const baseArea = baseAreaByGrade[basePackageGrade] || 12*18;
             const formatKey = formatById.get(String(painting.id)) || 'only_print';
-            const framed = ['print_1_frame','margin_2_frame','floating_frame'].includes(formatKey);
+            const framed = ['print_1_frame','margin_2_frame','gallery_wrap_floating_frame'].includes(formatKey);
             selectedPackage = { ...packageGrade.package, weight:Math.max(1, Math.round(packageGrade.package.weight * Math.sqrt((width*height)/baseArea) * 1000)/1000), length_cm:Math.ceil(Math.max(width,height)*2.54 + (framed ? 18 : (canvas ? 10 : 8))), breadth_cm:Math.ceil(Math.min(width,height)*2.54 + (framed ? 18 : (canvas ? 10 : 8))) };
           } else {
             if (!isPhotographyGradePurchasable(commerceSettings, grade.grade)) {
@@ -134,7 +138,8 @@ export async function POST(request) {
             }
           }
           if (!photographyPrice) throw new Error(`The Photographer has not configured a valid price for “${painting.title}”.`);
-          const partner = validatePhotographyPartner(photographyPartnerForGrade(globalCommerce || {}, grade.grade));
+          const photoPartner = photographyPartnerForGrade(globalCommerce || {}, grade.grade);
+          const partner = validatePhotographyPartner({ ...photoPartner, shiprocketPickupLocation: grade.grade <= 4 ? process.env.PHOTOSTOP_HUB : '' });
           const pickup = await ensureShiprocketPickupLocation(partner);
           return {
             ...painting,
@@ -157,11 +162,18 @@ export async function POST(request) {
           selectedPresentation = available.options.find((option) => option.key === (presentationKeyById.get(String(painting.id)) || available.default_key));
           if (!selectedPresentation) throw new Error(`Choose an available presentation for “${painting.title}”.`);
         }
+        const useGaneshHub = Boolean(process.env.GANESH_STUDIO_HUB && painting.packing_mode === 'partner' && painting.category !== 'Photography' && painting.print_lab_managed !== true);
+        if (useGaneshHub && (!/^\d{6}$/.test(String(ganeshHubContact?.partner_pincode || '')) || !ganeshHubContact?.partner_address || !ganeshHubContact?.partner_city || !ganeshHubContact?.partner_state)) {
+          throw new Error('Complete Ganesh Studio Hub address, city, state and PIN code in Host Vault ledger 2020 before enabling GANESH_STUDIO_HUB.');
+        }
         return {
           ...painting,
           ...(selectedPresentation ? { framed_status: selectedPresentation.framed_status, delivery_format: selectedPresentation.delivery_format, delivery_format_other: selectedPresentation.delivery_format_other, presentation_key: selectedPresentation.key, presentation_label: selectedPresentation.label } : {}),
-          weight_kg: actualWeight, artist_name: artist.artist_name, pickup_pincode: artist.pickup_pincode,
-          pickup_location: artist.pickup_location || process.env.SHIPROCKET_PICKUP_LOCATION || 'Primary', pickup_city: artist.city || '', pickup_state: artist.state || ''
+          weight_kg: actualWeight, artist_name: artist.artist_name,
+          pickup_pincode: useGaneshHub ? String(ganeshHubContact.partner_pincode) : artist.pickup_pincode,
+          pickup_location: useGaneshHub ? process.env.GANESH_STUDIO_HUB : (artist.pickup_location || process.env.SHIPROCKET_PICKUP_LOCATION || 'Primary'),
+          pickup_city: useGaneshHub ? ganeshHubContact.partner_city : (artist.city || ''),
+          pickup_state: useGaneshHub ? ganeshHubContact.partner_state : (artist.state || '')
         };
       }
       const origin = originMap.get(painting.id);
@@ -173,7 +185,7 @@ export async function POST(request) {
     const courierReadyPaintings = enriched.map((painting) => ({ ...painting, ...resolvePartnerParcelDimensions(painting) }));
     const groupedItems = groupPaintingsByPickup(courierReadyPaintings);
     const groups = await getCourierRatesByPickup(courierReadyPaintings, deliveryPincode, { city: deliveryCity, state: deliveryState });
-    const packingByGroup = new Map(groupedItems.map((group) => [group.groupKey, group.print_lab_managed ? 0 : group.items.reduce((sum, item) => sum + calculatePartnerPackingCharge(item), 0)]));
+    const packingByGroup = new Map(groupedItems.map((group) => [group.groupKey, group.print_lab_managed ? 0 : group.items.reduce((sum, item) => sum + calculatePartnerPackingCharge(item, ganeshPackingBuffer), 0)]));
     const enrichedGroups = groups.map((group) => ({
       ...group,
       partnerPackingAmount: Math.round((packingByGroup.get(group.groupKey) || 0) * 100) / 100,

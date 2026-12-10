@@ -95,8 +95,9 @@ export default function PhotographyEditionPanel({ painting, onAdd, onBuy, showPu
   const formats = size?.formats || [];
   const format = formats.find((row) => row.key === selectedFormat) || formats.find((row) => row.available) || null;
   const dimension = DIMENSION(selectedVariant);
-  const needsFrame = ['print_1_frame','margin_2_frame','floating_frame'].includes(selectedFormat);
-  const frameCategory = selectedFormat === 'floating_frame' ? 'floating_canvas' : 'standard';
+  const isCanvasFloatingPresentation = selectedSubstrate === 'grade_2_canvas' && selectedFormat === 'gallery_wrap_floating_frame';
+  const needsFrame = ['print_1_frame','margin_2_frame'].includes(selectedFormat) || isCanvasFloatingPresentation;
+  const frameCategory = isCanvasFloatingPresentation ? 'floating_canvas' : 'standard';
   const visibleFrames = needsFrame ? (frames[frameCategory] || []) : [];
   const selectedFrame = visibleFrames.find((row) => row.id === selectedFrameId) || null;
   const currentPrice = format?.available ? format : null;
@@ -144,7 +145,8 @@ export default function PhotographyEditionPanel({ painting, onAdd, onBuy, showPu
   const framingText = useMemo(() => {
     if (!substrate) return '';
     if (selectedFormat === 'only_print') return 'Archival print supplied unframed, with the original artwork proportions preserved.';
-    if (selectedFormat === 'floating_frame') return 'Grade II Canvas Floating Frame, using the exact Host-approved frame finish and reference photograph selected below.';
+    if (selectedFormat === 'gallery_wrap') return 'Gallery Wrap — the canvas edges are finished for display; no separate frame finish is selected.';
+    if (selectedFormat === 'gallery_wrap_floating_frame') return 'Gallery Wrap + Floating Frame — the 400 GSM canvas is gallery-wrapped and paired with the selected canvas floating-frame finish.';
     return substrate.framing_specs || 'Host-approved standard frame finish with the selected archival presentation format.';
   }, [substrate, selectedFormat]);
 
@@ -167,7 +169,7 @@ export default function PhotographyEditionPanel({ painting, onAdd, onBuy, showPu
     photography_substrate_key:substrate.key,
     photography_presentation_format:selectedFormat,
     frame_finish_id:selectedFrame?.id || '',
-    frame_catalogue_category:selectedFrame?.category || '',
+    frame_catalogue_category:selectedFrame?.category || (isCanvasFloatingPresentation ? 'floating_canvas' : ''),
     frame_finish_image_url:selectedFrame?.image_url || '',
     frame_finish_name:selectedFrame?.name || '',
     frame_finish_color:selectedFrame?.color || '',
@@ -339,7 +341,7 @@ export default function PhotographyEditionPanel({ painting, onAdd, onBuy, showPu
             </div>
 
             <div className="mt-5">
-              <p className="eyebrow">03 · Choose presentation format</p>
+              <p className="eyebrow">03 · CHOOSE PRESENTATION FORMAT</p>
               <div className="mt-2 grid gap-2 sm:grid-cols-2">
                 {formats.map((entry) => (
                   <button
@@ -363,7 +365,7 @@ export default function PhotographyEditionPanel({ painting, onAdd, onBuy, showPu
 
             {frameRequired && (
               <div className="mt-5">
-                <p className="eyebrow">04 · Select the exact frame finish</p>
+                <p className="eyebrow">04 · SELECT THE EXACT FRAME FINISH</p>
                 <p className="mt-1 text-[10px] leading-5 text-muted">
                   Compare the Host-uploaded frame reference photographs below. Images are shown at a larger viewing size without changing the original reference files. Your chosen finish is recorded on your order and production instructions.
                 </p>
@@ -400,7 +402,7 @@ export default function PhotographyEditionPanel({ painting, onAdd, onBuy, showPu
                               {frame.name}
                             </span>
                             <span className="mt-1 block text-[10px] text-muted">
-                              {frame.category === 'floating_canvas' ? 'Canvas floating frame' : 'Standard frame finish'}
+                              {isCanvasFloatingPresentation ? 'Canvas floating-frame finish' : 'Standard frame finish'}
                             </span>
                           </div>
                           <span

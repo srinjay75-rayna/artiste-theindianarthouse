@@ -12,8 +12,10 @@ const FORMATS = [
   { key: 'print_1_frame', label: 'Print + 1" Frame' },
   { key: 'margin_2_frame', label: '2" Margin + 1" Frame' },
   { key: 'gallery_wrap', label: 'Gallery Wrap' },
+  { key: 'gallery_wrap_floating_frame', label: 'Gallery Wrap + Floating Frame', canvasOnly: true },
 ];
-const CSV_HEADERS = ['Substrate', 'Size', 'Presentation Format', 'Vendor Cost GST Inclusive'];
+const formatsForSubstrate = (substrate) => substrate?.key === 'grade_2_canvas' ? FORMATS : FORMATS.filter((format) => !format.canvasOnly);
+const CSV_HEADERS = ['Substrate', 'Size', 'Presentation Format', 'Vendor Cost'];
 const DEFAULT_MARKUPS = { grade_1: 25, grade_2: 30, grade_2_canvas: 30, grade_3: 35, grade_4: 40 };
 
 function parseCsv(text) {
@@ -101,7 +103,7 @@ export default function MasterGradationController() {
 
   const downloadBlankCsv = () => {
     const rows = [CSV_HEADERS];
-    for (const substrate of matrix) for (const size of substrate.sizes || []) for (const format of FORMATS) rows.push([substrate.label, size.label, format.label, '']);
+    for (const substrate of matrix) for (const size of substrate.sizes || []) for (const format of formatsForSubstrate(substrate)) rows.push([substrate.label, size.label, format.label, '']);
     const csv = rows.map((line) => line.map((value) => `"${String(value ?? '').replaceAll('"', '""')}"`).join(',')).join('\r\n');
     const url = URL.createObjectURL(new Blob([`\uFEFF${csv}`], { type: 'text/csv;charset=utf-8' }));
     const anchor = document.createElement('a'); anchor.href = url; anchor.download = 'artiste-photostop-vendor-cost-matrix.csv'; anchor.click(); URL.revokeObjectURL(url);
@@ -115,8 +117,10 @@ export default function MasterGradationController() {
       const rows = parseCsv(await file.text());
       if (rows.length < 2) throw new Error('The CSV contains no vendor-cost rows.');
       const headers = rows[0].map(normal);
-      const columns = { grade: headers.indexOf('substrate'), size: headers.indexOf('size'), format: headers.indexOf('presentation_format'), cost: headers.indexOf('vendor_cost_gst_inclusive') };
-      if (Object.values(columns).some((index) => index < 0)) throw new Error(`CSV headers must be exactly: ${CSV_HEADERS.join(', ')}.`);
+      const namedCostColumn = headers.indexOf('vendor_cost');
+      const legacyCostColumn = headers.findIndex((header, index) => index >= 3 && header.startsWith('vendor_cost_'));
+      const columns = { grade: headers.indexOf('substrate'), size: headers.indexOf('size'), format: headers.indexOf('presentation_format'), cost: namedCostColumn >= 0 ? namedCostColumn : legacyCostColumn };
+      if (Object.values(columns).some((index) => index < 0)) throw new Error(`CSV headers must be: ${CSV_HEADERS.join(', ')}. Previously downloaded Artiste CSVs remain accepted.`);
       const next = JSON.parse(JSON.stringify(matrix));
       const seen = new Set(); let imported = 0;
       for (const row of rows.slice(1)) {
@@ -127,7 +131,13 @@ export default function MasterGradationController() {
         const size = (substrate.sizes || []).find((item) => normal(item.key) === sizeText || normal(item.label) === sizeText);
         if (!size) throw new Error(`Unknown size “${row[columns.size]}” for ${substrate.label}.`);
         const formatText = normal(row[columns.format]);
-        const format = FORMATS.find((item) => normal(item.key) === formatText || normal(item.label) === formatText);
+        const canonicalFormatText = ['gallery_wrap_floating_frame', 'gallery_wrap_floating_frame_presentation', 'gallery_wrap_plus_floating_frame', 'floating_frame_presentation'].includes(formatText)
+          ? 'gallery_wrap_floating_frame'
+          // The legacy four-column CSV called its fourth Gallery Wrap column "Floating Frame".
+          // Preserve that saved supplier cost as Gallery Wrap; only the explicit new
+          // Gallery Wrap + Floating Frame key/label belongs in the fifth canvas column.
+          : formatText === 'floating_frame' ? 'gallery_wrap' : formatText;
+        const format = formatsForSubstrate(substrate).find((item) => normal(item.key) === canonicalFormatText || normal(item.label) === canonicalFormatText);
         if (!format) throw new Error(`Unknown presentation format “${row[columns.format]}”.`);
         const unique = `${substrate.key}|${size.key}|${format.key}`;
         if (seen.has(unique)) throw new Error(`Duplicate CSV row: ${substrate.label} · ${size.label} · ${format.label}.`);
@@ -138,8 +148,9 @@ export default function MasterGradationController() {
         size.costs[format.key] = cost;
         imported += 1;
       }
-      const expected = matrix.reduce((count, substrate) => count + (substrate.sizes || []).length * FORMATS.length, 0);
-      if (seen.size !== expected) throw new Error(`The complete matrix requires ${expected} rows. ${seen.size} valid rows were found.`);
+      const expected = matrix.reduce((count, substrate) => count + (substrate.sizes || []).length * formatsForSubstrate(substrate).length, 0);
+      const legacyExpected = matrix.reduce((count, substrate) => count + (substrate.sizes || []).length * 4, 0);
+      if (seen.size !== expected && seen.size !== legacyExpected) throw new Error(`The complete matrix requires ${expected} rows (or ${legacyExpected} rows for an older four-format canvas CSV). ${seen.size} valid rows were found.`);
       await post({ action: 'save_vendor_costs', masterMatrix: next }, 'import', 'Photo Stop vendor costs saved.');
       // The POST response already supplies the committed, server-sanitised matrix.
     } catch (importError) { setError(importError.message || 'Could not import the vendor-cost CSV.'); }
@@ -310,11 +321,11 @@ export default function MasterGradationController() {
 
   if (loading) return <section className="rounded-3xl border border-[#D5C5AA] bg-[#F9F4EA] p-5"><p className="text-sm text-muted">Loading Host Master Gradation Matrix…</p></section>;
   return <section className="rounded-3xl border border-[#D5C5AA] bg-[#F9F4EA] p-5 md:p-6">
-    <div className="flex flex-wrap items-start justify-between gap-3"><div><p className="eyebrow">Photo Stop B2B costing · GST-inclusive vendor rates</p><h2 className="mt-1 font-display text-2xl">Master Gradation Matrix &amp; Frame Gallery</h2><p className="mt-1 max-w-3xl text-xs leading-5 text-muted">Five substrates · seven size groups · vendor costs are managed only through the CSV rate-card flow. Photographer fee scaling remains automatic and private.</p></div><span className="pill">Host-only costing</span></div>
+    <div className="flex flex-wrap items-start justify-between gap-3"><div><p className="eyebrow">Photo Stop B2B costing · saved vendor rates</p><h2 className="mt-1 font-display text-2xl">Master Gradation Matrix &amp; Frame Gallery</h2><p className="mt-1 max-w-3xl text-xs leading-5 text-muted">Five substrates · seven size groups · vendor costs are managed only through the CSV rate-card flow. Photographer fee scaling remains automatic and private.</p></div><span className="pill">Host-only costing</span></div>
     <div className="mt-4 flex flex-wrap items-end gap-4 rounded-xl border border-[#D5C5AA] bg-white/70 p-3">
       <button type="button" className="btn-secondary" onClick={downloadBlankCsv}>DOWNLOAD BLANK CSV</button>
       <label className="label">UPLOAD FILLED CSV<input type="file" accept=".csv,text/csv" className="mt-2 block w-full text-xs" disabled={Boolean(busy)} onChange={(event) => { importCsv(event.target.files?.[0]); event.target.value = ''; }}/></label>
-      <span className="text-[9px] text-muted">Only this CSV flow can change Photo Stop vendor base costs. All vendor rates include 18% GST.</span>
+      <span className="text-[9px] text-muted">Only this CSV flow can change Photo Stop vendor base costs. Existing uploaded rate values are preserved exactly.</span>
     </div>
     {notice && <p role="status" className="mt-3 rounded-xl bg-green-50 p-3 text-xs text-green-800">{notice}</p>}{error && <p role="alert" className="mt-3 rounded-xl bg-red-50 p-3 text-xs text-red-800">{error}</p>}
 
@@ -335,15 +346,14 @@ export default function MasterGradationController() {
           <button type="button" className="btn-primary" disabled={Boolean(busy)} onClick={() => saveGrade(substrate)}>{busy === `grade-${substrate.key}` ? 'Saving…' : 'SAVE & LOCK GRADE'}</button>
         </div>}
         {!editing && <p className="mt-2 text-xs font-semibold text-[#24332C]">HOST PROFIT MARKUP: {Number(markup)}% · {substrate.active === false ? 'Inactive on storefront' : 'Active on storefront'}</p>}
-        <div className="mt-4 overflow-x-auto"><table className="w-full min-w-[1180px] text-left text-xs"><thead><tr className="border-b border-[#D8C7AA] text-[9px] uppercase tracking-wider text-muted"><th className="p-2">Size</th>{FORMATS.map((format) => <th key={format.key} className="p-2">{format.label}<br/><span className="normal-case font-normal">Vendor cost · Base MRP · net after active discount</span></th>)}</tr></thead><tbody>{(substrate.sizes || []).map((size) => <tr key={size.key} className="border-b border-[#EEE5D9]"><th className="p-2 font-semibold">{size.label}</th>{FORMATS.map((format) => { const cost = size.costs?.[format.key]; const savedQuote = masterQuote(substrate, size.key, format.key, savedProfit); const liveQuote = masterQuote(substrate, size.key, format.key, profit); return <td key={format.key} className="p-2 align-top">{!savedQuote || !liveQuote ? <span className="inline-block rounded-lg bg-[#EEE5D8] px-2.5 py-2 text-muted">Not offered</span> : <div className="min-w-[205px] rounded-lg border border-[#E4D8C7] bg-white/80 p-2.5 leading-5"><p className="flex justify-between gap-2"><span className="text-muted">PhotoStop cost</span><b>{money(cost)}</b></p><p className="flex justify-between gap-2"><span className="text-muted">Base MRP · saved</span><b>{money(savedQuote.base_sp)}</b></p><p className="flex justify-between gap-2"><span className="text-muted">Net after active discount</span><b>{money(savedQuote.collector_price)}</b></p><p className="mt-1 flex justify-between gap-2 border-t border-[#E9DFD1] pt-1"><span className="font-semibold text-[#2F4239]">Live Base MRP</span><b className="text-[#2F4239]">{money(liveQuote.base_sp)}</b></p><p className="flex justify-between gap-2"><span className="font-semibold text-[#2F4239]">Live net price</span><b className="text-[#2F4239]">{money(liveQuote.collector_price)}</b></p><p className="flex justify-between gap-2"><span className="text-muted">Net Host profit</span><b>{money(liveQuote.host_profit)}</b></p></div>}</td>; })}</tr>)}</tbody></table></div>
-        {substrate.key === 'grade_2_canvas' && <p className="mt-2 text-[9px] text-muted">Floating Frame uses the Canvas Gallery Wrap vendor-cost basis; the selected floating finish remains a separate frame catalogue choice.</p>}
+        <div className="mt-4 overflow-x-auto"><table className="w-full min-w-[1180px] text-left text-xs"><thead><tr className="border-b border-[#D8C7AA] text-[9px] uppercase tracking-wider text-muted"><th className="p-2">Size</th>{formatsForSubstrate(substrate).map((format) => <th key={format.key} className="p-2">{format.label}<br/><span className="normal-case font-normal">Vendor cost · Base MRP · net after active discount</span></th>)}</tr></thead><tbody>{(substrate.sizes || []).map((size) => <tr key={size.key} className="border-b border-[#EEE5D9]"><th className="p-2 font-semibold">{size.label}</th>{formatsForSubstrate(substrate).map((format) => { const cost = size.costs?.[format.key]; const savedQuote = masterQuote(substrate, size.key, format.key, savedProfit); const liveQuote = masterQuote(substrate, size.key, format.key, profit); return <td key={format.key} className="p-2 align-top">{!savedQuote || !liveQuote ? <span className="inline-block rounded-lg bg-[#EEE5D8] px-2.5 py-2 text-muted">Not offered</span> : <div className="min-w-[205px] rounded-lg border border-[#E4D8C7] bg-white/80 p-2.5 leading-5"><p className="flex justify-between gap-2"><span className="text-muted">PhotoStop cost</span><b>{money(cost)}</b></p><p className="flex justify-between gap-2"><span className="text-muted">Base MRP · saved</span><b>{money(savedQuote.base_sp)}</b></p><p className="flex justify-between gap-2"><span className="text-muted">Retail uplift</span><b>{money(liveQuote.retail_uplift_amount)}</b></p><p className="flex justify-between gap-2"><span className="text-muted">Net after active discount</span><b>{money(savedQuote.collector_price)}</b></p><p className="mt-1 flex justify-between gap-2 border-t border-[#E9DFD1] pt-1"><span className="font-semibold text-[#2F4239]">Live Base MRP</span><b className="text-[#2F4239]">{money(liveQuote.base_sp)}</b></p><p className="flex justify-between gap-2"><span className="font-semibold text-[#2F4239]">Live net price</span><b className="text-[#2F4239]">{money(liveQuote.collector_price)}</b></p><p className="flex justify-between gap-2"><span className="text-muted">Effective Host margin</span><b>{Number(liveQuote.markup_percent).toFixed(2)}%</b></p><p className="flex justify-between gap-2"><span className="text-muted">Net Host profit</span><b>{money(liveQuote.host_profit)}</b></p></div>}</td>; })}</tr>)}</tbody></table></div>
+        {substrate.key === 'grade_2_canvas' && <p className="mt-2 text-[9px] text-muted">Gallery Wrap and Gallery Wrap + Floating Frame are separate 400 GSM canvas choices. The floating-frame column uses the separate quoted PhotoStop rate. Standard 1-inch frame formats continue to use the standard frame catalogue.</p>}
       </article>;
     })}</div>
 
     <h3 className="mt-6 font-display text-2xl">Host-Managed Frame Galleries</h3>
-    <p className="mt-1 text-[10px] leading-5 text-muted">Only uploaded frame corner photographs are shown to collectors. Standard frames apply across Grades I, II paper, II Canvas, III and IV. Floating frames are exclusive to Grade II Canvas.</p>
+    <p className="mt-1 text-[10px] leading-5 text-muted">Standard frame finishes apply to Print + 1" Frame and 2" Margin + 1" Frame. Grade II 400 GSM canvas has a separate Gallery Wrap + Floating Frame option and floating-finish gallery; standard frame choices remain separate.</p>
     {categoryCard('standard', 'All-Grades Standard Framing Catalogue', '10 standard frame finishes · available for Print + 1" Frame and 2" Margin + 1" Frame across Grades I–IV and Grade II Canvas.')}
-    {categoryCard('floating_canvas', 'Grade II Canvas Floating Frame Catalogue', 'Canvas-exclusive floating frame finishes · never shown for paper substrates.')}
 
     <section className="mt-6 rounded-2xl border border-[#CFC0A8] bg-[#FAF5EB] p-4">
       <h3 className="font-display text-xl">Individual Artwork Host Profit</h3>
@@ -351,6 +361,6 @@ export default function MasterGradationController() {
       {artworks.length ? <div className="mt-3 grid gap-3 md:grid-cols-2">{artworks.map((artwork) => <article key={artwork.id} className="rounded-xl border border-[#D8C7AA] bg-white/65 p-3"><p className="text-sm font-semibold text-[#24332C]">{artwork.title || 'Untitled photograph'}</p><p className="mt-1 text-[9px] text-muted">{artwork.artist_name || 'Photographer'} · Fine-Art Photography</p><ArtworkProfitOverride artworkId={artwork.id} title={artwork.title} currentValue={artwork.host_profit_markup_pct ?? null} creatorRole="Photographer" pricingContext={{ type: 'photography', matrix, profitEngine: profit, artistBaseFee: artwork.artist_base_fee || 1000, experienceYears15Plus: Boolean(artwork.experience_years_15_plus) }}/></article>)}</div> : <p className="mt-3 text-xs text-muted">No photography artworks are available.</p>}
     </section>
 
-    <div className="mt-5 rounded-xl bg-[#EEE5D8] p-3"><p className="text-[10px] leading-5 text-[#51483F]">Base_SP = ROUND((Vendor_Cost + Photographer_Fee) × (1 + Grade_Margin_Pct / 100)). Photographer fees scale automatically in the background from the Photographer’s saved Grade I fee at 1 : 2 : 3 : 5 (Grade II Canvas shares Grade II), subject to the under-15-years Grade I cap. Gloves and certificates are recorded separately as monthly operating expenses. Vendor costs include 18% GST; GST is not added again. Live Shiprocket shipping is excluded. Fine-Art Photography orders retain the Artiste™ centre gold-sealed 300–350 GSM COA and white cotton art-handling gloves; Original Paintings do not receive photography COAs.</p></div>
+    <div className="mt-5 rounded-xl bg-[#EEE5D8] p-3"><p className="text-[10px] leading-5 text-[#51483F]">Base_SP = ROUND((Vendor_Cost + Photographer_Fee) × (1 + Grade_Margin_Pct / 100)) + fixed retail uplift (₹150 for Grades I–II, ₹75 for Grades III–IV). Photographer fees scale automatically in the background from the Photographer’s saved Grade I fee at 1 : 2 : 3 : 5 (Grade II Canvas shares Grade II), subject to the under-15-years Grade I cap. Gloves and certificates are recorded separately as monthly operating expenses. Imported vendor costs are used exactly as saved; no additional tax is calculated. Live Shiprocket shipping is excluded. Fine-Art Photography orders retain the Artiste™ centre gold-sealed 300–350 GSM COA and white cotton art-handling gloves; Original Paintings do not receive photography COAs.</p></div>
   </section>;
 }

@@ -77,7 +77,7 @@ export async function POST(request) {
     let hostNotified = false;
     try {
       await transport().sendMail({
-        from: process.env.SMTP_FROM || `Artiste™ <${process.env.SMTP_USER}>`, to: 'artiste.galleryindia@gmail.com',
+        from: `"Artiste™ — The Indian Art House" <${process.env.SMTP_USER}>`, replyTo: process.env.SMTP_USER, to: 'artiste.galleryindia@gmail.com',
         subject: `New open creative call entry · ${full_name}`,
         text: `A new creative entry has been submitted.\n\nName: ${full_name}\nEmail: ${email}\nPhone / WhatsApp: ${phone}\nCity: ${city}\nDiscipline: ${discipline}\nPortfolio: ${portfolio_url || 'Not supplied'}\nMedia attachments: ${uploadedPaths.length}\n\nHow they would like to showcase themselves on Artiste™:\n${showcase_vision}\n\nReview it in /studio-vault-owner → Open Creative Entries.\nEntry ID: ${data.id}`,
       });

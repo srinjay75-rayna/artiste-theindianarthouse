@@ -17,7 +17,7 @@ Version 26 is a focused continuation of the supplied `artiste-v25.zip` baseline.
 
 ## V26 photography rate card and margin matrix
 
-The pricing engine now uses the complete Grade I–IV size matrix supplied by the Host in this conversation. The seven supported rectangular sizes are 8 × 12, 12 × 18, 16 × 24, 20 × 30, 24 × 36, 30 × 40 and 36 × 48 inches. Square sizes are not present. All Grade I–IV lab-cost values supplied in the V26 matrix are treated as GST-inclusive; the application does not add another 18% to them. Shiprocket insured shipping remains separate at checkout.
+The pricing engine now uses the complete Grade I–IV size matrix supplied by the Host in this conversation. The seven supported rectangular sizes are 8 × 12, 12 × 18, 16 × 24, 20 × 30, 24 × 36, 30 × 40 and 36 × 48 inches. Square sizes are not present. All Grade I–IV lab-cost values supplied in the V26 matrix are used exactly as imported; the application does not append a separate tax charge. Shiprocket insured shipping remains separate at checkout.
 
 At the default Grade I Photographer fee of ₹1,000, the supplied grade payout schedule is ₹1,000 / ₹2,000 / ₹3,500 / ₹6,000 / ₹9,500 for Grades I–V. The Artist may change their Grade I fee within the existing eligibility limits; the existing grade multipliers then update their payouts. A timed discount is capped at available Host profit and never reduces the Artist payout or lab cost. Host grade-level overrides remain supported and, when explicitly saved, apply across the selected grade's sizes.
 

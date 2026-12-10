@@ -14,7 +14,7 @@ alter table public.photography_global_settings
   add column if not exists secondary_support_phone text;
 
 comment on column public.photography_global_settings.photography_master_gradation_matrix is
-  'Host-only GST-inclusive Photo Stop vendor cost matrix for Grade I, Grade II paper, Grade II Canvas, Grade III and Grade IV.';
+  'Host-only Photo Stop vendor cost matrix for Grade I, Grade II paper, Grade II Canvas, Grade III and Grade IV.';
 comment on column public.photography_global_settings.photography_profit_engine is
   'Host-only photography markup, flat buffer and optional per-cell retail overrides. Never expose in public API responses.';
 comment on column public.photography_global_settings.photography_frame_catalogue is
