@@ -54,6 +54,12 @@ export default function SiteNavbar() {
   const menuRef = useRef(null);
   const lastPortalSessionKeyRef = useRef('');
 
+  useEffect(() => {
+    // The Viewing Room is a dynamic data-backed route; eager prefetch reduces
+    // the wait on the first Collection click without changing its UI or data.
+    router.prefetch('/collection?tab=all');
+  }, [router]);
+
   const isGallerySurface =
     pathname === '/' ||
     pathname === '/photography' ||
