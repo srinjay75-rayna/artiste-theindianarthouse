@@ -122,15 +122,7 @@ export async function POST(request) {
     let deliveryFormatOther = String(body.delivery_format_other || '').trim().slice(0, 160);
     if (!photographerStudio) {
       try {
-        const requestedPackingMode = String(body.packing_mode || 'self').trim();
-        const requestedSelfPackingCost = requestedPackingMode === 'self' ? body.self_packing_cost : 0;
-        presentationOptions = validatePaintingPresentationOptions(body.presentation_options, {
-          framed_status: framedStatus,
-          delivery_format: deliveryFormat,
-          delivery_format_other: deliveryFormatOther,
-          price: body.price,
-          self_packing_cost: requestedSelfPackingCost,
-        });
+        presentationOptions = validatePaintingPresentationOptions(body.presentation_options, { framed_status: framedStatus, delivery_format: deliveryFormat, delivery_format_other: deliveryFormatOther, price: body.price });
       } catch (presentationError) { return NextResponse.json({ error: presentationError.message }, { status: 400 }); }
       const defaultPresentation = presentationOptions.options.find((option) => option.key === presentationOptions.default_key);
       framedStatus = defaultPresentation.framed_status;
@@ -142,6 +134,9 @@ export async function POST(request) {
     if (!deliveryFormats.includes(deliveryFormat)) return NextResponse.json({ error: 'Choose a supported artwork presentation format.' }, { status: 400 });
     if (deliveryFormat === 'Other (Specify exact format)' && !deliveryFormatOther) return NextResponse.json({ error: 'Specify the exact presentation and packing format.' }, { status: 400 });
     if (!['self', 'partner'].includes(packingMode)) return NextResponse.json({ error: 'Choose self-packing or Ganesh partner packing.' }, { status: 400 });
+    if (packingMode === 'partner' && !photographerStudio && ['length_cm', 'breadth_cm', 'height_cm'].some((field) => !Number.isFinite(Number(body[field])) || Number(body[field]) <= 0)) return NextResponse.json({ error: 'Enter the packed outside length, breadth and depth before selecting Ganesh partner packing.' }, { status: 400 });
+    const selfPackingCost = photographerStudio || packingMode !== 'self' ? 0 : Number(body.self_packing_cost || 0);
+    if (!Number.isFinite(selfPackingCost) || selfPackingCost < 0 || selfPackingCost > 50000) return NextResponse.json({ error: 'Self-packing cost must be between ₹0 and ₹50,000.' }, { status: 400 });
 
     let videoUrls = [];
     let seriesCollection = '';
@@ -172,8 +167,8 @@ export async function POST(request) {
     const numeric = {};
     let artistFeeGrade1 = null;
     let photoAspectRatio = null;
-    let artworkWidthIn = null;
-    let artworkHeightIn = null;
+    let artworkWidthCm = null;
+    let artworkHeightCm = null;
     let dimensions = '';
     let stockQuantity = photographerStudio ? 65 : Number(body.stock_quantity || 1);
     const editionDetails = String(body.edition_details || '').trim().slice(0, 180);
@@ -182,12 +177,7 @@ export async function POST(request) {
 
     if (photographerStudio) {
       try {
-        const experienceYears15Plus = Boolean(artist.experience_years_15_plus);
-        const requestedArtistFee = Number(body.artist_fee_grade_1);
-        if (!experienceYears15Plus && (!Number.isFinite(requestedArtistFee) || requestedArtistFee > 1500)) {
-          throw new Error('Under 15 Years photographers may set a Grade I Artist Fee of no more than ₹1,500.');
-        }
-        artistFeeGrade1 = validateGradeOneArtistFee(body.artist_fee_grade_1, experienceYears15Plus);
+        artistFeeGrade1 = validateGradeOneArtistFee(body.artist_fee_grade_1, Boolean(artist.experience_years_15_plus));
         photoAspectRatio = normalisePhotoAspectRatio(body.photo_aspect_ratio);
       } catch (feeError) { return NextResponse.json({ error: feeError.message }, { status: 400 }); }
       const gradeOne = calculatePhotographyGrade(artistFeeGrade1, 1);
@@ -197,23 +187,24 @@ export async function POST(request) {
       if (artistFeeSaveError) throw artistFeeSaveError;
       dimensions = 'Grade I · 12 × 18 Inches · Edition of 30';
     } else {
-      artworkWidthIn = Number(body.artwork_width_in);
-      artworkHeightIn = Number(body.artwork_height_in);
-      if (!Number.isFinite(artworkWidthIn) || artworkWidthIn <= 0 || artworkWidthIn > 1000 || !Number.isFinite(artworkHeightIn) || artworkHeightIn <= 0 || artworkHeightIn > 1000) {
-        return NextResponse.json({ error: 'Enter the actual artwork width and height in inches.' }, { status: 400 });
+      artworkWidthCm = Number(body.artwork_width_cm);
+      artworkHeightCm = Number(body.artwork_height_cm);
+      if (!Number.isFinite(artworkWidthCm) || artworkWidthCm <= 0 || artworkWidthCm > 10000 || !Number.isFinite(artworkHeightCm) || artworkHeightCm <= 0 || artworkHeightCm > 10000) {
+        return NextResponse.json({ error: 'Enter the actual artwork width and height in centimetres.' }, { status: 400 });
       }
       for (const field of ['price', 'length_cm', 'breadth_cm', 'height_cm', 'weight_kg']) {
         numeric[field] = Number(body[field]);
         if (!Number.isFinite(numeric[field]) || numeric[field] <= 0) return NextResponse.json({ error: `${field.replaceAll('_', ' ')} must be a positive number.` }, { status: 400 });
       }
+      if (['length_cm', 'breadth_cm', 'height_cm'].some((field) => numeric[field] > 1000)) return NextResponse.json({ error: 'Packed parcel dimensions must not exceed 1,000 cm per side.' }, { status: 400 });
       if (numeric.weight_kg < 0.2) return NextResponse.json({ error: 'Packed weight must be at least 0.2 kg.' }, { status: 400 });
-      dimensions = `${Number(artworkWidthIn.toFixed(2))} × ${Number(artworkHeightIn.toFixed(2))} in`;
+      dimensions = `${numeric.length_cm} × ${numeric.breadth_cm} × ${numeric.height_cm} cm`;
     }
     if (!title || title.length > 120 || (!photographerStudio && (!medium || medium.length > 120))) return NextResponse.json({ error: 'Enter a valid artwork title and medium.' }, { status: 400 });
 
     const { data, error } = await supabase.from('paintings').insert({
-      title, medium, dimensions, artwork_width_in: artworkWidthIn, artwork_height_in: artworkHeightIn, description, framed_status: framedStatus, delivery_format: deliveryFormat, delivery_format_other: deliveryFormatOther,
-      packing_mode: packingMode, gallery_images: galleryImages,
+      title, medium, dimensions, artwork_width_cm: artworkWidthCm, artwork_height_cm: artworkHeightCm, description, framed_status: framedStatus, delivery_format: deliveryFormat, delivery_format_other: deliveryFormatOther,
+      packing_mode: packingMode, self_packing_cost: selfPackingCost, gallery_images: galleryImages,
       presentation_options: photographerStudio ? {} : presentationOptions,
       video_urls: videoUrls,
       series_collection: seriesCollection, capture_location: captureLocation, capture_year: captureYear,

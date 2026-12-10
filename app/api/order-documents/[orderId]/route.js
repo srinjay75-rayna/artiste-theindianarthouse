@@ -157,7 +157,7 @@ export async function GET(request, { params }) {
     const computedShippingAmount = order.shipping_included === true
       ? 0
       : Number(order.shipping_amount || order.shipping_price || 0) || shipmentsForDisplay.reduce((sum, row) => sum + Number(row.shipping_amount || 0), 0);
-    const computedTotalAmount = Number(order.total_amount || 0) || Number(order.amount_paise || 0) / 100 || (computedArtworkAmount + computedShippingAmount + Number(order.insured_packing_amount || 0));
+    const computedTotalAmount = Number(order.total_amount || 0) || Number(order.amount_paise || 0) / 100 || (computedArtworkAmount + computedShippingAmount + Number(order.insured_packing_amount || 0) + Number(order.self_packing_amount || 0));
 
     let supportPhone = formatIndianPhone(siteConfig.phoneNumber || '+91 97481 72985');
     let secondarySupportPhone = '';
@@ -195,6 +195,7 @@ export async function GET(request, { params }) {
       artwork_price: computedArtworkAmount,
       shipping_amount: computedShippingAmount,
       insured_packing_amount: Number(order.insured_packing_amount || 0),
+      self_packing_amount: Number(order.self_packing_amount || 0),
       shipping_included: order.shipping_included === true,
       total_amount: computedTotalAmount,
       courier_name: order.courier_name || '',
