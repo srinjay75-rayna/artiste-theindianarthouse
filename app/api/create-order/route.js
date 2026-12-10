@@ -5,7 +5,7 @@ import { ensureShiprocketPickupLocation, getCourierRatesByPickup, groupPaintings
 import { photographyPartnerForGrade, validatePhotographyPartner } from '@/lib/photography-partners';
 import { getUserFromRequest } from '@/lib/auth-server';
 import { normaliseIndianPhone } from '@/lib/india-address';
-import { calculatePartnerPackingCharge } from '@/lib/packing';
+import { calculatePartnerPackingCharge, resolvePartnerParcelDimensions } from '@/lib/packing';
 import { GRADE_II_FRAME_FINISHES, GRADE_IV_FRAME_FINISHES, PHOTOGRAPHY_SIZE_OPTIONS, photographyGrade } from '@/lib/photography-pricing';
 import { calculatePhotographySizePricing, calculateSovereignPhotographyPricing, validateGradeOneArtistFee } from '@/lib/pricingEngine';
 import { applyConfiguredPhotographyRetail, configuredPhotographyGrade, effectiveDiscountSettings, effectiveHostProfitOverrides, isDiscountCurrentlyActive, isPhotographyGradePurchasable } from '@/lib/photography-commerce';
@@ -275,6 +275,7 @@ export async function POST(request) {
     const bundleAdjusted = applyCuratedBundleDiscounts(enrichedPaintings, bundleRules || []);
     enrichedPaintings.splice(0, enrichedPaintings.length, ...bundleAdjusted);
     for (const painting of enrichedPaintings) {
+      Object.assign(painting, resolvePartnerParcelDimensions(painting));
       painting.partner_packing_amount = painting.print_lab_managed ? 0 : calculatePartnerPackingCharge(painting);
     }
 

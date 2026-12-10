@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { requireServiceRole } from '@/lib/supabase';
 import { ensureShiprocketPickupLocation, getCourierRatesByPickup, groupPaintingsByPickup } from '@/lib/shiprocket';
 import { photographyPartnerForGrade, validatePhotographyPartner } from '@/lib/photography-partners';
-import { calculatePartnerPackingCharge } from '@/lib/packing';
+import { calculatePartnerPackingCharge, resolvePartnerParcelDimensions } from '@/lib/packing';
 import { getUserFromRequest } from '@/lib/auth-server';
 import { PHOTOGRAPHY_SIZE_OPTIONS, photographyGrade } from '@/lib/photography-pricing';
 import { calculatePhotographySizePricing, calculateSovereignPhotographyPricing, validateGradeOneArtistFee } from '@/lib/pricingEngine';
@@ -168,8 +168,11 @@ export async function POST(request) {
       return { ...painting, weight_kg: actualWeight, pickup_pincode: origin?.pickup_pincode || process.env.PICKUP_PINCODE, pickup_location: origin?.pickup_location || process.env.SHIPROCKET_PICKUP_LOCATION || 'Primary' };
     }));
 
-    const groupedItems = groupPaintingsByPickup(enriched);
-    const groups = await getCourierRatesByPickup(enriched, deliveryPincode, { city: deliveryCity, state: deliveryState });
+    // Use the same conservative partner-pack envelope for courier dimensions
+    // and packing pricing; do not reject slightly undersized legacy parcel values.
+    const courierReadyPaintings = enriched.map((painting) => ({ ...painting, ...resolvePartnerParcelDimensions(painting) }));
+    const groupedItems = groupPaintingsByPickup(courierReadyPaintings);
+    const groups = await getCourierRatesByPickup(courierReadyPaintings, deliveryPincode, { city: deliveryCity, state: deliveryState });
     const packingByGroup = new Map(groupedItems.map((group) => [group.groupKey, group.print_lab_managed ? 0 : group.items.reduce((sum, item) => sum + calculatePartnerPackingCharge(item), 0)]));
     const enrichedGroups = groups.map((group) => ({
       ...group,
