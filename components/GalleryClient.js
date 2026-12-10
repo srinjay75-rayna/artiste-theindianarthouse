@@ -34,12 +34,29 @@ function stableArtworkRank(value) {
   return hash >>> 0;
 }
 
+function bundleArtworkMatches(painting, offer) {
+  if (!painting || !offer) return false;
+  const categoryMatches = offer.category === 'Photography'
+    ? painting.category === 'Photography'
+    : painting.category !== 'Photography';
+  if (!categoryMatches) return false;
+  const selectedIds = Array.isArray(offer.artwork_ids) ? offer.artwork_ids.map(String) : [];
+  return selectedIds.length === 0 || selectedIds.includes(String(painting.id));
+}
+
+function formatBundleValidity(value) {
+  if (!value) return '';
+  const date = new Date(value);
+  if (!Number.isFinite(date.getTime())) return '';
+  return date.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' });
+}
+
 const emptyProfile = { full_name: '', phone: '', address: '', landmark: '', locality: '', city: '', state: '', pincode: '' };
 function ArtImage({ src, title }) {
   const [bad, setBad] = useState(false);
   return src && !bad ? <img src={src} alt={title} className="art-card-image h-full w-full object-contain" loading="lazy" decoding="async" onError={() => setBad(true)} /> : <div className="flex h-full min-h-[280px] items-center justify-center bg-gradient-to-br from-[#E7DCC7] via-[#EFE6D5] to-[#D8CBB8]"><div className="border border-[#B88746]/40 px-7 py-10 text-center text-[#625746]"><b className="font-display text-5xl">A</b><p className="mt-2 text-[9px] uppercase tracking-[.2em]">Artiste™ original</p><p className="mt-2 text-sm">{title}</p></div></div>;
 }
-function ArtCard({ painting, onDetails, onAdd, onBuy, onArtistFilter, showCommerceActions = true }) {
+function ArtCard({ painting, onDetails, onAdd, onBuy, onArtistFilter, showCommerceActions = true, bundleEligible = false }) {
   const [photographyPrice, setPhotographyPrice] = useState(null);
   const [paintingPrice, setPaintingPrice] = useState(null);
   useEffect(() => {
@@ -113,6 +130,7 @@ function ArtCard({ painting, onDetails, onAdd, onBuy, onArtistFilter, showCommer
       <button onClick={() => onDetails(detailItem)} className="text-left font-display text-2xl leading-tight hover:text-clay">{painting.title}</button>
       <p className="mt-2 text-xs text-muted">{dimensionLabel(painting)}</p>
       {showDiscount && <span className="discount-pill mt-2">{Math.round(Number(activePrice.discount_percent))}% DISCOUNT</span>}
+      {bundleEligible && <span className="mt-2 inline-flex w-fit items-center rounded-full border border-[#B88746]/55 bg-[#F5EBD9] px-2.5 py-1 text-[8px] font-bold uppercase tracking-[.16em] text-[#815D2D]">Bundle Eligible</span>}
       {painting.category === 'Photography' && (painting.edition_details || painting.print_details) && <p className="mt-1 text-[10px] leading-4 text-muted">{[painting.edition_details, painting.print_details].filter(Boolean).join(' · ')}</p>}
       <div className="mt-3.5 mb-3 flex items-center gap-2 text-xs text-muted"><span className="inline-flex h-6 w-6 shrink-0 items-center justify-center overflow-hidden rounded-full border border-[#B88746]/45 bg-[#F3E9DD]">{painting.avatar_url ? <img src={painting.avatar_url} alt={`${painting.artist_name || (painting.creator_role === 'Photographer' ? 'Photographer' : 'Artist')} profile`} className="h-full w-full object-cover" loading="lazy"/> : <UserRound size={13} className="text-clay"/>}</span><span>{painting.creator_role === 'Photographer' ? 'Photographed by' : 'Created by'} <button onClick={() => onArtistFilter(painting.artist_name || (painting.creator_role === 'Photographer' ? 'Photography Studio' : 'Artist Studio'))} className="font-semibold text-clay underline-offset-4 hover:underline">{painting.artist_name || (painting.creator_role === 'Photographer' ? 'Photography Studio' : 'Artist Studio')}</button></span></div>
       <div className="art-card-price mt-auto flex items-center justify-between gap-3 rounded-xl px-3 py-3"><div className="min-w-0"><span className="block text-[.56rem] font-bold uppercase tracking-wider text-muted">{painting.category === 'Photography' ? 'Editions from' : 'Price'}</span><div className="flex flex-wrap items-baseline gap-2">{showDiscount && <del className="text-xs text-muted">{inr(activePrice.original_price)}</del>}<b className="font-display text-2xl">{painting.category === 'Photography' ? (photographyPrice ? inr(photographyPrice.collector_price) : 'Checking edition price…') : (paintingPrice ? inr(paintingPrice.collector_price) : 'Checking retail price…')}</b></div></div><span className="pill shrink-0">{painting.category === 'Photography' ? 'Fine-Art Photography' : 'Original Painting'}</span></div>
@@ -132,6 +150,8 @@ export default function GalleryClient({ paintings = [], artists = [], galleryErr
   const [bundleQuote, setBundleQuote] = useState(null);
   const [bundlePricingBusy, setBundlePricingBusy] = useState(false);
   const [bundlePricingError, setBundlePricingError] = useState('');
+  const [activeBundleOffers, setActiveBundleOffers] = useState([]);
+  const [bundleFilterId, setBundleFilterId] = useState('');
   const [cartUserId, setCartUserId] = useState('');
   const cartOwnerRef = useRef('');
   const [drawer, setDrawer] = useState(false);
@@ -212,6 +232,46 @@ export default function GalleryClient({ paintings = [], artists = [], galleryErr
       window.removeEventListener('focus', refreshCommerceAccess);
     };
   }, []);
+
+  // Public, no-store offer feed powers the homepage intimation, Viewing Room
+  // privilege cards and eligible-work badges. Offers are filtered server-side
+  // for their ON state and current IST/UTC-safe date window.
+  useEffect(() => {
+    const controller = new AbortController();
+    let active = true;
+    fetch('/api/cart-bundle-pricing', { cache: 'no-store', signal: controller.signal })
+      .then(async (response) => {
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(data.error || 'Current curatorial offers are unavailable.');
+        return data;
+      })
+      .then((data) => {
+        if (active) setActiveBundleOffers(Array.isArray(data.offers) ? data.offers : []);
+      })
+      .catch(() => { if (active) setActiveBundleOffers([]); });
+    return () => { active = false; controller.abort(); };
+  }, []);
+
+  // Curatorial privilege links carry an offer ID. Wait for the public offer
+  // feed before activating the eligible-work filter so the first render does
+  // not lose the incoming query parameter.
+  useEffect(() => {
+    if (pageMode !== 'viewing-room' || typeof window === 'undefined') return;
+    const requestedOfferId = new URLSearchParams(window.location.search).get('bundle');
+    if (!requestedOfferId) {
+      setBundleFilterId('');
+      return;
+    }
+    if (!activeBundleOffers.length) return;
+    const requestedOffer = activeBundleOffers.find((offer) => String(offer.id) === String(requestedOfferId));
+    if (requestedOffer) {
+      setBundleFilterId(String(requestedOffer.id));
+      setSelectedArtist('All');
+    } else {
+      setBundleFilterId('');
+    }
+  }, [pageMode, activeBundleOffers]);
+
   const rateRequestRef = useRef(0);
   const lastAutoRateKeyRef = useRef('');
   const sharedArtworkHandledRef = useRef(false);
@@ -352,6 +412,10 @@ export default function GalleryClient({ paintings = [], artists = [], galleryErr
   const getCreatorRole = (painting) => painting.creator_role || creatorRoleById.get(String(painting.artist_id || '')) ||
     creatorRoleByName.get(String(painting.artist_name || '').trim().toLocaleLowerCase()) ||
     (painting.category === 'Photography' ? 'Photographer' : 'Painter');
+  const selectedBundleOffer = activeBundleOffers.find((offer) => String(offer.id) === String(bundleFilterId)) || null;
+  const bundleEligibleArtworkIds = useMemo(() => new Set(
+    paintings.filter((painting) => activeBundleOffers.some((offer) => bundleArtworkMatches(painting, offer))).map((painting) => String(painting.id)),
+  ), [paintings, activeBundleOffers]);
   const categoryFiltered = useMemo(() => {
     if (pageMode === 'photography' || (pageMode === 'viewing-room' && collectionDepartment === 'photography')) {
       return paintings.filter((painting) => painting.category === 'Photography' && getCreatorRole(painting) === 'Photographer');
@@ -390,6 +454,7 @@ export default function GalleryClient({ paintings = [], artists = [], galleryErr
     const minimum = collectionMinPrice === '' ? null : Number(collectionMinPrice);
     const maximum = collectionMaxPrice === '' ? null : Number(collectionMaxPrice);
     const filtered = visible.filter((painting) => {
+      if (bundleFilterId && (!selectedBundleOffer || !bundleArtworkMatches(painting, selectedBundleOffer))) return false;
       if (query) {
         const searchText = [painting.title, painting.artist_name, painting.medium, painting.capture_location, painting.series_collection, painting.description, painting.city, painting.state]
           .filter(Boolean).join(' ').toLocaleLowerCase();
@@ -405,7 +470,7 @@ export default function GalleryClient({ paintings = [], artists = [], galleryErr
     else if (collectionSort === 'newest') filtered.sort((a, b) => new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime());
     else filtered.sort((a, b) => stableArtworkRank(a.id) - stableArtworkRank(b.id));
     return filtered;
-  }, [pageMode, visible, collectionSearch, collectionMinPrice, collectionMaxPrice, collectionSort]);
+  }, [pageMode, visible, collectionSearch, collectionMinPrice, collectionMaxPrice, collectionSort, bundleFilterId, selectedBundleOffer]);
   const detailPhotos = detail ? (Array.isArray(detail.gallery_images) && detail.gallery_images.length ? detail.gallery_images : [detail.image_url].filter(Boolean)) : [];
   useEffect(() => {
     if (!detail || detail.category === 'Photography') return;
@@ -462,6 +527,11 @@ export default function GalleryClient({ paintings = [], artists = [], galleryErr
     return () => controller.abort();
   }, [cart]);
   const bundleQuoteItems = bundleQuote?.items || {};
+  const bundleProgress = Array.isArray(bundleQuote?.bundle_progress) ? bundleQuote.bundle_progress : [];
+  const bundleUnlockProgress = bundleProgress
+    .filter((offer) => Number(offer.remaining_quantity) > 0 && Number(offer.current_quantity) > 0)
+    .sort((a, b) => Number(a.remaining_quantity) - Number(b.remaining_quantity))[0] || null;
+  const bundleAppliedOffer = bundleProgress.find((offer) => offer.applied && Object.values(bundleQuoteItems).some((item) => item.bundle_discount_offer_id === offer.id && Number(item.bundle_discount_amount || 0) > 0)) || null;
   const subtotal = Number.isFinite(Number(bundleQuote?.subtotal)) ? Number(bundleQuote.subtotal) : cart.reduce((sum, painting) => sum + Number(painting.price || 0), 0);
   const shippingTotal = rates.reduce((sum, group) => sum + Number(chosen[group.groupKey]?.rate || 0), 0);
   const packingTotal = rates.reduce((sum, group) => sum + Number(group.partnerPackingAmount || 0), 0);
@@ -737,6 +807,7 @@ export default function GalleryClient({ paintings = [], artists = [], galleryErr
           <p className="eyebrow flex items-center gap-2"><Palette size={14}/> The Collection</p>
           <h2 className="mt-3 font-display text-5xl tracking-tight">Find your <em className="font-normal text-clay">one original.</em></h2>
           <p className="mt-3 text-sm leading-7 text-muted">Enter a considered collection of original paintings and signed archival photography, arranged by curatorial department.</p>
+          {activeBundleOffers.length > 0 && <a href="/collection?tab=all" className="mt-5 inline-flex max-w-3xl items-center gap-3 rounded-full border border-[#B88746]/55 bg-[#24382C] px-5 py-3 text-[#F7F1E3] shadow-[0_8px_22px_-16px_rgba(36,28,20,.65)] transition hover:border-[#D6B16B] hover:bg-[#2F4239] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-[#B88746]"><span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#D6B16B]" aria-hidden="true"/><span className="font-serif text-sm italic leading-relaxed">CURATORIAL PRIVILEGE · A curated multi-work acquisition offer is currently active in the Viewing Room</span><span className="shrink-0 text-base" aria-hidden="true">→</span></a>}
         </div>
         <div className="grid gap-4 lg:grid-cols-3">
           <a href="/collection?tab=paintings" className="group flex min-h-[250px] flex-col rounded-[26px] border border-[rgba(166,114,46,.35)] bg-[#FCFBF7] p-7 shadow-[0_16px_34px_-18px_rgba(36,28,20,.18)] transition duration-300 hover:-translate-y-1 hover:border-[#B88746] hover:shadow-[0_22px_42px_-18px_rgba(36,28,20,.22)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#B88746]">
@@ -793,6 +864,27 @@ export default function GalleryClient({ paintings = [], artists = [], galleryErr
             ))}
           </div>
         </div>
+
+        {activeBundleOffers.length > 0 && <section className="mt-7 grid gap-3 lg:grid-cols-2" aria-label="Active Curatorial Bundle Privileges">
+          {activeBundleOffers.map((offer) => {
+            const eligibleCount = paintings.filter((painting) => bundleArtworkMatches(painting, offer)).length;
+            const scope = offer.artwork_ids?.length
+              ? `Selected ${offer.category === 'Photography' ? 'photographs' : 'paintings'} · ${offer.artwork_ids.length} curated work(s)`
+              : (offer.category === 'Photography' ? 'All Fine-Art Photography' : 'All Original Paintings');
+            const tab = offer.category === 'Photography' ? 'photography' : 'paintings';
+            const href = `/collection?tab=${tab}&bundle=${encodeURIComponent(offer.id)}`;
+            return <article key={offer.id} className="rounded-[22px] border border-[#B88746]/45 bg-[#FCFBF7] p-5 shadow-[0_16px_34px_-24px_rgba(36,28,20,.3)]">
+              <p className="text-[9px] font-bold uppercase tracking-[.2em] text-[#9A6B2F]">Curatorial Bundle Privilege</p>
+              <h2 className="mt-2 font-display text-2xl italic text-[#241C14]">{offer.name}</h2>
+              <p className="mt-2 font-serif text-[16px] italic leading-relaxed text-[#5C4E3E]">{Number(offer.discount_percent)}% Privilege when acquiring {Number(offer.minimum_quantity)}+ eligible works</p>
+              <p className="mt-2 text-xs text-[#746A5D]">{scope} · {eligibleCount} currently available</p>
+              {offer.ends_at && <p className="mt-2 text-[10px] text-[#8A765A]">Privilege available until {formatBundleValidity(offer.ends_at)} IST</p>}
+              <a href={href} className="mt-4 inline-flex items-center justify-center rounded-full border border-[#B88746]/55 bg-[#24382C] px-4 py-2.5 text-[9px] font-bold uppercase tracking-[.13em] text-[#F7F1E3] transition hover:border-[#B88746] hover:bg-[#B88746] hover:text-[#241C14]">View Eligible Works <span className="ml-2 text-sm" aria-hidden="true">→</span></a>
+            </article>;
+          })}
+        </section>}
+
+        {bundleFilterId && selectedBundleOffer && <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#B88746]/40 bg-[#F7F0E4] px-4 py-3"><p className="text-xs text-[#5C4E3E]">Viewing eligible works for <strong>{selectedBundleOffer.name}</strong>.</p><button type="button" className="text-[9px] font-bold uppercase tracking-[.14em] text-[#7A572B] underline" onClick={() => { setBundleFilterId(''); const url = new URL(window.location.href); url.searchParams.delete('bundle'); window.history.replaceState({}, '', url.toString()); }}>Show all works</button></div>}
 
         <div className="mt-7 rounded-[22px] border border-[rgba(166,114,46,.28)] bg-[#FCFBF7] p-4 shadow-[0_12px_28px_-20px_rgba(36,28,20,.18)] md:p-5">
           <div className="grid gap-3 lg:grid-cols-[minmax(220px,1.5fr)_minmax(200px,1fr)_minmax(170px,.9fr)]">
@@ -851,7 +943,7 @@ export default function GalleryClient({ paintings = [], artists = [], galleryErr
         {!galleryError && viewingRoomWorks.length > 0 && (
           <div className="mt-8 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
             {viewingRoomWorks.map((painting) => (
-              <ArtCard key={painting.id} painting={painting} showCommerceActions={canShop}
+              <ArtCard key={painting.id} painting={painting} showCommerceActions={canShop} bundleEligible={bundleEligibleArtworkIds.has(String(painting.id))}
                 onDetails={(item) => openArtworkDetails(item)}
                 onAdd={(item) => item.category === 'Photography' ? (openArtworkDetails(item), setArchivalPrint(false)) : startCartIntent(item, 'add')}
                 onBuy={(item) => item.category === 'Photography' ? (openArtworkDetails(item), setArchivalPrint(false)) : startCartIntent(item, 'buy')}
@@ -906,7 +998,7 @@ export default function GalleryClient({ paintings = [], artists = [], galleryErr
           {!cart.length && !success && <div className="rounded-2xl border border-dashed border-[#cfc2b1] p-10 text-center"><p className="font-display text-2xl">Your cart is waiting.</p><p className="mt-2 text-sm text-muted">Return to the gallery to discover an original work.</p></div>}
         </div>
         {cart.length > 0 && <>
-          <div className="mt-4 border-t border-[#D5C5AA] pt-4">{bundlePricingBusy && <p className="mb-2 text-[10px] text-muted">Applying eligible series and bundle offers…</p>}{bundlePricingError && <p className="mb-2 text-[10px] text-amber-800">{bundlePricingError}</p>}<div className="flex justify-between text-sm"><span>Artwork Subtotal</span><b>{inr(subtotal)}</b></div><div className="mt-2 flex justify-between text-sm"><span>Insured Courier Shipping</span><b>{rates.length > 0 ? inr(shippingTotal) : 'Calculate at checkout'}</b></div>{packingTotal > 0 && <div className="mt-2 flex justify-between gap-3 text-sm"><span>Insured Studio Packing — Ganesh Packers and Movers</span><b>{inr(packingTotal)}</b></div>}<div className="mt-3 flex justify-between border-t border-[#D5C5AA] pt-3 font-semibold"><span>Total Payable</span><span className="text-clay">{rates.length > 0 ? inr(total) : 'Calculate shipping first'}</span></div></div>
+          <div className="mt-4 border-t border-[#D5C5AA] pt-4">{bundlePricingBusy && <p className="mb-2 text-[10px] text-muted">Applying eligible series and bundle offers…</p>}{bundlePricingError && <p className="mb-2 text-[10px] text-amber-800">{bundlePricingError}</p>}{bundleAppliedOffer && <p className="mb-3 rounded-xl border border-[#B88746]/45 bg-[#F5EBD9] px-3 py-2 text-[10px] leading-5 text-[#71522B]">{bundleAppliedOffer.discount_percent}% Curatorial Bundle Privilege applied · {bundleAppliedOffer.name}</p>}{bundleUnlockProgress && <p className="mb-3 rounded-xl border border-[#B88746]/35 bg-[#FCFBF7] px-3 py-2 text-[10px] leading-5 text-[#6E5A40]">Add {bundleUnlockProgress.remaining_quantity} more eligible {bundleUnlockProgress.remaining_quantity === 1 ? 'work' : 'works'} to unlock {bundleUnlockProgress.discount_percent}% Curatorial Bundle Privilege · {bundleUnlockProgress.name}</p>}<div className="flex justify-between text-sm"><span>Artwork Subtotal</span><b>{inr(subtotal)}</b></div><div className="mt-2 flex justify-between text-sm"><span>Insured Courier Shipping</span><b>{rates.length > 0 ? inr(shippingTotal) : 'Calculate at checkout'}</b></div>{packingTotal > 0 && <div className="mt-2 flex justify-between gap-3 text-sm"><span>Insured Studio Packing — Ganesh Packers and Movers</span><b>{inr(packingTotal)}</b></div>}<div className="mt-3 flex justify-between border-t border-[#D5C5AA] pt-3 font-semibold"><span>Total Payable</span><span className="text-clay">{rates.length > 0 ? inr(total) : 'Calculate shipping first'}</span></div></div>
           <div className="mt-4 rounded-2xl border border-[#D5C5AA] bg-[#F9F4EA] p-4">
             <div className="flex items-center justify-between gap-3"><p className="eyebrow">Delivering to</p><button type="button" onClick={refreshSavedAddress} disabled={loadingSavedAddress} aria-busy={loadingSavedAddress} className="inline-flex items-center gap-2 text-[9px] font-bold uppercase tracking-wider text-clay underline disabled:opacity-50">{loadingSavedAddress ? <><span className="inline-spinner"/> Refreshing…</> : 'Refresh saved address'}</button></div>
             {loadingSavedAddress && !profile.full_name && !profile.address && !profile.pincode ? <p className="mt-3 text-xs text-muted">Loading saved delivery address…</p> : <>

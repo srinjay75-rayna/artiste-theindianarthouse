@@ -34,6 +34,20 @@ function parseNullableDate(value, label) {
   return date.toISOString();
 }
 
+
+function parseBundleDate(value, label) {
+  if (value === undefined) return undefined;
+  if (value === null || value === '') return null;
+  const raw = String(value).trim();
+  const localMatch = raw.match(/^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2})(?::(\d{2})(?:\.(\d+))?)?$/);
+  const normalized = localMatch
+    ? `${localMatch[1]}:${localMatch[2] || '00'}${localMatch[3] ? `.${localMatch[3]}` : ''}+05:30`
+    : raw;
+  const date = new Date(normalized);
+  if (!Number.isFinite(date.getTime())) throw new Error(`${label} must be a valid date and time, or left blank.`);
+  return date.toISOString();
+}
+
 function validateDateWindow(start, end, label) {
   if (start && end && new Date(end).getTime() < new Date(start).getTime()) {
     throw new Error(`${label} end date/time must be on or after its start date/time.`);
@@ -285,18 +299,21 @@ export async function POST(request) {
       // selection so it cannot later be mistaken for a one-work curated series.
       if (!enabled && mode === 'series' && artworkIds.length < 2) artworkIds = [];
 
-      const startsAt = parseNullableDate(source.starts_at, 'Bundle start date');
-      const endsAt = parseNullableDate(source.ends_at, 'Bundle end date');
+      const startsAt = parseBundleDate(source.starts_at, 'Bundle start date');
+      const endsAt = parseBundleDate(source.ends_at, 'Bundle end date');
       validateDateWindow(startsAt, endsAt, 'Bundle offer');
       if (artworkIds.length) {
         const { data: selected, error } = await supabase.from('paintings').select('id,category').in('id', artworkIds);
         if (error) throw error;
         if (!selected || selected.length !== artworkIds.length || selected.some((row) => (category === 'Photography' ? row.category !== 'Photography' : row.category === 'Photography'))) throw new Error('Every selected work must belong to the chosen category. Refresh and select again.');
       }
-      const row = { ...(id ? { id } : {}), name, category, minimum_quantity: minimum, discount_percent: percent, enabled, starts_at: startsAt, ends_at: endsAt, artwork_ids: artworkIds, availability_mode: availabilityMode, updated_at: new Date().toISOString() };
-      const { data, error } = await supabase.from('curated_bundle_discounts').upsert(row, { onConflict: 'id' }).select('*').single();
-      if (error) throw error;
-      return NextResponse.json({ ok: true, bundle: data, message: 'Curated series / bundle discount saved.' });
+      const row = { name, category, minimum_quantity: minimum, discount_percent: percent, enabled, starts_at: startsAt, ends_at: endsAt, artwork_ids: artworkIds, availability_mode: availabilityMode, updated_at: new Date().toISOString() };
+      const write = id
+        ? await supabase.from('curated_bundle_discounts').update(row).eq('id', id).select('*').maybeSingle()
+        : await supabase.from('curated_bundle_discounts').insert(row).select('*').single();
+      if (write.error) throw write.error;
+      if (!write.data) throw new Error(id ? 'The saved offer could not be found. Refresh the Host Vault and try again.' : 'The bundle offer was not returned after saving. Please try again.');
+      return NextResponse.json({ ok: true, bundle: write.data, message: enabled ? 'Curated bundle discount saved and activated.' : 'Curated bundle offer saved OFF.' });
     }
     const patch = { updated_at: new Date().toISOString() };
     addCommonCommerceFields(patch, body);
