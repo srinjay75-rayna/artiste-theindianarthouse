@@ -131,6 +131,21 @@ export async function PATCH(request, { params }) {
     if (update.delivery_format_other !== undefined) update.delivery_format_other = String(update.delivery_format_other).trim().slice(0, 160);
     if (update.delivery_format === 'Other (Specify exact format)' && !String(update.delivery_format_other ?? existing.delivery_format_other ?? '').trim()) return NextResponse.json({ error: 'Specify the exact presentation and packing format.' }, { status: 400 });
     if (update.packing_mode !== undefined && !['self', 'partner'].includes(update.packing_mode)) return NextResponse.json({ error: 'Choose self-packing or Ganesh partner packing.' }, { status: 400 });
+    const nextPackingMode = String(update.packing_mode ?? existing.packing_mode ?? 'self');
+    if (artist.creator_role !== 'Photographer' && nextPackingMode === 'partner') {
+      for (const [key, maximum] of [['length_cm', 300], ['breadth_cm', 300], ['height_cm', 300]]) {
+        const value = Number(update[key] ?? existing[key]);
+        if (!Number.isFinite(value) || value <= 0 || value > maximum) {
+          return NextResponse.json({ error: 'Enter the final outside parcel length, width and depth in centimetres before enabling Ganesh partner packing.' }, { status: 400 });
+        }
+        if (update[key] !== undefined) update[key] = Math.round(value * 10) / 10;
+      }
+      const packedWeight = Number(update.weight_kg ?? existing.weight_kg);
+      if (!Number.isFinite(packedWeight) || packedWeight < 0.2 || packedWeight > 200) {
+        return NextResponse.json({ error: 'Enter a packed parcel weight between 0.2 kg and 200 kg before enabling Ganesh partner packing.' }, { status: 400 });
+      }
+      if (update.weight_kg !== undefined) update.weight_kg = Math.round(packedWeight * 1000) / 1000;
+    }
 
     if (body.stock_quantity !== undefined) {
       const quantity = Number(body.stock_quantity);

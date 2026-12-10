@@ -206,7 +206,10 @@ export async function POST(request) {
         numeric[field] = Number(body[field]);
         if (!Number.isFinite(numeric[field]) || numeric[field] <= 0) return NextResponse.json({ error: `${field.replaceAll('_', ' ')} must be a positive number.` }, { status: 400 });
       }
-      if (numeric.weight_kg < 0.2) return NextResponse.json({ error: 'Packed weight must be at least 0.2 kg.' }, { status: 400 });
+      if (numeric.weight_kg < 0.2 || numeric.weight_kg > 200) return NextResponse.json({ error: 'Packed weight must be between 0.2 kg and 200 kg.' }, { status: 400 });
+      for (const field of ['length_cm', 'breadth_cm', 'height_cm']) {
+        if (numeric[field] > 300) return NextResponse.json({ error: 'Packed parcel dimensions cannot exceed 300 cm per side. Large or custom parcels require a separate packing quotation.' }, { status: 400 });
+      }
       dimensions = `${Number(artworkWidthIn.toFixed(2))} × ${Number(artworkHeightIn.toFixed(2))} in`;
     }
     if (!title || title.length > 120 || (!photographerStudio && (!medium || medium.length > 120))) return NextResponse.json({ error: 'Enter a valid artwork title and medium.' }, { status: 400 });

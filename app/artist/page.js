@@ -1117,6 +1117,10 @@ export default function ArtistPage() {
         : (painting.delivery_format || 'Canvas Board'),
       delivery_format_other: painting.delivery_format_other || '',
       packing_mode: painting.packing_mode || 'self',
+      weight_kg: painting.weight_kg == null ? '0.5' : String(painting.weight_kg),
+      length_cm: painting.length_cm == null ? '' : String(painting.length_cm),
+      breadth_cm: painting.breadth_cm == null ? '' : String(painting.breadth_cm),
+      height_cm: painting.height_cm == null ? '' : String(painting.height_cm),
       self_packing_cost: String(painting.presentation_options?.self_packing_cost ?? 0),
       price: String(painting.price || ''),
     });
@@ -1545,10 +1549,13 @@ export default function ArtistPage() {
                                         <option>Stretched Canvas (Gallery-Wrapped, Unframed)</option>
                             {form.presentation_mode !== 'both' && <option>Framed Artwork (Canvas or Paper, Ready to Hang)</option>}
                             <option>Rolled Canvas (Unstretched, Shipped in Protective Tube)</option>
-                            <option>Unframed Fine-Art Paper / Print (Flat or Tube)</option>
+                            <option>Unframed Fine-Art Paper / Print (Flat)</option>
+                            <option>Unframed Fine-Art Paper / Print (Rolled in Protective Tube)</option>
+                            {form.delivery_format === 'Unframed Fine-Art Paper / Print (Flat or Tube)' && <option>Unframed Fine-Art Paper / Print (Flat or Tube)</option>}
                             <option>Rigid Panel / Canvas Board / Wood / Metal</option>
                             <option>Other (Specify exact format)</option>
                           </select>
+                          <small className="mt-1 block text-muted">Choose Flat only when the print will travel protected between rigid boards. Rolled/tube work needs a separate partner quotation.</small>
                         </label>
                         {form.delivery_format === 'Other (Specify exact format)' && <label className="label mt-3 block">Exact presentation / packing format
                           <input className="field mt-1" maxLength={160} required value={form.delivery_format_other} onChange={(e) => setForm((current) => ({ ...current, delivery_format_other: e.target.value }))} placeholder="e.g. 2-Panel Diptych or Textured Relief on Board" />
@@ -1562,7 +1569,7 @@ export default function ArtistPage() {
                           </label>
                           <label className={`flex cursor-pointer items-start gap-3 rounded-xl border p-3 ${form.packing_mode === 'partner' ? 'border-[#8D6B4F] bg-[#F7F0E7]' : 'border-[#e6ddd1] bg-white'}`}>
                             <input type="radio" name="packing_mode" className="mt-1" checked={form.packing_mode === 'partner'} onChange={() => setForm((current) => ({ ...current, packing_mode: 'partner' }))} />
-                            <span><b className="block text-sm">Pack with Ganesh Packers and Movers (★ 4.9/5 rated on Google)</b><small className="text-xs text-muted">Your artwork must be packed and ready for collection within 72 hours of order confirmation. The packing charge is separate from your artwork price and Artist share.</small></span>
+                            <span><b className="block text-sm">Pack with Ganesh Packers and Movers</b><small className="text-xs text-muted">A provisional direct-cost estimate uses published packaging-material prices and a labour benchmark; it is not a written Ganesh quotation. Confirm Ganesh's rate before relying on it. Artiste™ adds no packing margin. Standard 5-ply carton estimates cover parcels up to 10 kg. Large framed, rolled/tube, custom or non-standard parcels need a separate quotation. Your artwork must be ready for collection within 72 hours of order confirmation.</small></span>
                           </label>
                         </div>
                       </section>
@@ -1661,7 +1668,9 @@ export default function ArtistPage() {
                             max={
                               name === 'stock_quantity'
                                 ? '10000'
-                                : undefined
+                                : name === 'weight_kg'
+                                  ? '200'
+                                  : undefined
                             }
                           />
 
@@ -1698,33 +1707,31 @@ export default function ArtistPage() {
                         </div>
                       </section>
 
-                      <div className="grid grid-cols-3 gap-2">
-                        {[
-                          'length_cm',
-                          'breadth_cm',
-                          'height_cm',
-                        ].map((name) => (
-                          <label
-                            key={name}
-                            className="label"
-                          >
-                            {name.replace('_cm', '')} cm
-
-                            <input
-                              className="field mt-1"
-                              type="number"
-                              min="0.1"
-                              step="0.1"
-                              required
-                              value={form[name]}
-                              onChange={(e) => setForm({
-                                ...form,
-                                [name]: e.target.value,
-                              })}
-                            />
-                          </label>
-                        ))}
-                      </div>
+                      <section className="rounded-2xl border border-[#D5C5AA] bg-white/60 p-4">
+                        <p className="eyebrow">Final packed parcel dimensions · courier and packing estimate</p>
+                        <p className="mt-1 text-xs leading-5 text-muted">Measure the outside of the fully protected and boxed parcel—not the artwork. Enter the final parcel length, width and depth in centimetres. The same measurements are used for courier serviceability and the partner's material-cost estimate.</p>
+                        <div className="mt-3 grid grid-cols-3 gap-2">
+                          {[
+                            ['length_cm', 'Length'],
+                            ['breadth_cm', 'Width'],
+                            ['height_cm', 'Depth'],
+                          ].map(([name, label]) => (
+                            <label key={name} className="label">
+                              {label} (cm)
+                              <input
+                                className="field mt-1"
+                                type="number"
+                                min="0.1"
+                                max="300"
+                                step="0.1"
+                                required
+                                value={form[name]}
+                                onChange={(e) => setForm((current) => ({ ...current, [name]: e.target.value }))}
+                              />
+                            </label>
+                          ))}
+                        </div>
+                      </section>
 
                       {uploadProgress && <div className="rounded-xl border border-[#D5C5AA] bg-white p-3" role="status" aria-live="polite"><div className="flex items-center justify-between gap-3 text-xs"><span>{uploadProgress.label}</span><b className="tabular-nums">{uploadProgress.percent}%</b></div><div className="mt-2 h-2 overflow-hidden rounded-full bg-[#eee5d9]"><div className="h-full rounded-full bg-[#C69249] transition-[width] duration-200" style={{ width: `${uploadProgress.percent}%` }}/></div></div>}
 
@@ -1995,10 +2002,13 @@ export default function ArtistPage() {
                                         <option>Stretched Canvas (Gallery-Wrapped, Unframed)</option>
                                         <option>Framed Artwork (Canvas or Paper, Ready to Hang)</option>
                                         <option>Rolled Canvas (Unstretched, Shipped in Protective Tube)</option>
-                                        <option>Unframed Fine-Art Paper / Print (Flat or Tube)</option>
+                                        <option>Unframed Fine-Art Paper / Print (Flat)</option>
+                                        <option>Unframed Fine-Art Paper / Print (Rolled in Protective Tube)</option>
+                                        {paintingEditForm.delivery_format === 'Unframed Fine-Art Paper / Print (Flat or Tube)' && <option>Unframed Fine-Art Paper / Print (Flat or Tube)</option>}
                                         <option>Rigid Panel / Canvas Board / Wood / Metal</option>
                                         <option>Other (Specify exact format)</option>
                                       </select>
+                                      <small className="mt-1 block text-muted">Choose Flat only when the print will travel protected between rigid boards. Rolled/tube work needs a separate partner quotation.</small>
                                     </label>
                                     {paintingEditForm.delivery_format === 'Other (Specify exact format)' && <label className="label">Exact format
                                       <input className="field mt-1" maxLength={160} required value={paintingEditForm.delivery_format_other || ''} onChange={(e) => setPaintingEditForm((current) => ({ ...current, delivery_format_other: e.target.value }))} placeholder="Specify the presentation / packing format" />
@@ -2006,9 +2016,17 @@ export default function ArtistPage() {
                                     <label className="label">Packing choice
                                       <select className="field mt-1" value={paintingEditForm.packing_mode || 'self'} onChange={(e) => setPaintingEditForm((current) => ({ ...current, packing_mode: e.target.value, self_packing_cost: e.target.value === 'self' ? (current.self_packing_cost || '0') : '0' }))}>
                                         <option value="self">I will pack this artwork myself</option>
-                                        <option value="partner">Pack with Ganesh Packers and Movers (★ 4.9/5 rated on Google)</option>
+                                        <option value="partner">Pack with Ganesh Packers and Movers</option>
                                       </select>
+                                      {paintingEditForm.packing_mode === 'partner' && <small className="mt-1 block text-muted">Provisional material-and-labour estimates apply only to supported 5-ply cartons up to 10 kg; these are not Ganesh's confirmed rates. Large framed, rolled/tube, custom or non-standard parcels require a separate partner quotation.</small>}
                                     </label>
+                                    {artist?.creator_role !== 'Photographer' && <section className="rounded-xl border border-[#D5C5AA] bg-[#FAF7F1] p-3 sm:col-span-2">
+                                      <p className="text-[10px] font-bold uppercase tracking-wider text-[#51483F]">Final packed parcel · outside measurements</p>
+                                      <p className="mt-1 text-xs leading-5 text-muted">Measure after all wrapping and boxing. These are the courier dimensions, not the artwork dimensions. Keep them current before selecting Ganesh partner packing.</p>
+                                      <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">
+                                        {[['length_cm', 'Length (cm)'], ['breadth_cm', 'Width (cm)'], ['height_cm', 'Depth (cm)'], ['weight_kg', 'Packed weight (kg)']].map(([name, label]) => <label key={name} className="label">{label}<input className="field mt-1" type="number" min={name === 'weight_kg' ? '0.2' : '0.1'} max={name === 'weight_kg' ? '200' : '300'} step="0.1" required value={paintingEditForm[name] || ''} onChange={(event) => setPaintingEditForm((current) => ({ ...current, [name]: event.target.value }))}/></label>)}
+                                      </div>
+                                    </section>}
                                     {artist?.creator_role !== 'Photographer' && paintingEditForm.packing_mode === 'self' && <label className="label">Self-Packing Cost (₹)
                                       <input className="field mt-1" type="number" min="0" max="1000000" step="0.01" value={paintingEditForm.self_packing_cost || '0'} onChange={(event) => setPaintingEditForm((current) => ({ ...current, self_packing_cost: event.target.value }))}/>
                                       <small className="mt-1 block text-muted">Added separately to the artwork selling price and recovered 100% by you.</small>
