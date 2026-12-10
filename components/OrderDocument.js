@@ -169,7 +169,7 @@ export default function OrderDocument({ mode = 'invoice' }) {
               <td className="p-3 text-right">{shippingIncluded ? 'Included' : amountInr(invoiceShipping)}</td>
             </tr>
             {Number(order.insured_packing_amount || 0) > 0 && <tr className="border-b border-[#e7e0d7]">
-              <td className="p-3" colSpan="5">Ganesh Partner Packing — provisional direct-cost estimate</td>
+              <td className="p-3" colSpan="5">Ganesh Partner Packing</td>
               <td className="p-3 text-right">{amountInr(order.insured_packing_amount)}</td>
             </tr>}
             <tr className="border-b border-[#e7e0d7]">
