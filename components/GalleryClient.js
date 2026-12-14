@@ -12,7 +12,6 @@ import AchievementShowcase from '@/components/AchievementShowcase';
 import ArtworkReviews from '@/components/ArtworkReviews';
 import ArtworkShareButtons from '@/components/ArtworkShareButtons';
 import InlineArrow from '@/components/InlineArrow';
-import { PHOTOGRAPHY_GRADES } from '@/lib/photography-pricing';
 
 const inr = (v) => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }).format(Number(v || 0));
 const dimensionLabel = (artwork) => {
@@ -62,6 +61,7 @@ function ArtCard({ painting, onDetails, onAdd, onBuy, onArtistFilter, showCommer
   useEffect(() => {
     let active = true;
     if (painting.category === 'Photography' && painting.creator_role === 'Photographer') {
+      setPhotographyPrice(null);
       fetch(`/api/photography/prices?paintingId=${encodeURIComponent(painting.id)}`, { cache: 'no-store' })
         .then(async (response) => response.ok ? response.json() : null)
         .then((data) => {
@@ -80,14 +80,9 @@ function ArtCard({ painting, onDetails, onAdd, onBuy, onArtistFilter, showCommer
             });
             return;
           }
-          if (!data.prices?.length) return;
-          const allowed = Array.isArray(data.allowed_grades) ? data.allowed_grades.map(Number) : [1, 2, 3, 4];
-          const firstGrade = allowed.find((grade) => grade >= 1 && grade <= 5);
-          const first = data.prices.find((row) => Number(row.grade) === firstGrade);
-          const configuredGrade = data.grade_config?.grades?.find((grade) => Number(grade.grade) === firstGrade);
-          const gradeSpec = configuredGrade || PHOTOGRAPHY_GRADES.find((grade) => grade.grade === firstGrade);
-          const configuredSizeRate = firstGrade === 5 ? data.grade5_prices?.smaller : data.size_prices?.find((row) => Number(row.grade) === firstGrade)?.sizes?.[0];
-          if (first && gradeSpec) setPhotographyPrice({ ...first, ...(configuredSizeRate || {}), gradeSpec });
+          // Never fall back to the legacy photography grade table here: its saved
+          // Base MRP values can be stale and must not override the master matrix.
+          setPhotographyPrice(null);
         }).catch(() => {});
     } else if (painting.category !== 'Photography') {
       fetch(`/api/artwork-prices?paintingId=${encodeURIComponent(painting.id)}`, { cache: 'no-store' })
@@ -104,8 +99,10 @@ function ArtCard({ painting, onDetails, onAdd, onBuy, onArtistFilter, showCommer
     original_price: Number(activePrice.original_price ?? activePrice.collector_price),
     discount_active: Boolean(activePrice.discount_active),
     discount_percent: Number(activePrice.discount_percent || 0),
-  } : painting.public_price;
-  const detailItem = { ...painting, ...(publicPrice ? { public_price: publicPrice } : {}) };
+  } : (painting.category === 'Photography' ? null : painting.public_price);
+  const detailItem = painting.category === 'Photography'
+    ? { ...painting, price: null, original_price: null, public_price: null }
+    : { ...painting, ...(publicPrice ? { public_price: publicPrice } : {}) };
   const paintingActionItem = paintingPrice ? {
     ...detailItem,
     price: Number(paintingPrice.collector_price),
@@ -125,7 +122,7 @@ function ArtCard({ painting, onDetails, onAdd, onBuy, onArtistFilter, showCommer
     <div className="art-card-details flex flex-1 flex-col p-5">
       <div className="mb-3 flex min-h-9 items-center justify-between gap-3">
         <p className="min-w-0 flex-1 truncate text-[.56rem] font-bold uppercase tracking-[.18em] text-clay">{painting.medium}</p>
-        <ArtworkShareButtons artworkId={painting.id} title={painting.title} artistName={painting.artist_name} price={painting.category === 'Photography' ? (photographyPrice?.collector_price ?? painting.price) : (paintingPrice?.collector_price ?? painting.price)} className="shrink-0"/>
+        <ArtworkShareButtons artworkId={painting.id} title={painting.title} artistName={painting.artist_name} price={painting.category === 'Photography' ? photographyPrice?.collector_price : (paintingPrice?.collector_price ?? painting.price)} className="shrink-0"/>
       </div>
       <button onClick={() => onDetails(detailItem)} className="text-left font-display text-2xl leading-tight hover:text-clay">{painting.title}</button>
       <p className="mt-2 text-xs text-muted">{dimensionLabel(painting)}</p>
@@ -485,7 +482,7 @@ export default function GalleryClient({ paintings = [], artists = [], galleryErr
   const selectedPresentationQuote = selectedPresentation && detail?.public_price?.presentation_key === selectedPresentation.key
     ? detail.public_price
     : null;
-  const selectedPresentationPrice = Number(selectedPresentationQuote?.collector_price ?? selectedPresentation?.price ?? detail?.price ?? 0);
+  const selectedPresentationPrice = detail?.category === 'Photography' ? 0 : Number(selectedPresentationQuote?.collector_price ?? selectedPresentation?.price ?? detail?.price ?? 0);
   const selectedPainterItem = detail && selectedPresentation ? {
     ...detail,
     presentation_key: selectedPresentation.key,

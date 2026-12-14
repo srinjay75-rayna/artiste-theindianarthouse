@@ -113,14 +113,14 @@ export async function POST(request) {
       if (body.action === 'save_vendor_costs') {
         const incoming = Array.isArray(body.masterMatrix) ? body.masterMatrix : [];
         if (incoming.length !== matrix.length) throw new Error('The CSV must contain all five substrates.');
-        const baseFormats = ['only_print','print_1_frame','margin_2_frame','gallery_wrap'];
+        const baseFormats = ['only_print','print_1_frame','margin_2_frame'];
         for (const currentGrade of matrix) {
           const importedGrade = incoming.find((row) => row.key === currentGrade.key);
           if (!importedGrade) throw new Error(`The CSV is missing ${currentGrade.label}.`);
           for (const currentSize of currentGrade.sizes) {
             const importedSize = (importedGrade.sizes || []).find((row) => row.key === currentSize.key);
             if (!importedSize) throw new Error(`The CSV is missing ${currentGrade.label} · ${currentSize.label}.`);
-            const formats = currentGrade.key === 'grade_2_canvas' ? [...baseFormats, 'gallery_wrap_floating_frame'] : baseFormats;
+            const formats = currentGrade.key === 'grade_2_canvas' ? ['gallery_wrap','gallery_wrap_floating_frame'] : baseFormats;
             for (const format of formats) {
               if (format === 'gallery_wrap_floating_frame' && !Object.hasOwn(importedSize.costs || {}, format)) continue;
               const raw = importedSize.costs?.[format];

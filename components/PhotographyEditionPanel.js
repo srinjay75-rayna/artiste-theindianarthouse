@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ShoppingBag, ShieldCheck } from 'lucide-react';
+import FrameVisualizer from '@/components/FrameVisualizer';
 
 const money = (value) => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }).format(Number(value || 0));
 const DIMENSION = (value) => { if (String(value || '').trim().toUpperCase() === 'A4') return { width:8.27, height:11.69 }; const match = String(value || '').match(/(\d+(?:\.\d+)?)\s*[×x]\s*(\d+(?:\.\d+)?)/i); return match ? { width:Number(match[1]), height:Number(match[2]) } : { width:0, height:0 }; };
@@ -150,9 +151,18 @@ export default function PhotographyEditionPanel({ painting, onAdd, onBuy, showPu
     return substrate.framing_specs || 'Host-approved standard frame finish with the selected archival presentation format.';
   }, [substrate, selectedFormat]);
 
+  const selectedFormatLabel = formats.find((row) => row.key === selectedFormat)?.label || 'Select a format';
+  const deliveryFormat = ({
+    only_print: 'Archival Fine-Art Print (Unframed)',
+    print_1_frame: 'Archival Fine-Art Print with 1-inch Standard Frame',
+    margin_2_frame: 'Archival Fine-Art Print with 2-inch Margin and 1-inch Standard Frame',
+    gallery_wrap: 'Hahnemühle Daguerre Canvas · Gallery-Wrapped, Unframed',
+    gallery_wrap_floating_frame: 'Hahnemühle Daguerre Canvas · Gallery Wrap with Floating Frame',
+  })[selectedFormat] || selectedFormatLabel;
+
   const acquireItem = () => ({
     ...painting,
-    price:currentPrice?.collector_price ?? painting.price,
+    price:currentPrice?.collector_price ?? null,
     category:'Photography',
     creator_role:'Photographer',
     print_lab_managed:true,
@@ -166,6 +176,12 @@ export default function PhotographyEditionPanel({ painting, onAdd, onBuy, showPu
     photo_aspect_ratio:photoAspectRatio,
     substrate_specs:substrate.specs,
     framing_specs:framingText,
+    delivery_format:deliveryFormat,
+    delivery_format_other:'',
+    framed_status:needsFrame ? 'Framed' : 'Unframed',
+    presentation_key:selectedFormat,
+    presentation_label:selectedFormatLabel,
+    photography_material_label:substrate.name,
     photography_substrate_key:substrate.key,
     photography_presentation_format:selectedFormat,
     frame_finish_id:selectedFrame?.id || '',
@@ -423,6 +439,23 @@ export default function PhotographyEditionPanel({ painting, onAdd, onBuy, showPu
               </div>
             )}
 
+            {Number(substrate.grade) === 2 && sourceImageUrl && (
+              <div className="mt-5">
+                <p className="eyebrow mb-2">LIVE PRESENTATION PREVIEW</p>
+                <FrameVisualizer
+                  image={sourceImageUrl}
+                  title={painting.title}
+                  grade={substrate.grade}
+                  frameFinish={selectedFrame}
+                  presentationFormat={selectedFormat}
+                  substrateLabel={substrate.name}
+                  sizeLabel={selectedVariant}
+                  customWidth={dimension.width}
+                  customHeight={dimension.height}
+                />
+              </div>
+            )}
+
             <section className="mt-5 rounded-xl bg-[#F9F4EA] p-4" aria-label="Selected edition price summary">
               <div className="flex items-center gap-2">
                 <ShieldCheck size={16} className="text-[#B88746"/>
@@ -431,7 +464,7 @@ export default function PhotographyEditionPanel({ painting, onAdd, onBuy, showPu
 
               <h4 className="mt-2 font-display text-xl">{substrate.name}</h4>
               <p className="mt-1 text-xs text-muted">
-                {selectedVariant} · {formats.find((row) => row.key === selectedFormat)?.label || 'Select a format'}
+                {selectedVariant} · {selectedFormatLabel}
               </p>
               <p className="mt-1 text-xs leading-5 text-muted">
                 {substrate.description || substrate.specs}

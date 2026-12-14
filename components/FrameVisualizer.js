@@ -7,6 +7,7 @@ const PRESENTATIONS = {
   print_1_frame: 'Print + 1" Frame',
   margin_2_frame: '2" Margin + 1" Frame',
   gallery_wrap: 'Gallery Wrap',
+  gallery_wrap_floating_frame: 'Gallery Wrap + Floating Frame',
   floating_frame: 'Floating Frame',
 };
 
@@ -164,26 +165,21 @@ export default function FrameVisualizer({
   const frameThicknessIn =
     presentationFormat === 'print_1_frame' ||
     presentationFormat === 'margin_2_frame' ||
-    presentationFormat === 'floating_frame'
+    presentationFormat === 'floating_frame' ||
+    presentationFormat === 'gallery_wrap_floating_frame'
       ? 1
       : 0;
 
   const matThicknessIn =
     presentationFormat === 'margin_2_frame' ? 2 : 0;
 
-  const floatingGapIn =
-    presentationFormat === 'floating_frame' ? 0.25 : 0;
+  const hasFloatingFrame = ['floating_frame', 'gallery_wrap_floating_frame'].includes(presentationFormat);
+  const hasWrappedCanvas = ['gallery_wrap', 'gallery_wrap_floating_frame'].includes(presentationFormat);
+  const floatingGapIn = hasFloatingFrame ? 0.25 : 0;
+  const wrapDepthIn = hasWrappedCanvas ? 1.5 : 0;
 
-  const wrapDepthIn =
-    presentationFormat === 'gallery_wrap' ? 1.5 : 0;
-
-  const totalWidthIn =
-    physicalWidth +
-    2 * (frameThicknessIn + matThicknessIn + floatingGapIn);
-
-  const totalHeightIn =
-    physicalHeight +
-    2 * (frameThicknessIn + matThicknessIn + floatingGapIn);
+  const totalWidthIn = physicalWidth + wrapDepthIn + 2 * (frameThicknessIn + matThicknessIn + floatingGapIn);
+  const totalHeightIn = physicalHeight + wrapDepthIn + 2 * (frameThicknessIn + matThicknessIn + floatingGapIn);
 
   const scale = Math.min(
     420 / totalWidthIn,
@@ -228,17 +224,17 @@ export default function FrameVisualizer({
           {imageNode}
         </div>
       </div>
-    ) : presentationFormat === 'floating_frame' ? (
-      <div
-        className="flex h-full w-full items-center justify-center bg-[#D8CCBB]"
-        style={{
-          padding: `${floatingGapPx}px`,
-          boxSizing: 'border-box',
-        }}
-      >
-        <div className="h-full w-full overflow-hidden bg-[#FFFDF8] shadow-[0_5px_13px_rgba(20,20,17,.42)]">
-          {imageNode}
+    ) : presentationFormat === 'gallery_wrap_floating_frame' ? (
+      <div className="flex h-full w-full items-center justify-center bg-[#D8CCBB]" style={{ padding: `${floatingGapPx}px`, boxSizing: 'border-box' }}>
+        <div className="relative shrink-0" style={{ width: artWidthPx + wrapDepthPx, height: artHeightPx + wrapDepthPx }}>
+          <div className="absolute right-0 top-0 h-full" style={{ width: wrapDepthPx, background: 'linear-gradient(90deg,#C9BDAA 0%,#766D60 100%)' }} />
+          <div className="absolute bottom-0 left-0 w-full" style={{ height: wrapDepthPx, background: 'linear-gradient(180deg,#D6CBB9 0%,#74695B 100%)' }} />
+          <div className="relative overflow-hidden bg-[#FFFDF8] shadow-[0_5px_13px_rgba(20,20,17,.42)]" style={{ width: artWidthPx, height: artHeightPx }}>{imageNode}</div>
         </div>
+      </div>
+    ) : presentationFormat === 'floating_frame' ? (
+      <div className="flex h-full w-full items-center justify-center bg-[#D8CCBB]" style={{ padding: `${floatingGapPx}px`, boxSizing: 'border-box' }}>
+        <div className="h-full w-full overflow-hidden bg-[#FFFDF8] shadow-[0_5px_13px_rgba(20,20,17,.42)]">{imageNode}</div>
       </div>
     ) : (
       <div className="h-full w-full overflow-hidden bg-[#FFFDF8]">
@@ -352,7 +348,7 @@ export default function FrameVisualizer({
           </div>
         )}
 
-        {presentationFormat === 'floating_frame' && (
+        {['floating_frame', 'gallery_wrap_floating_frame'].includes(presentationFormat) && (
           <FrameSurface
             width={outerWidthPx}
             height={outerHeightPx}
@@ -378,6 +374,7 @@ export default function FrameVisualizer({
               'print_1_frame',
               'margin_2_frame',
               'floating_frame',
+              'gallery_wrap_floating_frame',
             ].includes(presentationFormat)
               ? ` · ${frameFinish.name}`
               : ''}
@@ -393,6 +390,7 @@ export default function FrameVisualizer({
         'print_1_frame',
         'margin_2_frame',
         'floating_frame',
+        'gallery_wrap_floating_frame',
       ].includes(presentationFormat) && (
         <div className="mt-3">
           <ReferencePhoto frameFinish={frameFinish} />
