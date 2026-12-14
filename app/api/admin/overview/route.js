@@ -38,6 +38,10 @@ export async function GET(request) {
       const { bank_account_number_encrypted, ...safe } = account;
       return { ...safe, bank_account_number: bankAccountNumber };
     };
+    // Historical orders were explicitly designated as test sales during the launch period.
+    // Keep their records for audit/COA/shipping history, but exclude their payout figures.
+    const liveOrderIds = new Set(orders.filter((order) => order.is_test_order !== true).map((order) => String(order.id)));
+    const livePayouts = payouts.filter((payout) => liveOrderIds.has(String(payout.order_id)));
     const artistById = new Map(artists.map((artist) => [artist.id, artist]));
     const accountByArtist = new Map(payoutAccounts.map((account) => [account.artist_id, revealPayoutAccount(account)]));
     const shipmentsByOrder = new Map();
@@ -91,7 +95,7 @@ export async function GET(request) {
       ...artist,
       payout_account: accountByArtist.get(artist.id) || null,
     }));
-    const enrichedPayouts = await Promise.all(payouts.map(async (payout) => {
+    const enrichedPayouts = await Promise.all(livePayouts.map(async (payout) => {
       if (!payout.payout_proof_url) return payout;
       const { data: signed } = await supabase.storage.from('payout-proofs').createSignedUrl(payout.payout_proof_url, 60 * 60);
       return { ...payout, payout_proof_signed_url: signed?.signedUrl || '' };

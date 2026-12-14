@@ -24,7 +24,7 @@ export async function GET(request) {
     // Repair an earlier transient posting failure when the Host opens Accounts & Ledger.
     // The database posting key is unique, so repeated reads never duplicate a sales voucher.
     const [paidOrders, existingVouchers] = await Promise.all([
-      fetchAll(() => supabase.from('orders').select('*').eq('status', 'Paid').order('paid_at', { ascending: true })),
+      fetchAll(() => supabase.from('orders').select('*').eq('status', 'Paid').eq('is_test_order', false).order('paid_at', { ascending: true })),
       fetchAll(() => supabase.from('accounting_vouchers').select('posting_key').not('posting_key', 'is', null)),
     ]);
     const postedKeys = new Set((existingVouchers || []).map((voucher) => voucher.posting_key).filter(Boolean));
@@ -46,14 +46,24 @@ export async function GET(request) {
       fetchAll(() => supabase.from('accounting_vouchers').select('*').order('voucher_date', { ascending: false })),
       fetchAll(() => supabase.from('accounting_entries').select('*').order('created_at', { ascending: false })),
     ]);
+    const { data: testOrders, error: testOrdersError } = await supabase.from('orders').select('id,merchant_order_ref').eq('is_test_order', true);
+    if (testOrdersError) throw testOrdersError;
+    const testOrderReferences = new Set((testOrders || []).flatMap((order) => [String(order.id), String(order.merchant_order_ref || '')]).filter(Boolean));
+    const testVoucherIds = new Set(vouchers.filter((voucher) => {
+      const postingKey = String(voucher.posting_key || '');
+      const reference = String(voucher.reference || '');
+      return postingKey.startsWith('paid-order:') && testOrderReferences.has(postingKey.slice('paid-order:'.length)) || testOrderReferences.has(reference);
+    }).map((voucher) => voucher.id));
+    const liveVouchers = vouchers.filter((voucher) => !testVoucherIds.has(voucher.id));
+    const liveEntries = entries.filter((entry) => !testVoucherIds.has(entry.voucher_id));
     const ledgerMap = new Map(ledgers.map((ledger) => [ledger.id, ledger]));
-    const voucherMap = new Map(vouchers.map((voucher) => [voucher.id, voucher]));
-    const enrichedEntries = entries.map((entry) => ({
+    const voucherMap = new Map(liveVouchers.map((voucher) => [voucher.id, voucher]));
+    const enrichedEntries = liveEntries.map((entry) => ({
       ...entry,
       ledger: ledgerMap.get(entry.ledger_id) || null,
       voucher: voucherMap.get(entry.voucher_id) || null,
     }));
-    return NextResponse.json({ ledgers, vouchers, entries: enrichedEntries });
+    return NextResponse.json({ ledgers, vouchers: liveVouchers, entries: enrichedEntries });
   } catch (error) {
     return NextResponse.json({ error: `${error.message || 'Could not load accounting ledgers.'} Run the accounting section of database/schema.sql if the accounting tables are missing.` }, { status: 500 });
   }
