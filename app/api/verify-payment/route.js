@@ -15,7 +15,7 @@ function validSignature(orderId, paymentId, signature, secret) {
 }
 
 async function razorpayFetch(path, method = 'GET', body) {
-  const keyId = process.env.RAZORPAY_KEY_ID;
+  const keyId = (process.env.RAZORPAY_KEY_ID || process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID);
   const keySecret = process.env.RAZORPAY_KEY_SECRET;
   if (!keyId || !keySecret) throw new Error('Razorpay keys are not configured.');
   const auth = Buffer.from(`${keyId}:${keySecret}`).toString('base64');
@@ -40,7 +40,7 @@ export async function POST(request) {
     const signature = String(body.razorpay_signature || '');
     if (!orderId || !paymentId || !signature) return NextResponse.json({ error: 'Payment verification details are incomplete.' }, { status: 400 });
     const secret = process.env.RAZORPAY_KEY_SECRET;
-    if (!secret || !process.env.RAZORPAY_KEY_ID) throw new Error('Razorpay keys are not configured.');
+    if (!secret || !(process.env.RAZORPAY_KEY_ID || process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID)) throw new Error('Razorpay keys are not configured.');
     if (!validSignature(orderId, paymentId, signature, secret)) return NextResponse.json({ error: 'Payment signature could not be verified.' }, { status: 400 });
 
     const supabase = requireServiceRole();

@@ -7,11 +7,16 @@ import { calculatePaintingDiscountedPrice, effectivePaintingDiscountSettings } f
 import { applyCuratedBundleDiscounts, getBundleOfferProgress, isBundleRuleActive, serializeActiveBundleOffer } from '@/lib/bundle-discounts';
 import { calculateMasterGradationPrice, sanitiseMasterGradationMatrix } from '@/lib/photography-master-gradation';
 import { validatePaintingPresentationOptions } from '@/lib/artist-presentation';
+import { cleanPublicArtworkCopy } from '@/lib/public-copy';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 const money = (value) => Math.round(Number(value || 0) * 100) / 100;
+const safeBundleOffer = (rule) => {
+  const offer = serializeActiveBundleOffer(rule);
+  return { ...offer, name: cleanPublicArtworkCopy(offer?.name || 'Curatorial Bundle') };
+};
 
 export async function GET() {
   try {
@@ -24,7 +29,7 @@ export async function GET() {
     const now = new Date();
     const offers = (data || [])
       .filter((rule) => isBundleRuleActive(rule, now))
-      .map(serializeActiveBundleOffer);
+      .map(safeBundleOffer);
     return NextResponse.json({ offers, server_time: now.toISOString() }, { headers: { 'Cache-Control': 'no-store, max-age=0' } });
   } catch (error) {
     console.error('Public bundle offer load failed:', error.message);
@@ -131,7 +136,7 @@ export async function POST(request) {
         base_price: basePrice,
         bundle_discount_amount: money(item.bundleDiscountAmount || 0),
         bundle_discount_percent: money(item.bundleDiscountPercent || 0),
-        bundle_discount_name: item.bundleDiscountName || '',
+        bundle_discount_name: cleanPublicArtworkCopy(item.bundleDiscountName || ''),
         bundle_discount_offer_id: item.bundleDiscountRuleId || '',
         presentation_key: item.presentation_key || '',
         presentation_label: item.presentation_label || '',
@@ -140,8 +145,8 @@ export async function POST(request) {
       };
       subtotal += finalPrice;
     }
-    return NextResponse.json({ items: result, subtotal: money(subtotal), active_bundle_offers: activeBundleRules.map(serializeActiveBundleOffer), bundle_progress: bundleProgress }, { headers: { 'Cache-Control': 'no-store, max-age=0' } });
+    return NextResponse.json({ items: result, subtotal: money(subtotal), active_bundle_offers: activeBundleRules.map(safeBundleOffer), bundle_progress: bundleProgress.map((progress) => ({ ...progress, name: cleanPublicArtworkCopy(progress.name) })) }, { headers: { 'Cache-Control': 'no-store, max-age=0' } });
   } catch (error) {
-    return NextResponse.json({ error: error.message || 'Could not calculate current cart offers.' }, { status: 400, headers: { 'Cache-Control': 'no-store, max-age=0' } });
+    return NextResponse.json({ error: cleanPublicArtworkCopy(error.message || 'Could not calculate current cart offers.') }, { status: 400, headers: { 'Cache-Control': 'no-store, max-age=0' } });
   }
 }

@@ -462,7 +462,7 @@ export async function POST(request) {
     const amountPaise = Math.round(totalAmount * 100);
     if (!Number.isSafeInteger(amountPaise) || amountPaise < 100 || amountPaise > 100000000) return NextResponse.json({ error: 'The payable amount is invalid.' }, { status: 400 });
 
-    const keyId = process.env.RAZORPAY_KEY_ID;
+    const keyId = (process.env.RAZORPAY_KEY_ID || process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID);
     const keySecret = process.env.RAZORPAY_KEY_SECRET;
     if (!keyId || !keySecret) throw new Error('Razorpay keys are missing from the server environment.');
     const merchantRef = `AR${Date.now()}${crypto.randomInt(1000, 9999)}`.slice(0, 20);

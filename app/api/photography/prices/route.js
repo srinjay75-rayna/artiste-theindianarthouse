@@ -4,6 +4,7 @@ import { calculatePhotographyPricing, calculatePhotographySizePricing, calculate
 import { PHOTOGRAPHY_SIZE_OPTIONS } from '@/lib/photography-pricing';
 import { GRADE_II_FRAME_FINISHES, GRADE_IV_FRAME_FINISHES } from '@/lib/photography-pricing';
 import { publicMasterGradationCatalogue, publicFrameCatalogue } from '@/lib/photography-master-gradation';
+import { cleanPublicArtworkCopy } from '@/lib/public-copy';
 import {
   applyConfiguredPhotographyRetail,
   effectiveDiscountSettings,
@@ -71,13 +72,25 @@ export async function GET(request) {
       discountPercent: discountActive ? discount.percent : 0,
       hostProfitMarkupPercent: painting.host_profit_markup_pct,
     });
-    const masterFrameCatalogue = publicFrameCatalogue(commerce.global?.photography_frame_catalogue);
+    const safeMasterMatrix = masterMatrix.map((row) => ({ ...row, name: cleanPublicArtworkCopy(row.name), specs: cleanPublicArtworkCopy(row.specs), framing_specs: cleanPublicArtworkCopy(row.framing_specs), description: cleanPublicArtworkCopy(row.description) }));
+    const cleanPublicConfig = (value) => {
+      if (typeof value === 'string') return cleanPublicArtworkCopy(value);
+      if (Array.isArray(value)) return value.map(cleanPublicConfig);
+      if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([key, entry]) => [key, cleanPublicConfig(entry)]));
+      return value;
+    };
+    const safeGradeConfig = cleanPublicConfig(commerce.global?.photography_grade_config || null);
+    const frameCatalogue = publicFrameCatalogue(commerce.global?.photography_frame_catalogue);
+    const masterFrameCatalogue = {
+      standard: (frameCatalogue.standard || []).map((row) => ({ ...row, name: cleanPublicArtworkCopy(row.name) })),
+      floating_canvas: (frameCatalogue.floating_canvas || []).map((row) => ({ ...row, name: cleanPublicArtworkCopy(row.name) })),
+    };
     const sizePrices = [1, 2, 3, 4].map((grade) => ({ grade, sizes: PHOTOGRAPHY_SIZE_OPTIONS.map((size) => {
       const settings = { global: commerce.global || {}, artwork: commerce.artwork || {} };
       const row = applyConfiguredPhotographyRetail(calculatePhotographySizePricing(grade, size.key, fee, { hostProfitOverrides: effectiveHostProfitOverrides(commerce), discountPercent: discountActive ? discount.percent : 0, packingCostsByGradeSize: commerce.global?.photography_packing_costs_by_grade_size || {} }), settings, grade, size.key, discountActive ? discount.percent : 0);
       const configured = commerce.global?.photography_grade_config?.grades?.find((entry) => Number(entry.grade) === grade);
       const configuredSize = configured?.sizes?.find((entry) => entry.key === size.key);
-      return { key: size.key, size: configuredSize?.size || size.size, width_inches: size.width_inches, height_inches: size.height_inches, collector_price: row.collector_price, original_price: row.original_collector_price, discount_percent: row.discount_percent, discount_active: row.discount_amount > 0 };
+      return { key: size.key, size: cleanPublicArtworkCopy(configuredSize?.size || size.size), width_inches: size.width_inches, height_inches: size.height_inches, collector_price: row.collector_price, original_price: row.original_collector_price, discount_percent: row.discount_percent, discount_active: row.discount_amount > 0 };
     }) }));
     const prices = pricing.map((row) => ({
       grade: row.grade,
@@ -99,7 +112,7 @@ export async function GET(request) {
       }
     };
     const grade5Finishes = Array.isArray(commerce.global?.grade_5_frame_finishes)
-      ? commerce.global.grade_5_frame_finishes.filter((item) => item && /^[a-z0-9_-]{1,60}$/i.test(String(item.id || '')) && String(item.name || '').trim() && /^#[0-9a-f]{6}$/i.test(String(item.color || ''))).map((item) => ({ id: String(item.id), name: String(item.name).slice(0, 80), color: String(item.color), ...( /^#[0-9a-f]{6}$/i.test(String(item.innerLip || '')) ? { innerLip: String(item.innerLip) } : {}) }))
+      ? commerce.global.grade_5_frame_finishes.filter((item) => item && /^[a-z0-9_-]{1,60}$/i.test(String(item.id || '')) && String(item.name || '').trim() && /^#[0-9a-f]{6}$/i.test(String(item.color || ''))).map((item) => ({ id: String(item.id), name: cleanPublicArtworkCopy(String(item.name).slice(0, 80)), color: String(item.color), ...( /^#[0-9a-f]{6}$/i.test(String(item.innerLip || '')) ? { innerLip: String(item.innerLip) } : {}) }))
       : [];
     return NextResponse.json({
       prices,
@@ -110,16 +123,17 @@ export async function GET(request) {
       grade5_prices: { smaller: sovereignPrice('smaller'), large: sovereignPrice('large') },
       grade5_prices_published: grade5PricesPublished,
       grade5_unlocked: Boolean(commerce.global?.grade_5_unlocked),
-      grade_config: commerce.global?.photography_grade_config || null,
-      master_matrix: masterMatrix,
+      grade_config: safeGradeConfig,
+      master_matrix: safeMasterMatrix,
       frame_catalogue: masterFrameCatalogue,
       grade5_frame_finishes: grade5Finishes,
-      grade5_material_note: String(commerce.global?.grade_5_material_note || '').slice(0, 1200),
+      grade5_material_note: cleanPublicArtworkCopy(String(commerce.global?.grade_5_material_note || '').slice(0, 1200)),
       grade2_frame_finishes: GRADE_II_FRAME_FINISHES,
       grade4_frame_finishes: GRADE_IV_FRAME_FINISHES,
       discount_active: discountActive,
       discount_percent: discountActive ? discount.percent : 0,
       ...release,
+      edition_release_note: cleanPublicArtworkCopy(release.edition_release_note),
     }, { headers: { 'Cache-Control': 'no-store, max-age=0' } });
   } catch (error) {
     console.error('Photography price calculation failed:', error.message);

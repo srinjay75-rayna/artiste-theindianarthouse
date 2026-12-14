@@ -6,7 +6,6 @@ import OrderDocument from '@/components/OrderDocument';
 const CUSTOMER_COLUMNS = [
   'SL. NO.',
   'ARTWORK DESCRIPTION & ARTIST',
-  'HSN/SAC',
   'QTY',
   'UNIT RATE (₹)',
   'AMOUNT (₹)',
@@ -29,7 +28,7 @@ function cleanCustomerInvoice(root) {
 
   if (invoiceTable) {
     invoiceTable.querySelectorAll('thead tr, tbody tr').forEach((row) => {
-      Array.from(row.children).slice(6).forEach((cell) => cell.remove());
+      Array.from(row.children).slice(CUSTOMER_COLUMNS.length).forEach((cell) => cell.remove());
     });
 
     const firstHeaderRow = invoiceTable.querySelector('thead tr');
@@ -46,7 +45,7 @@ function cleanCustomerInvoice(root) {
       const labelCell = row.querySelector('td:first-child');
       if (!labelCell) return;
 
-      if (labelCell.colSpan !== 5) labelCell.colSpan = 5;
+      if (labelCell.colSpan !== 4) labelCell.colSpan = 4;
     });
 
     if (invoiceTable.style.minWidth !== '0px') {

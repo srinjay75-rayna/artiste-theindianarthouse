@@ -1,5 +1,6 @@
 import GalleryClient from '@/components/GalleryClient';
 import { getPublicServerSupabaseClient } from '@/lib/supabase';
+import { cleanPublicArtwork, cleanPublicArtworkCopy } from '@/lib/public-copy';
 
 export const dynamic = 'force-dynamic';
 export const metadata = {
@@ -21,7 +22,7 @@ export default async function PhotographyPage() {
       .eq('is_approved', true)
       .order('created_at', { ascending: false });
     if (error) throw error;
-    paintings = (data || []).map((painting) => ({ ...painting, delivery_format: painting.delivery_format || 'Stretched Canvas (Gallery-Wrapped, Unframed)', delivery_format_other: painting.delivery_format_other || '' }));
+    paintings = (data || []).map((painting) => cleanPublicArtwork({ ...painting, delivery_format: painting.delivery_format || 'Stretched Canvas (Gallery-Wrapped, Unframed)', delivery_format_other: painting.delivery_format_other || '' }));
 
     let artistResult = await supabase.from('artists')
       .select('id,artist_name,avatar_url,city,state,bio,creator_role,is_approved,is_suspended')
@@ -36,7 +37,7 @@ export default async function PhotographyPage() {
         .order('artist_name');
     }
     if (artistResult.error) throw artistResult.error;
-    artists = (artistResult.data || []).map((artist) => ({ ...artist, creator_role: artist.creator_role === 'Photographer' ? 'Photographer' : 'Painter' }));
+    artists = (artistResult.data || []).map((artist) => ({ ...artist, bio: cleanPublicArtworkCopy(artist.bio), creator_role: artist.creator_role === 'Photographer' ? 'Photographer' : 'Painter' }));
     const artistMap = new Map(artists.map((artist) => [artist.id, artist]));
     paintings = paintings.map((painting) => {
       const artist = artistMap.get(painting.artist_id);

@@ -227,7 +227,7 @@ export async function POST(request) {
       category, ...numeric, image_url: galleryImages[0], stock_quantity: stockQuantity,
       high_res_storage_path: masterPaths[0], master_storage_paths: masterPaths,
       edition_details: photographerStudio ? 'Limited edition · 30 / 20 / 10 / 5 / 1 copy by grade' : editionDetails,
-      print_details: photographerStudio ? 'Honeycomb archival fine-art production and museum framing by collector grade' : printDetails,
+      print_details: photographerStudio ? 'Archival fine-art production and museum framing by collector grade' : printDetails,
       artist_fee_grade_1: artistFeeGrade1, grade_1_artist_fee: artistFeeGrade1, photo_aspect_ratio: photoAspectRatio, print_lab_managed: photographerStudio, is_sold: false,
       artist_id: artist.id, artist_name: artist.artist_name, avatar_url: artist.avatar_url || artist.profile_photo_url || '',
       is_approved: true, pickup_pincode: null, pickup_location: 'Primary',

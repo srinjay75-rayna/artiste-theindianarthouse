@@ -5,6 +5,7 @@ import { ArrowLeft, Download, FileText, Printer, ShieldCheck } from 'lucide-reac
 import siteConfig from '@/lib/siteConfig';
 import { ArtisteLogoMark } from '@/components/ArtisteLogo';
 import { getBrowserSupabase } from '@/lib/supabase-browser';
+import { cleanPublicArtwork } from '@/lib/public-copy';
 
 const money = (value) => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(Number(value || 0));
 const amountInr = (value) => Number(value || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -79,7 +80,8 @@ export default function OrderDocument({ mode = 'invoice' }) {
   if (busy) return <main className="paper-grain min-h-screen px-5 py-16"><div className="mx-auto max-w-3xl rounded-3xl border border-[#D5C5AA] bg-[#F9F4EA] p-10 text-center"><ShieldCheck className="mx-auto text-clay" size={28}/><p className="mt-3 font-display text-2xl">Preparing your Artiste™ document…</p></div></main>;
   if (error || !data?.order) return <main className="paper-grain min-h-screen px-5 py-16"><div className="mx-auto max-w-2xl rounded-3xl border border-[#D5C5AA] bg-[#F9F4EA] p-8"><p className="eyebrow">Artiste™ documents</p><h1 className="mt-2 font-display text-3xl">Document unavailable</h1><p className="mt-3 text-sm text-red-800">{error || 'This order document could not be found.'}</p><a href="/account" className="btn-secondary mt-6 inline-flex items-center gap-2"><ArrowLeft size={14}/> Return to account</a></div></main>;
 
-  const { order, items = [], shipments = [], role } = data;
+  const { order, shipments = [], role } = data;
+  const items = (Array.isArray(data.items) ? data.items : []).map(cleanPublicArtwork);
   const supportPhones = Array.isArray(data.support_phones) && data.support_phones.length ? data.support_phones : [data.support_phone || siteConfig.phoneNumber || '+91 97481 72985', data.support_phone_secondary].filter(Boolean);
   const supportPhoneText = supportPhones.join(' · ');
   const number = order.bill_number || 'ART serial number unavailable';
@@ -110,16 +112,15 @@ export default function OrderDocument({ mode = 'invoice' }) {
       <table className="mt-6 w-full border-collapse text-left text-sm"><thead><tr className="border-y border-[#bdb2a4] text-[10px] uppercase tracking-wider"><th className="py-3">Sl.</th><th className="py-3">Artwork to dispatch</th><th className="py-3 text-right">Qty</th></tr></thead><tbody>{displayItems.map((item, index) => <tr key={item.id || index} className="border-b border-[#e7e0d7]"><td className="py-3">{index + 1}</td><td className="py-3"><b>{item.title || 'Original artwork'}</b><p className="text-xs text-[#74685e]">{item.artist_name || packing?.artist_name || ''} · {item.medium || ''} · {item.dimensions || ''}</p>{item.edition_size && <p className="text-xs text-[#74685e]">Selected photographic print size: {item.edition_size}</p>}<p className="text-xs text-[#74685e]">{item.delivery_format === 'Other (Specify exact format)' ? (item.delivery_format_other || 'Custom presentation format') : (item.delivery_format || 'Stretched Canvas (Gallery-Wrapped, Unframed)')}</p></td><td className="py-3 text-right">1</td></tr>)}</tbody></table>
       <p className="mt-8 border-t border-[#e7e0d7] pt-4 text-center text-[10px] uppercase tracking-[.16em] text-[#74685e]">Handle with care · Original artwork · Artiste™</p>
     </article> : <article className="document-sheet mx-auto flex min-h-[273mm] max-w-5xl flex-col rounded-2xl border border-[#ded4c7] bg-white p-7 text-[#25211e] shadow-soft md:p-10">
-      <header className="flex flex-wrap items-start justify-between gap-5 border-b-2 border-[#18221D] pb-6"><div className="flex items-start gap-4"><ArtisteLogoMark size={56} className="h-14 w-14" /><div><h1 className="font-display text-3xl">{siteConfig.companyName}</h1><p className="text-[9px] font-semibold uppercase tracking-[.16em] text-[#74685e]">The Indian Art House</p><p className="mt-1 text-sm font-semibold">Official Acquisition Receipt</p><p className="mt-1 max-w-md text-xs leading-5 text-[#61574f]">{siteConfig.headOfficeAddress}</p><p className="text-xs text-[#61574f]">{siteConfig.supportEmail} · {supportPhoneText}</p></div></div><div className="min-w-[220px] text-right"><p className="text-[10px] font-bold uppercase tracking-widest text-[#8a5a47]">Official document</p><p className="mt-1 break-all font-semibold">{number}</p><p className="mt-2 text-xs">Order date: {dateTime(order.created_at)}</p><p className="text-xs">Paid at: {dateTime(order.paid_at || order.created_at)}</p><p className="mt-2 inline-block rounded-full bg-green-50 px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-green-800">Payment status: PAID</p></div></header>
+      <header className="flex flex-wrap items-start justify-between gap-5 border-b-2 border-[#18221D] pb-6"><div className="flex items-start gap-4"><ArtisteLogoMark size={56} className="h-14 w-14" /><div><h1 className="font-display text-3xl">{siteConfig.companyName}</h1><p className="text-[9px] font-semibold uppercase tracking-[.16em] text-[#74685e]">The Indian Art House</p><p className="mt-1 text-sm font-semibold">Official Acquisition Receipt &amp; Order Confirmation</p><p className="mt-1 max-w-md text-xs leading-5 text-[#61574f]">{siteConfig.headOfficeAddress}</p><p className="text-xs text-[#61574f]">{siteConfig.supportEmail} · {supportPhoneText}</p></div></div><div className="min-w-[220px] text-right"><p className="text-[10px] font-bold uppercase tracking-widest text-[#8a5a47]">Official document</p><p className="mt-1 break-all font-semibold">{number}</p><p className="mt-2 text-xs">Order date: {dateTime(order.created_at)}</p><p className="text-xs">Paid at: {dateTime(order.paid_at || order.created_at)}</p><p className="mt-2 inline-block rounded-full bg-green-50 px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-green-800">Payment status: PAID</p></div></header>
       <div className="mt-6 grid gap-5 md:grid-cols-2"><section className="rounded-xl bg-[#f8f4ed] p-4"><p className="text-[10px] font-bold uppercase tracking-widest text-[#8a5a47]">Billed to / Customer</p><p className="mt-2 font-semibold">{order.customer_name}</p><p className="text-xs leading-5">{order.customer_phone}<br/>{order.customer_email}</p></section><section className="rounded-xl bg-[#f8f4ed] p-4"><p className="text-[10px] font-bold uppercase tracking-widest text-[#8a5a47]">Delivery address</p><p className="mt-2 text-xs leading-5">{customerAddress}</p><p className="mt-2 text-xs"><b>Courier / Shipping mode:</b> {courierText}</p></section></div>
       <div className="mt-5 rounded-xl border border-[#e7e0d7] px-4 py-3 text-xs"><b>Razorpay payment reference:</b> <span className="break-all">{order.razorpay_payment_id || 'Not available'}</span></div>
       <div className="mt-6 overflow-x-auto">
-        <table className="w-full min-w-[720px] border-collapse text-left text-sm">
+        <table className="w-full min-w-[640px] border-collapse text-left text-sm">
           <thead>
             <tr className="border-y-2 border-[#bdb2a4] bg-[#f4efe7] text-[10px] uppercase tracking-wider">
               <th className="p-3">Sl. No.</th>
               <th className="p-3">Artwork Description &amp; Artist</th>
-              <th className="p-3">HSN/SAC</th>
               <th className="p-3 text-right">Qty</th>
               <th className="p-3 text-right">Unit Rate (₹)</th>
               <th className="p-3 text-right">Amount (₹)</th>
@@ -151,7 +152,6 @@ export default function OrderDocument({ mode = 'invoice' }) {
                     </p>
                     {Number(item.self_packing_cost || 0) > 0 && <p className="mt-1 text-[10px] text-[#74685e]">Self-packing cost (100% Artist recovery): {amountInr(item.self_packing_cost)} · included in the artwork line total.</p>}
                   </td>
-                  <td className="p-3">{isPhotography ? '4911' : '9701'}</td>
                   <td className="p-3 text-right">{quantity}</td>
                   <td className="p-3 text-right">{amountInr(item.price)}</td>
                   <td className="p-3 text-right">{amountInr(amount)}</td>
@@ -161,15 +161,15 @@ export default function OrderDocument({ mode = 'invoice' }) {
           </tbody>
           <tfoot>
             <tr className="border-b border-[#e7e0d7]">
-              <td className="p-3" colSpan="5">Artwork Price</td>
+              <td className="p-3" colSpan="4">Artwork Price</td>
               <td className="p-3 text-right">{amountInr(order.artwork_price)}</td>
             </tr>
             <tr className="border-b border-[#e7e0d7]">
-              <td className="p-3" colSpan="5">Insured Courier Delivery</td>
+              <td className="p-3" colSpan="4">Insured Courier Delivery</td>
               <td className="p-3 text-right">{shippingIncluded ? 'Included' : amountInr(invoiceShipping)}</td>
             </tr>
             <tr className="bg-[#f4efe7] text-base font-bold">
-              <td className="p-3" colSpan="5">Grand Total Paid (₹)</td>
+              <td className="p-3" colSpan="4">Grand Total Paid (₹)</td>
               <td className="p-3 text-right">{amountInr(invoiceTotal)}</td>
             </tr>
           </tfoot>

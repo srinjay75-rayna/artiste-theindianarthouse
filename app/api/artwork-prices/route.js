@@ -2,8 +2,16 @@ import { NextResponse } from 'next/server';
 import { requireServiceRole } from '@/lib/supabase';
 import { calculatePaintingDiscountedPrice, effectivePaintingDiscountSettings } from '@/lib/painting-commerce';
 import { validatePaintingPresentationOptions } from '@/lib/artist-presentation';
+import { cleanPublicArtworkCopy } from '@/lib/public-copy';
 
 export const dynamic = 'force-dynamic';
+
+function cleanPublicValue(value) {
+  if (typeof value === 'string') return cleanPublicArtworkCopy(value);
+  if (Array.isArray(value)) return value.map(cleanPublicValue);
+  if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([key, entry]) => [key, cleanPublicValue(entry)]));
+  return value;
+}
 
 /** Public price-only lookup for original paintings; private margins never leave the server. */
 export async function GET(request) {
@@ -64,11 +72,11 @@ export async function GET(request) {
       discount_percent: pricing.discount_percent,
       discount_active: pricing.discount_active,
       presentation_key: presentation?.key || '',
-      presentation_label: presentation?.label || '',
-      framed_status: presentation?.framed_status || painting.framed_status || 'Unframed',
-      delivery_format: presentation?.delivery_format || painting.delivery_format || '',
-      delivery_format_other: presentation?.delivery_format_other || '',
-      presentation_options: painting.presentation_options || null,
+      presentation_label: cleanPublicArtworkCopy(presentation?.label || ''),
+      framed_status: cleanPublicArtworkCopy(presentation?.framed_status || painting.framed_status || 'Unframed'),
+      delivery_format: cleanPublicArtworkCopy(presentation?.delivery_format || painting.delivery_format || ''),
+      delivery_format_other: cleanPublicArtworkCopy(presentation?.delivery_format_other || ''),
+      presentation_options: cleanPublicValue(painting.presentation_options || null),
     }, { headers: { 'Cache-Control': 'no-store, max-age=0' } });
   } catch (error) {
     console.error('Painting retail price calculation failed:', error?.message || error);

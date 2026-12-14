@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { timingSafeEqual } from 'node:crypto';
 import { requireServiceRole } from '@/lib/supabase';
+import { sendOutForDeliveryNotification } from '@/lib/customer-order-notifications';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -41,7 +42,9 @@ export async function POST(request) {
       payload?.awb_status, tracking?.shipment_status, tracking?.current_status,
       shipment?.status, data?.shipment_status, data?.current_status
     ).toLowerCase();
-    if (!/\bdelivered\b/i.test(status)) {
+    const isDelivered = /\bdelivered\b/i.test(status);
+    const isOutForDelivery = /out\s*for\s*delivery|out_for_delivery|\bofd\b/i.test(status);
+    if (!isDelivered && !isOutForDelivery) {
       return NextResponse.json({ ok: true, ignored: true, status: status || 'unknown' });
     }
 
@@ -59,17 +62,27 @@ export async function POST(request) {
     }
 
     const supabase = requireServiceRole();
-    let shipmentQuery = supabase.from('order_shipments').select('id,awb_code,shiprocket_shipment_id,delivered_at');
+    let shipmentQuery = supabase.from('order_shipments').select('id,order_id,awb_code,shiprocket_shipment_id,delivered_at,courier_name,tracking_url,items,shipment_status');
     if (awb) shipmentQuery = shipmentQuery.eq('awb_code', awb);
     else shipmentQuery = shipmentQuery.eq('shiprocket_shipment_id', shipmentId);
     let { data: matched, error: matchError } = await shipmentQuery.maybeSingle();
     if (matchError) throw matchError;
     if (!matched && awb && shipmentId) {
-      const fallback = await supabase.from('order_shipments').select('id,awb_code,shiprocket_shipment_id,delivered_at').eq('shiprocket_shipment_id', shipmentId).maybeSingle();
+      const fallback = await supabase.from('order_shipments').select('id,order_id,awb_code,shiprocket_shipment_id,delivered_at,courier_name,tracking_url,items,shipment_status').eq('shiprocket_shipment_id', shipmentId).maybeSingle();
       if (fallback.error) throw fallback.error;
       matched = fallback.data;
     }
     if (!matched) return NextResponse.json({ error: 'No Artiste™ shipment matches this courier event.' }, { status: 404 });
+
+    if (isOutForDelivery) {
+      const { error: statusError } = await supabase.from('order_shipments').update({ shipment_status: 'Out for Delivery', updated_at: new Date().toISOString() }).eq('id', matched.id);
+      if (statusError) throw statusError;
+      const { data: order, error: orderError } = await supabase.from('orders').select('*').eq('id', matched.order_id).maybeSingle();
+      if (orderError) throw orderError;
+      if (!order) return NextResponse.json({ error: 'The shipment order could not be found.' }, { status: 404 });
+      const notification = await sendOutForDeliveryNotification(supabase, order, matched);
+      return NextResponse.json({ ok: true, shipment_id: matched.id, status: 'Out for Delivery', notification });
+    }
 
     const lastScan = Array.isArray(tracking?.scans) ? tracking.scans.find((scan) => /\bdelivered\b/i.test(String(scan?.status || scan?.activity || ''))) : null;
     const deliveredValue = firstString(payload?.delivered_at, payload?.delivered_date, payload?.current_timestamp, payload?.current_status_date, tracking?.delivered_at, tracking?.current_timestamp, tracking?.current_status_date, shipment?.delivered_at, lastScan?.date, lastScan?.timestamp);
