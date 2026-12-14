@@ -13,6 +13,7 @@ import { applyConfiguredPhotographyRetail, configuredPhotographyGrade, effective
 import { calculateMasterGradationPrice, sanitiseMasterGradationMatrix, sanitisePhotographyFrameCatalogue } from '@/lib/photography-master-gradation';
 import { calculatePaintingDiscountedPrice, effectivePaintingDiscountSettings } from '@/lib/painting-commerce';
 import { applyCuratedBundleDiscounts } from '@/lib/bundle-discounts';
+import { applyHostCoupon } from '@/lib/coupon-discounts';
 
 export const runtime = 'nodejs';
 
@@ -295,6 +296,16 @@ export async function POST(request) {
     }));
     const bundleAdjusted = applyCuratedBundleDiscounts(enrichedPaintings, bundleRules || []);
     enrichedPaintings.splice(0, enrichedPaintings.length, ...bundleAdjusted);
+    const couponCode = String(body.coupon_code || '').trim().toUpperCase();
+    let couponDiscountTotal = 0;
+    if (couponCode) {
+      const { data: coupon, error: couponError } = await supabase.from('host_coupon_codes').select('*').ilike('code', couponCode).maybeSingle();
+      if (couponError) throw couponError;
+      if (!coupon) throw new Error('This coupon code was not recognised.');
+      const applied = applyHostCoupon(enrichedPaintings, coupon, new Date());
+      enrichedPaintings.splice(0, enrichedPaintings.length, ...applied.items);
+      couponDiscountTotal = money(applied.discount);
+    }
     for (const painting of enrichedPaintings) {
       Object.assign(painting, resolvePartnerParcelDimensions(painting));
       painting.partner_packing_amount = painting.print_lab_managed ? 0 : calculatePartnerPackingCharge(painting, ganeshPackingBuffer);
@@ -354,7 +365,7 @@ export async function POST(request) {
           delivery_format: item.delivery_format || '', delivery_format_other: item.delivery_format_other || '', presentation_key: item.presentation_key || '', presentation_label: item.presentation_label || '',
           packing_mode: item.print_lab_managed ? 'print_lab' : (item.packing_mode || 'self'),
           partner_packing_amount: money(item.partner_packing_amount), price: money(item.price),
-          bundle_discount_amount: money(item.bundleDiscountAmount), bundle_discount_percent: money(item.bundleDiscountPercent), bundle_discount_rule_id: item.bundleDiscountRuleId || null, bundle_discount_name: item.bundleDiscountName || '',
+          bundle_discount_amount: money(item.bundleDiscountAmount), bundle_discount_percent: money(item.bundleDiscountPercent), bundle_discount_rule_id: item.bundleDiscountRuleId || null, bundle_discount_name: item.bundleDiscountName || '', coupon_discount_amount: money(item.couponDiscountAmount || 0), coupon_code: item.couponCode || '',
         })),
         partner_packing_amount: money(group.items.reduce((sum, item) => sum + Number(item.partner_packing_amount || 0), 0)),
         package_weight_kg: group.package.weight,
@@ -408,6 +419,8 @@ export async function POST(request) {
         bundle_discount_percent: money(painting.bundleDiscountPercent),
         bundle_discount_rule_id: painting.bundleDiscountRuleId || null,
         bundle_discount_name: painting.bundleDiscountName || '',
+        coupon_discount_amount: money(painting.couponDiscountAmount || 0),
+        coupon_code: painting.couponCode || '',
         photography_artist_fee: isPhotographerPrint ? money(painting.photographyPricing.artist_payout) : null,
         photography_lab_cost: isPhotographerPrint ? money(painting.photographyPricing.lab_cost) : null,
         photography_host_profit: isPhotographerPrint ? money(painting.photographyPricing.host_profit) : null,
@@ -462,7 +475,7 @@ export async function POST(request) {
     const amountPaise = Math.round(totalAmount * 100);
     if (!Number.isSafeInteger(amountPaise) || amountPaise < 100 || amountPaise > 100000000) return NextResponse.json({ error: 'The payable amount is invalid.' }, { status: 400 });
 
-    const keyId = (process.env.RAZORPAY_KEY_ID || process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID);
+    const keyId = process.env.RAZORPAY_KEY_ID;
     const keySecret = process.env.RAZORPAY_KEY_SECRET;
     if (!keyId || !keySecret) throw new Error('Razorpay keys are missing from the server environment.');
     const merchantRef = `AR${Date.now()}${crypto.randomInt(1000, 9999)}`.slice(0, 20);
@@ -495,6 +508,8 @@ export async function POST(request) {
       state: profile.state,
       pincode: destinationPincode,
       artwork_price: artworkPrice,
+      coupon_code: couponCode || null,
+      coupon_discount_amount: couponDiscountTotal,
       shipping_price: shippingAmount,
       shipping_amount: shippingAmount,
       insured_packing_amount: insuredPackingAmount,
