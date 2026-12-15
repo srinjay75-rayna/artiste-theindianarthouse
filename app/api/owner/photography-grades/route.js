@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { isAdminRequest } from '@/lib/admin-auth';
 import { requireServiceRole } from '@/lib/supabase';
 import { sanitisePhotographyGradeConfig, validatePhotographyGradeConfig } from '@/lib/photography-grade-config';
-import { defaultMasterGradationMatrix, defaultPhotographyFrameCatalogue, defaultPhotographyProfitEngine, sanitiseMasterGradationMatrix, sanitisePhotographyFrameCatalogue, sanitisePhotographyProfitEngine, validateMasterGradation } from '@/lib/photography-master-gradation';
+import { calculateMasterGradationPrice, defaultPhotographyFrameCatalogue, defaultPhotographyProfitEngine, getMasterFormatsForSubstrate, sanitiseMasterGradationMatrix, sanitisePhotographyFrameCatalogue, sanitisePhotographyProfitEngine, validateMasterGradation } from '@/lib/photography-master-gradation';
 import { effectiveDiscountSettings, isDiscountCurrentlyActive } from '@/lib/photography-commerce';
 
 export const runtime = 'nodejs';
@@ -65,24 +65,87 @@ export async function POST(request) {
   try {
     const body = await request.json().catch(() => ({}));
     const supabase = requireServiceRole();
-    if (body.action === 'save_grade' || body.action === 'save_frame' || body.action === 'save_frame_catalogue' || body.action === 'save_vendor_costs') {
+    if (body.action === 'save_grade' || body.action === 'save_host_earning' || body.action === 'save_frame' || body.action === 'save_frame_catalogue' || body.action === 'save_vendor_costs') {
       const { data: current, error: currentError } = await supabase.from('photography_global_settings').select('photography_master_gradation_matrix,photography_profit_engine,photography_frame_catalogue').eq('id', 1).maybeSingle();
       if (currentError) throw currentError;
       const matrix = sanitiseMasterGradationMatrix(current?.photography_master_gradation_matrix);
       const profit = sanitisePhotographyProfitEngine(current?.photography_profit_engine);
       const frames = sanitisePhotographyFrameCatalogue(current?.photography_frame_catalogue);
       const updatedAt = new Date().toISOString();
+      if (body.action === 'save_host_earning') {
+        const substrateKey = String(body.substrateKey || '');
+        const sizeKey = String(body.sizeKey || '');
+        const formatKey = String(body.formatKey || '');
+        const amount = Number(body.hostEarning);
+        if (!['grade_1','grade_2','grade_2_canvas','grade_3','grade_4'].includes(substrateKey)) throw new Error('Choose a valid photography grade.');
+        if (!Number.isFinite(amount) || amount < 0 || amount > 10000000) throw new Error('Enter a valid non-negative Host earning amount.');
+        const allowedFormat = getMasterFormatsForSubstrate(substrateKey).some((row) => row.key === formatKey);
+        if (!allowedFormat) throw new Error('Choose a presentation available for this photography grade.');
+        const selectedGrade = matrix.find((row) => row.key === substrateKey);
+        const selectedSize = selectedGrade?.sizes?.find((row) => row.key === sizeKey);
+        if (!selectedGrade || !selectedSize) throw new Error('Choose a valid size for this photography grade.');
+        if (selectedSize.costs?.[formatKey] === null || selectedSize.costs?.[formatKey] === undefined || selectedSize.costs?.[formatKey] === '') {
+          throw new Error('This size and presentation has no saved PhotoStop vendor cost and cannot be priced.');
+        }
+
+        // Compare against the unedited baseline residual. Saving the displayed default
+        // amount therefore preserves the exact current baseline price (including the
+        // two protected Grade II Canvas prices) rather than forcing a rounding change.
+        const baselineMatrix = matrix.map((row) => row.key !== substrateKey ? row : ({
+          ...row,
+          sizes: row.sizes.map((size) => {
+            if (size.key !== sizeKey) return size;
+            const hostEarningOverrides = { ...(size.host_earning_overrides || {}) };
+            delete hostEarningOverrides[formatKey];
+            return { ...size, host_earning_overrides: hostEarningOverrides };
+          }),
+        }));
+        const baselineQuote = calculateMasterGradationPrice({
+          matrix: baselineMatrix,
+          artistBaseFee: 1000,
+          substrateKey,
+          sizeKey,
+          formatKey,
+          discountPercent: 0,
+          experienceYears15Plus: false,
+        });
+        const nextMatrix = matrix.map((row) => row.key !== substrateKey ? row : ({
+          ...row,
+          sizes: row.sizes.map((size) => {
+            if (size.key !== sizeKey) return size;
+            const hostEarningOverrides = { ...(size.host_earning_overrides || {}) };
+            if (Math.abs(amount - Number(baselineQuote.host_profit_before_discount)) < 0.01) delete hostEarningOverrides[formatKey];
+            else hostEarningOverrides[formatKey] = Math.round(amount * 100) / 100;
+            return { ...size, host_earning_overrides: hostEarningOverrides };
+          }),
+        }));
+        const { error } = await supabase.from('photography_global_settings').update({ photography_master_gradation_matrix: nextMatrix, updated_at: updatedAt }).eq('id', 1);
+        if (error) throw error;
+        return NextResponse.json({
+          ok: true,
+          masterMatrix: nextMatrix,
+          substrateKey,
+          sizeKey,
+          formatKey,
+          savedHostEarning: amount,
+          message: `${selectedGrade.label} · ${selectedSize.label} · ${formatKey.replaceAll('_', ' ')} Host earning saved and locked. Only this portfolio variant has been updated.`,
+        });
+      }
       if (body.action === 'save_grade') {
         const key = String(body.key || '');
         if (!['grade_1','grade_2','grade_2_canvas','grade_3','grade_4'].includes(key)) throw new Error('Choose a valid photography grade.');
-        const markup = Number(body.markupPercent);
-        if (!Number.isFinite(markup) || markup < 0 || markup > 300) throw new Error('Host Profit Markup must be between 0% and 300%.');
         if (typeof body.active !== 'boolean') throw new Error('Choose whether this grade is active.');
-        profit.markups[key] = markup;
+        // Keep accepting the legacy markup field from older clients, but the current
+        // Host Vault interface no longer exposes or changes percentage-based pricing.
+        if (body.markupPercent !== undefined) {
+          const markup = Number(body.markupPercent);
+          if (!Number.isFinite(markup) || markup < 0 || markup > 300) throw new Error('Legacy Host profit setting is invalid.');
+          profit.markups[key] = markup;
+        }
         const nextMatrix = matrix.map((row) => row.key === key ? { ...row, active: body.active, grade_locked: true } : row);
-        const { error } = await supabase.from('photography_global_settings').update({ photography_master_gradation_matrix: nextMatrix, photography_profit_engine: profit, updated_at: updatedAt }).eq('id', 1);
+        const { error } = await supabase.from('photography_global_settings').update({ photography_master_gradation_matrix: nextMatrix, ...(body.markupPercent !== undefined ? { photography_profit_engine: profit } : {}), updated_at: updatedAt }).eq('id', 1);
         if (error) throw error;
-        return NextResponse.json({ ok: true, key, markupPercent: markup, active: body.active, profitEngine: profit, masterMatrix: nextMatrix, message: `${key.replaceAll('_',' ').toUpperCase()} saved and locked. Storefront pricing has been recalculated.` });
+        return NextResponse.json({ ok: true, key, active: body.active, profitEngine: profit, masterMatrix: nextMatrix, message: `${key.replaceAll('_',' ').toUpperCase()} saved and locked.` });
       }
       if (body.action === 'save_frame' || body.action === 'save_frame_catalogue') {
         const category = String(body.category || '');
