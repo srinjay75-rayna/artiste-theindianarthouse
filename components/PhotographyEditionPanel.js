@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ShoppingBag, ShieldCheck } from 'lucide-react';
+import FrameVisualizer from '@/components/FrameVisualizer';
+import { fitPhotographWithinSizeCap, formatPrintDimensions } from '@/lib/photography-ratio';
 
 const money = (value) => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }).format(Number(value || 0));
 const DIMENSION = (value) => { if (String(value || '').trim().toUpperCase() === 'A4') return { width:8.27, height:11.69 }; const match = String(value || '').match(/(\d+(?:\.\d+)?)\s*[×x]\s*(\d+(?:\.\d+)?)/i); return match ? { width:Number(match[1]), height:Number(match[2]) } : { width:0, height:0 }; };
@@ -95,6 +97,8 @@ export default function PhotographyEditionPanel({ painting, onAdd, onBuy, showPu
   const formats = size?.formats || [];
   const format = formats.find((row) => row.key === selectedFormat) || formats.find((row) => row.available) || null;
   const dimension = DIMENSION(selectedVariant);
+  const fittedPrint = fitPhotographWithinSizeCap(photoAspectRatio, dimension.width, dimension.height);
+  const actualPrintSize = fittedPrint || (dimension.width && dimension.height ? { width:dimension.width, height:dimension.height, label:formatPrintDimensions(dimension.width, dimension.height) } : null);
   const isCanvasFloatingPresentation = selectedSubstrate === 'grade_2_canvas' && selectedFormat === 'gallery_wrap_floating_frame';
   const needsFrame = ['print_1_frame','margin_2_frame'].includes(selectedFormat) || isCanvasFloatingPresentation;
   const frameCategory = isCanvasFloatingPresentation ? 'floating_canvas' : 'standard';
@@ -169,8 +173,12 @@ export default function PhotographyEditionPanel({ painting, onAdd, onBuy, showPu
     edition_grade_name:substrate.label,
     edition_size:selectedVariant,
     edition_size_option:selectedSizeKey,
-    edition_width_inches:dimension.width,
-    edition_height_inches:dimension.height,
+    edition_width_inches:actualPrintSize?.width || dimension.width,
+    edition_height_inches:actualPrintSize?.height || dimension.height,
+    edition_size_cap:selectedVariant,
+    edition_actual_size:actualPrintSize?.label || selectedVariant,
+    edition_actual_width_inches:actualPrintSize?.width || dimension.width,
+    edition_actual_height_inches:actualPrintSize?.height || dimension.height,
     edition_limit:editionLimit || undefined,
     photo_aspect_ratio:photoAspectRatio,
     substrate_specs:substrate.specs,
@@ -229,33 +237,28 @@ export default function PhotographyEditionPanel({ painting, onAdd, onBuy, showPu
           </div>
         )}
 
-        {photoAspectRatio && (
-          <div className="mt-3 rounded-xl border border-[#B88746]/45 bg-[#FBF7EF] p-3" role="note" aria-label="Print size recommendation based on original photograph ratio">
-            <p className="text-[9px] font-bold uppercase tracking-[.17em] text-[#8B6847]">
-              Artiste™ proportion recommendation
+        <div className="mt-3 rounded-xl border border-[#B88746]/45 bg-[#FBF7EF] p-3" role="note" aria-label="Photograph aspect ratio and final print dimensions">
+          <p className="text-[9px] font-bold uppercase tracking-[.17em] text-[#8B6847]">
+            A note on photograph proportions &amp; print dimensions
+          </p>
+          <p className="mt-1 text-[10px] leading-5 text-muted">
+            Photographs may be captured in 4:5, 5:4, 4:3, 3:4, 9:16 or 16:9 proportions. Your selected catalogue size is the maximum print envelope, not a requirement to stretch the image to fill it. Artiste™ calculates the largest print that fits within your chosen dimensions while preserving the original photograph ratio. The image is never stretched or cropped to force a different ratio.
+          </p>
+          {photoAspectRatio && actualPrintSize ? (
+            <>
+              <p className="mt-2 text-sm font-semibold text-[#24332C]">
+                This photograph is captured at {photoAspectRatio}. Your selected size limit is {selectedVariant}; the photograph will be supplied at {actualPrintSize.label}.
+              </p>
+              <p className="mt-1 text-[10px] leading-5 text-muted">
+                This is the nearest full-image fit within the selected size limit. Your selected catalogue size and its displayed price remain unchanged.
+              </p>
+            </>
+          ) : (
+            <p className="mt-2 text-[10px] leading-5 text-muted">
+              The original capture ratio for this photograph is not available in the listing. Its final dimensions must be confirmed from the original file before printing; the image will not be stretched or cropped to force a different ratio.
             </p>
-            {ratioRecommendation ? (
-              <>
-                <p className="mt-1 text-sm font-semibold text-[#24332C]">
-                  Your photograph is {photoAspectRatio}. We recommend {ratioRecommendation.variant} to preserve its original proportions.
-                </p>
-                <p className="mt-1 text-[10px] leading-5 text-muted">
-                  {ratioRecommendation.rotated ? 'This print size can be oriented to match the photograph’s landscape or portrait direction. ' : ''}
-                  We have highlighted this size for you. You remain free to choose any other available size.
-                </p>
-              </>
-            ) : (
-              <>
-                <p className="mt-1 text-sm font-semibold text-[#24332C]">
-                  Your photograph’s original ratio is {photoAspectRatio}.
-                </p>
-                <p className="mt-1 text-[10px] leading-5 text-muted">
-                  There is no exact matching size in the current standard size list. To preserve the complete photograph without cropping, choose a larger size with the 2&quot; Margin + 1&quot; Frame option; its white archival mat provides the additional space around the image. You may choose whichever presentation you prefer.
-                </p>
-              </>
-            )}
-          </div>
-        )}
+          )}
+        </div>
 
         {loading && (
           <p className="mt-3 text-xs text-muted">
@@ -379,27 +382,80 @@ export default function PhotographyEditionPanel({ painting, onAdd, onBuy, showPu
             </div>
 
             {frameRequired && (
-              <div className="mt-4 rounded-xl border border-[#D5C5AA] bg-white/70 p-3">
-                <label className="eyebrow block" htmlFor={`frame-finish-${painting.id}`}>04 · SELECT FRAME FINISH</label>
+              <div className="mt-5">
+                <p className="eyebrow">04 · SELECT THE EXACT FRAME FINISH</p>
+                <p className="mt-1 text-[10px] leading-5 text-muted">
+                  Compare the Host-uploaded frame reference photographs below. Images are shown at a larger viewing size without changing the original reference files. Your chosen finish is recorded on your order and production instructions.
+                </p>
+
                 {visibleFrames.length ? (
-                  <select
-                    id={`frame-finish-${painting.id}`}
-                    className="field mt-2 w-full"
-                    value={selectedFrameId}
-                    onChange={(event) => setSelectedFrameId(event.target.value)}
-                  >
-                    <option value="">Choose a Host-approved {isCanvasFloatingPresentation ? 'floating-frame' : 'standard frame'} finish</option>
-                    {visibleFrames.map((frame) => <option key={frame.id} value={frame.id}>{frame.name}</option>)}
-                  </select>
+                  <div className="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-2">
+                    {visibleFrames.map((frame) => (
+                      <button
+                        key={frame.id}
+                        type="button"
+                        aria-pressed={selectedFrameId === frame.id}
+                        onClick={() => setSelectedFrameId(frame.id)}
+                        className={`group overflow-hidden rounded-2xl border text-left transition-all duration-200 ${selectedFrameId === frame.id ? 'border-[#B88746] bg-[#F7F1E8] shadow-[0_0_0_2px_rgba(184,135,70,.18),0_12px_26px_rgba(47,38,29,.12)]' : 'border-[#D5C5AA] bg-white/80 hover:border-[#8B6847] hover:bg-white hover:shadow-[0_9px_22px_rgba(47,38,29,.10)]'}`}
+                      >
+                        <div className="flex h-[250px] items-center justify-center bg-[#E8DDCA] p-2 sm:h-[280px] sm:p-3">
+                          {frame.image_url ? (
+                            <img
+                              src={frame.image_url}
+                              alt={`${frame.name} frame finish reference`}
+                              className="block h-full w-full object-contain object-center transition-transform duration-200 group-hover:scale-[1.025]"
+                              loading="lazy"
+                              decoding="async"
+                            />
+                          ) : (
+                            <span className="flex h-full w-full items-center justify-center rounded-lg border border-dashed border-[#B88746] bg-[#F7F1E8] px-3 text-center text-xs text-muted">
+                              Reference photo not uploaded
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="flex items-center justify-between gap-3 p-3 sm:p-4">
+                          <div className="min-w-0">
+                            <span className="block text-sm font-semibold text-[#24332C]">
+                              {frame.name}
+                            </span>
+                            <span className="mt-1 block text-[10px] text-muted">
+                              {isCanvasFloatingPresentation ? 'Canvas floating-frame finish' : 'Standard frame finish'}
+                            </span>
+                          </div>
+                          <span
+                            className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full border text-xs ${selectedFrameId === frame.id ? 'border-[#2F4239] bg-[#2F4239] text-white' : 'border-[#B8AA96] bg-white text-transparent'}`}
+                            aria-hidden="true"
+                          >
+                            ✓
+                          </span>
+                        </div>
+                      </button>
+                    ))}
+                  </div>
                 ) : (
-                  <p className="mt-2 text-xs leading-5 text-muted">Frame finishes will be selectable here when the Host publishes the frame catalogue.</p>
+                  <p className="mt-2 rounded-lg bg-white/70 p-3 text-xs text-muted">
+                    Frame selections will appear here once the Host publishes reference photographs in the Frame Gallery.
+                  </p>
                 )}
-                <p className="mt-2 text-[10px] leading-5 text-muted">Your selected finish is recorded for production. The original photograph is not resized, rotated, recoloured, or placed inside a simulated frame preview.</p>
               </div>
             )}
 
-            {ratioRecommendation && (
-              <p className="mt-4 rounded-xl bg-white/70 px-3 py-2 text-[10px] leading-5 text-muted">Recommended size: <b className="text-[#2F4239]">{ratioRecommendation.variant}</b> · based on the original photograph ratio. The original image is shown without a simulated frame or altered proportions.</p>
+            {Number(substrate.grade) === 2 && sourceImageUrl && (
+              <div className="mt-5">
+                <p className="eyebrow mb-2">LIVE PRESENTATION PREVIEW</p>
+                <FrameVisualizer
+                  image={sourceImageUrl}
+                  title={painting.title}
+                  grade={substrate.grade}
+                  frameFinish={selectedFrame}
+                  presentationFormat={selectedFormat}
+                  substrateLabel={substrate.name}
+                  sizeLabel={selectedVariant}
+                  customWidth={dimension.width}
+                  customHeight={dimension.height}
+                />
+              </div>
             )}
 
             <section className="mt-5 rounded-xl bg-[#F9F4EA] p-4" aria-label="Selected edition price summary">
@@ -410,8 +466,13 @@ export default function PhotographyEditionPanel({ painting, onAdd, onBuy, showPu
 
               <h4 className="mt-2 font-display text-xl">{substrate.name}</h4>
               <p className="mt-1 text-xs text-muted">
-                {selectedVariant} · {selectedFormatLabel}
+                Selected size limit: {selectedVariant} · {selectedFormatLabel}
               </p>
+              {photoAspectRatio && actualPrintSize && (
+                <p className="mt-1 text-xs font-semibold text-[#2F4239]">
+                  Final photograph dimensions: {actualPrintSize.label} · original ratio {photoAspectRatio}
+                </p>
+              )}
               <p className="mt-1 text-xs leading-5 text-muted">
                 {substrate.description || substrate.specs}
               </p>

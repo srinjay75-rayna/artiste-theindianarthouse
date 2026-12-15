@@ -6,6 +6,7 @@ import { photographyPartnerForGrade, validatePhotographyPartner } from '@/lib/ph
 import { calculatePartnerPackingCharge, resolvePartnerParcelDimensions } from '@/lib/packing';
 import { getUserFromRequest } from '@/lib/auth-server';
 import { PHOTOGRAPHY_SIZE_OPTIONS, photographyGrade } from '@/lib/photography-pricing';
+import { fitPhotographWithinSizeCap } from '@/lib/photography-ratio';
 import { calculatePhotographySizePricing, calculateSovereignPhotographyPricing, validateGradeOneArtistFee } from '@/lib/pricingEngine';
 import { applyConfiguredPhotographyRetail, effectiveDiscountSettings, effectiveHostProfitOverrides, isDiscountCurrentlyActive, isPhotographyGradePurchasable } from '@/lib/photography-commerce';
 import { calculateMasterGradationPrice, sanitiseMasterGradationMatrix } from '@/lib/photography-master-gradation';
@@ -43,7 +44,7 @@ export async function POST(request) {
 
     const supabase = requireServiceRole();
     const { data: paintings, error } = await supabase.from('paintings')
-      .select('id,title,price,dimensions,artwork_width_in,artwork_height_in,artwork_width_cm,artwork_height_cm,framed_status,weight_kg,length_cm,breadth_cm,height_cm,artist_id,artist_name,category,artist_fee_grade_1,grade_1_artist_fee,print_lab_managed,is_sold,is_approved,stock_quantity,delivery_format,delivery_format_other,packing_mode,ganesh_packing_waived,host_profit_markup_pct,presentation_options')
+      .select('id,title,price,dimensions,artwork_width_in,artwork_height_in,artwork_width_cm,artwork_height_cm,framed_status,weight_kg,length_cm,breadth_cm,height_cm,artist_id,artist_name,category,artist_fee_grade_1,grade_1_artist_fee,photo_aspect_ratio,print_lab_managed,is_sold,is_approved,stock_quantity,delivery_format,delivery_format_other,packing_mode,ganesh_packing_waived,host_profit_markup_pct,presentation_options')
       .in('id', ids).eq('is_sold', false).eq('is_approved', true).gt('stock_quantity', 0);
     if (error) throw error;
     if (!paintings || paintings.length !== ids.length) return NextResponse.json({ error: 'One or more artworks are sold or no longer available.' }, { status: 409 });
@@ -106,7 +107,8 @@ export async function POST(request) {
             const exactLabel = exactSizeById.get(String(painting.id)) || masterSize.variants?.[0] || masterSize.label;
             const dimensions = parseExactPhotographyDimensions(exactLabel);
             if (!dimensions) throw new Error('Choose exact artwork dimensions before calculating courier rates.');
-            const width = dimensions.width; const height = dimensions.height;
+            const fittedDimensions = fitPhotographWithinSizeCap(painting.photo_aspect_ratio, dimensions.width, dimensions.height);
+            const width = fittedDimensions?.width || dimensions.width; const height = fittedDimensions?.height || dimensions.height;
             const canvas = substrateKey === 'grade_2_canvas';
             const basePackageGrade = substrateKey === 'grade_2_canvas' ? 3 : (grade.grade === 3 ? 2 : grade.grade);
             const packageGrade = photographyGrade(basePackageGrade);
@@ -132,9 +134,12 @@ export async function POST(request) {
                 packingCostsByGradeSize: globalCommerce?.photography_packing_costs_by_grade_size || {},
               }), commerceSettings, grade.grade, sizeOption, activeDiscountPercent);
               const selectedSize = PHOTOGRAPHY_SIZE_OPTIONS.find((size) => size.key === sizeOption);
+              const fittedDimensions = fitPhotographWithinSizeCap(painting.photo_aspect_ratio, selectedSize.width_inches, selectedSize.height_inches);
+              const printWidth = fittedDimensions?.width || selectedSize.width_inches;
+              const printHeight = fittedDimensions?.height || selectedSize.height_inches;
               const baseArea = ({ 1: 12 * 18, 2: 16 * 24, 3: 24 * 36, 4: 36 * 48 })[grade.grade];
               const framed = grade.grade === 2 || grade.grade === 4;
-              selectedPackage = { ...grade.package, weight: Math.max(1, Math.round(grade.package.weight * Math.sqrt((selectedSize.width_inches * selectedSize.height_inches) / baseArea) * 1000) / 1000), length_cm: Math.ceil(Math.max(selectedSize.width_inches, selectedSize.height_inches) * 2.54 + (framed ? 18 : 8)), breadth_cm: Math.ceil(Math.min(selectedSize.width_inches, selectedSize.height_inches) * 2.54 + (framed ? 18 : 8)) };
+              selectedPackage = { ...grade.package, weight: Math.max(1, Math.round(grade.package.weight * Math.sqrt((printWidth * printHeight) / baseArea) * 1000) / 1000), length_cm: Math.ceil(Math.max(printWidth, printHeight) * 2.54 + (framed ? 18 : 8)), breadth_cm: Math.ceil(Math.min(printWidth, printHeight) * 2.54 + (framed ? 18 : 8)) };
             }
           }
           if (!photographyPrice) throw new Error(`The Photographer has not configured a valid price for “${painting.title}”.`);

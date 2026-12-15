@@ -14,6 +14,7 @@ import { calculateMasterGradationPrice, sanitiseMasterGradationMatrix, sanitiseP
 import { calculatePaintingDiscountedPrice, effectivePaintingDiscountSettings } from '@/lib/painting-commerce';
 import { applyCuratedBundleDiscounts } from '@/lib/bundle-discounts';
 import { applyHostCoupon } from '@/lib/coupon-discounts';
+import { fitPhotographWithinSizeCap, formatPrintDimensions } from '@/lib/photography-ratio';
 
 export const runtime = 'nodejs';
 
@@ -80,7 +81,7 @@ export async function POST(request) {
     const [{ data: profile, error: profileError }, { data: paintings, error: paintingError }] = await Promise.all([
       supabase.from('profiles').select('*').eq('id', user.id).maybeSingle(),
       supabase.from('paintings')
-        .select('id,title,medium,dimensions,artwork_width_in,artwork_height_in,artwork_width_cm,artwork_height_cm,price,weight_kg,length_cm,breadth_cm,height_cm,image_url,is_sold,is_approved,stock_quantity,artist_id,artist_name,category,edition_details,print_details,description,framed_status,certificate_id,gallery_images,high_res_storage_path,master_storage_paths,delivery_format,delivery_format_other,packing_mode,ganesh_packing_waived,artist_fee_grade_1,grade_1_artist_fee,print_lab_managed,host_profit_markup_pct,presentation_options')
+        .select('id,title,medium,dimensions,artwork_width_in,artwork_height_in,artwork_width_cm,artwork_height_cm,price,weight_kg,length_cm,breadth_cm,height_cm,image_url,is_sold,is_approved,stock_quantity,artist_id,artist_name,category,edition_details,print_details,description,framed_status,certificate_id,photo_aspect_ratio,gallery_images,high_res_storage_path,master_storage_paths,delivery_format,delivery_format_other,packing_mode,ganesh_packing_waived,artist_fee_grade_1,grade_1_artist_fee,print_lab_managed,host_profit_markup_pct,presentation_options')
         .in('id', ids).eq('is_sold', false).gt('stock_quantity', 0).eq('is_approved', true),
     ]);
     if (profileError) throw profileError;
@@ -178,6 +179,15 @@ export async function POST(request) {
             if (!approvedSize) throw new Error('Choose an approved size from the current photography rate card.');
             selectedWidth = approvedSize.width_inches; selectedHeight = approvedSize.height_inches;
           }
+          const selectedSizeCapLabel = frameMeta.sizeLabel || (selectedWidth && selectedHeight ? formatPrintDimensions(selectedWidth, selectedHeight) : '');
+          const fittedPrintDimensions = selectedWidth && selectedHeight
+            ? fitPhotographWithinSizeCap(painting.photo_aspect_ratio, selectedWidth, selectedHeight)
+            : null;
+          if (fittedPrintDimensions) {
+            selectedWidth = fittedPrintDimensions.width;
+            selectedHeight = fittedPrintDimensions.height;
+          }
+          const finalPrintSizeLabel = selectedWidth && selectedHeight ? formatPrintDimensions(selectedWidth, selectedHeight) : selectedSizeCapLabel;
           const requestedFrame = photographyFrameById.get(String(painting.id)) || {};
           let approvedFinishes = [];
           if (substrateKey) {
@@ -194,7 +204,7 @@ export async function POST(request) {
           const needsFrame = substrateKey ? ['print_1_frame','margin_2_frame','gallery_wrap_floating_frame'].includes(presentationFormat) : [2,4,5].includes(grade.grade);
           if (needsFrame && (!selectedFrame || selectedFrame.active === false)) throw new Error('Choose an active Host-approved frame finish with a reference photo before checkout.');
           const selectedGrade = substrateKey
-            ? { ...grade, grade:masterSubstrate.grade, name:masterSubstrate.name, label:masterSubstrate.label, substrate:masterSubstrate.specs, framing:presentationFormat, size:frameMeta.sizeLabel || '', copy:masterSubstrate.specs, edition:grade.edition }
+            ? { ...grade, grade:masterSubstrate.grade, name:masterSubstrate.name, label:masterSubstrate.label, substrate:masterSubstrate.specs, framing:presentationFormat, size:finalPrintSizeLabel || '', size_cap:selectedSizeCapLabel || '', copy:masterSubstrate.specs, edition:grade.edition }
             : { ...grade, ...(gradeConfig || {}), copy:gradeConfig?.description || grade.copy, substrate:gradeConfig?.substrate || grade.substrate, framing:gradeConfig?.framing || grade.framing, name:gradeConfig?.name || grade.name, size:gradeConfig?.sizes?.find((size) => String(size.key) === String(sizeOption))?.size || (grade.grade === 5 ? (sizeOption === 'large' ? '36 × 54 Inches' : '24 × 36 Inches') : `${selectedWidth} × ${selectedHeight} Inches`) };
           let selectedPackage = grade.package;
           if (grade.grade <= 4 && selectedWidth && selectedHeight) {
@@ -225,7 +235,7 @@ export async function POST(request) {
             length_cm: selectedPackage.length_cm, breadth_cm: selectedPackage.breadth_cm, height_cm: selectedPackage.height_cm,
             artist_name: artist.artist_name, creator_role: 'Photographer', is_founding_artist: false,
             commission_rate: 0, print_lab_managed: true, packing_mode: 'self', photographyPricing: pricing, selectedPhotographyGrade: selectedGrade,
-            photographySizeOption: sizeOption, photographyWidth: selectedWidth, photographyHeight: selectedHeight, photographyFrameFinish: selectedFrame || null, photographySubstrateKey: substrateKey, photographyPresentationFormat: presentationFormat, photographyExactSizeLabel: frameMeta.sizeLabel || '',
+            photographySizeOption: sizeOption, photographyWidth: selectedWidth, photographyHeight: selectedHeight, photographyFrameFinish: selectedFrame || null, photographySubstrateKey: substrateKey, photographyPresentationFormat: presentationFormat, photographyExactSizeLabel: finalPrintSizeLabel || selectedSizeCapLabel || '', photographySizeCapLabel: selectedSizeCapLabel || '',
             pickup_pincode: printPin, pickup_location: shiprocketPickup.pickupLocation,
             pickup_city: partner.city, pickup_state: partner.state,
             dispatchSnapshot: {
@@ -354,7 +364,7 @@ export async function POST(request) {
           dimensions: item.dimensions || '', weight_kg: Number(item.weight_kg || 0),
           length_cm: Number(item.length_cm || 0), breadth_cm: Number(item.breadth_cm || 0), height_cm: Number(item.height_cm || 0),
           edition_grade: item.selectedPhotographyGrade?.grade || null,
-          edition_grade_name: item.selectedPhotographyGrade?.name || '', edition_size: item.photographyExactSizeLabel || item.selectedPhotographyGrade?.size || '',
+          edition_grade_name: item.selectedPhotographyGrade?.name || '', edition_size: item.photographyExactSizeLabel || item.selectedPhotographyGrade?.size || '', edition_size_cap: item.photographySizeCapLabel || item.selectedPhotographyGrade?.size_cap || '',
           edition_size_option: item.photographySizeOption || null,
           frame_finish_id: item.photographyFrameFinish?.id || '', frame_finish_name: item.photographyFrameFinish?.name || '', frame_finish_color: item.photographyFrameFinish?.color || '', frame_finish_image_url: item.photographyFrameFinish?.image_url || '', frame_catalogue_category: item.photographyFrameFinish?.category || '', photography_substrate_key: item.photographySubstrateKey || '', photography_presentation_format: item.photographyPresentationFormat || '',
           edition_limit: item.selectedPhotographyGrade?.edition || null,
@@ -433,6 +443,7 @@ export async function POST(request) {
         edition_grade: isPhotographerPrint ? painting.selectedPhotographyGrade.grade : null,
         edition_grade_name: isPhotographerPrint ? painting.selectedPhotographyGrade.name : '',
         edition_size: isPhotographerPrint ? (painting.photographyExactSizeLabel || painting.selectedPhotographyGrade.size) : '',
+        edition_size_cap: isPhotographerPrint ? (painting.photographySizeCapLabel || painting.selectedPhotographyGrade.size_cap || '') : '',
         edition_size_option: isPhotographerPrint ? (painting.photographySizeOption || null) : null,
         edition_width_inches: isPhotographerPrint ? (painting.photographyWidth || null) : null,
         edition_height_inches: isPhotographerPrint ? (painting.photographyHeight || null) : null,
