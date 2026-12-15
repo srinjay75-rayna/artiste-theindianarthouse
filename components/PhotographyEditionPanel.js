@@ -2,7 +2,6 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ShoppingBag, ShieldCheck } from 'lucide-react';
-import FrameVisualizer from '@/components/FrameVisualizer';
 import { fitPhotographWithinSizeCap, formatPrintDimensions } from '@/lib/photography-ratio';
 
 const money = (value) => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }).format(Number(value || 0));
@@ -438,23 +437,6 @@ export default function PhotographyEditionPanel({ painting, onAdd, onBuy, showPu
                     Frame selections will appear here once the Host publishes reference photographs in the Frame Gallery.
                   </p>
                 )}
-              </div>
-            )}
-
-            {Number(substrate.grade) === 2 && sourceImageUrl && (
-              <div className="mt-5">
-                <p className="eyebrow mb-2">LIVE PRESENTATION PREVIEW</p>
-                <FrameVisualizer
-                  image={sourceImageUrl}
-                  title={painting.title}
-                  grade={substrate.grade}
-                  frameFinish={selectedFrame}
-                  presentationFormat={selectedFormat}
-                  substrateLabel={substrate.name}
-                  sizeLabel={selectedVariant}
-                  customWidth={dimension.width}
-                  customHeight={dimension.height}
-                />
               </div>
             )}
 
