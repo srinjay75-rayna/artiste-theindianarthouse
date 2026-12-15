@@ -17,15 +17,16 @@ export const runtime = 'nodejs';
 
 function parseExactPhotographyDimensions(value) {
   const label = String(value || '').trim();
-  if (/^A4$/i.test(label)) return { width: 8.27, height: 11.69 };
+  if (/^A4\b/i.test(label)) return { width: 8.27, height: 11.69 };
+  if (/^A3\b/i.test(label)) return { width: 11.69, height: 16.54 };
   const match = label.match(/(\d+(?:\.\d+)?)\s*[×x]\s*(\d+(?:\.\d+)?)/i);
   return match ? { width: Number(match[1]), height: Number(match[2]) } : null;
 }
 
 export async function POST(request) {
   try {
-    const user = await getUserFromRequest(request, { accountType: 'customer' });
-    const rate = await enforceRateLimit(request, { scope: `shipping-rates:${user.id}`, limit: 24, windowSeconds: 5 * 60 });
+    const user = await getUserFromRequest(request, { optional: true, accountType: 'customer' });
+    const rate = await enforceRateLimit(request, { scope: 'shipping-rates', ...(user?.id ? { identifier: user.id } : {}), limit: 24, windowSeconds: 5 * 60 });
     if (!rate.allowed) return rateLimitJsonResponse(NextResponse, rate, 'You have requested delivery quotes too frequently. Please try again in a few minutes.');
     const body = await readJsonBody(request, 16 * 1024);
     const rawItems = Array.isArray(body.items) ? body.items.slice(0, 21) : [];

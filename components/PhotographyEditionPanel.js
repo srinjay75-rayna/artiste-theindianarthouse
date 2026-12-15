@@ -5,7 +5,7 @@ import { ShoppingBag, ShieldCheck } from 'lucide-react';
 import { fitPhotographWithinSizeCap, formatPrintDimensions } from '@/lib/photography-ratio';
 
 const money = (value) => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }).format(Number(value || 0));
-const DIMENSION = (value) => { if (String(value || '').trim().toUpperCase() === 'A4') return { width:8.27, height:11.69 }; const match = String(value || '').match(/(\d+(?:\.\d+)?)\s*[×x]\s*(\d+(?:\.\d+)?)/i); return match ? { width:Number(match[1]), height:Number(match[2]) } : { width:0, height:0 }; };
+const DIMENSION = (value) => { const label = String(value || '').trim(); if (/^A4\b/i.test(label)) return { width:8.27, height:11.69 }; if (/^A3\b/i.test(label)) return { width:11.69, height:16.54 }; const match = label.match(/(\d+(?:\.\d+)?)\s*[×x]\s*(\d+(?:\.\d+)?)/i); return match ? { width:Number(match[1]), height:Number(match[2]) } : { width:0, height:0 }; };
 
 function ratioValue(value) {
   const match = String(value || '').trim().match(/^(\d+(?:\.\d+)?):(\d+(?:\.\d+)?)$/);

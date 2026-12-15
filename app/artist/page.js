@@ -120,7 +120,6 @@ const artworkBlank = {
   capture_year: '',
   camera_capture_notes: '',
   photo_orientation: '',
-  edition_cap: '30',
   video_urls: '',
   presentation_mode: 'single',
   unframed_price: '',
@@ -1081,12 +1080,25 @@ export default function ArtistPage() {
           setUploadProgress({ percent: Math.max(0, Math.min(100, Number(progress.percent || 0))), label: progress.label || 'Uploading artwork…' });
         });
       }
-      const payload = {
-        ...draft,
-        gallery_images: paintingEditGalleryImages,
-        uploads,
-      };
-      if (artist?.creator_role === 'Photographer') delete payload.price;
+      const payload = artist?.creator_role === 'Photographer'
+        ? {
+            title: draft.title,
+            description: draft.description,
+            photo_aspect_ratio: draft.photo_aspect_ratio,
+            series_collection: draft.series_collection,
+            capture_location: draft.capture_location,
+            capture_year: draft.capture_year,
+            photo_orientation: draft.photo_orientation,
+            camera_capture_notes: draft.camera_capture_notes,
+            video_urls: draft.video_urls,
+            gallery_images: paintingEditGalleryImages,
+            uploads,
+          }
+        : {
+            ...draft,
+            gallery_images: paintingEditGalleryImages,
+            uploads,
+          };
       const result = await api(`/api/artist/paintings/${painting.id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
@@ -1122,7 +1134,6 @@ export default function ArtistPage() {
       capture_year: painting.capture_year == null ? '' : String(painting.capture_year),
       camera_capture_notes: painting.camera_capture_notes || '',
       photo_orientation: painting.photo_orientation || '',
-      edition_cap: painting.edition_cap == null ? '' : String(painting.edition_cap),
       video_urls: Array.isArray(painting.video_urls) ? painting.video_urls.join('\n') : '',
       presentation_options: painting.presentation_options && Array.isArray(painting.presentation_options.options) ? JSON.parse(JSON.stringify(painting.presentation_options)) : null,
       framed_status: painting.framed_status === 'Framed' || painting.delivery_format === PAINTING_FRAMED_FORMAT ? 'Framed' : 'Unframed',
@@ -1422,7 +1433,6 @@ export default function ArtistPage() {
                           <label className="label">Year Captured<input className="field mt-1" type="number" min="1800" max="3000" value={form.capture_year} onChange={(event) => setForm((current) => ({ ...current, capture_year: event.target.value }))} placeholder="Year" /></label>
                           <label className="label">Orientation<select className="field mt-1" value={form.photo_orientation} onChange={(event) => setForm((current) => ({ ...current, photo_orientation: event.target.value }))}><option value="">Select orientation</option><option value="portrait">Portrait</option><option value="landscape">Landscape</option><option value="square">Square</option><option value="panoramic">Panoramic</option></select></label>
                           <label className="label sm:col-span-2">Camera / Capture Notes<textarea className="field mt-1 min-h-20" maxLength={1000} value={form.camera_capture_notes} onChange={(event) => setForm((current) => ({ ...current, camera_capture_notes: event.target.value }))} placeholder="Camera body, lens, exposure or capture process (optional)" /></label>
-                          <label className="label">Edition Cap<input className="field mt-1" type="number" min="1" max="10000" value={form.edition_cap} onChange={(event) => setForm((current) => ({ ...current, edition_cap: event.target.value }))} /></label>
                         </div>
                         <label className="label">Optional video links · one HTTPS URL per line<textarea className="field mt-1 min-h-20" maxLength={10000} value={form.video_urls} onChange={(event) => setForm((current) => ({ ...current, video_urls: event.target.value }))} placeholder="https://…" /></label>
                         <label className="label">High-Resolution / Preview Photos
@@ -1581,9 +1591,12 @@ export default function ArtistPage() {
                             <input type="radio" name="packing_mode" className="mt-1" checked={form.packing_mode === 'self'} onChange={() => setForm((current) => ({ ...current, packing_mode: 'self' }))} />
                             <span><b className="block text-sm">I will pack this artwork myself</b><small className="text-xs text-muted">Your declared self-packing cost is added separately at checkout and recovered 100% by you.</small></span>
                           </label>
-                          <label className={`flex cursor-pointer items-start gap-3 rounded-xl border p-3 ${form.packing_mode === 'partner' ? 'border-[#8D6B4F] bg-[#F7F0E7]' : 'border-[#e6ddd1] bg-white'}`}>
-                            <input type="radio" name="packing_mode" className="mt-1" checked={form.packing_mode === 'partner'} onChange={() => setForm((current) => ({ ...current, packing_mode: 'partner' }))} />
-                            <span><b className="block text-sm">Ganesh Packers and Movers <span className="ml-2 inline-flex items-center rounded-full bg-[#F5EBD9] px-2 py-0.5 text-[10px] font-bold text-[#815D2D]">★★★★★ 4.9/5 · Rated 4.9 out of 5</span></b></span>
+                          <label className={`flex cursor-pointer items-start gap-3 rounded-xl border p-3 transition-colors ${form.packing_mode === 'partner' ? 'border-[#2F4239] bg-[#F7F2E7] ring-1 ring-[#2F4239]/15 shadow-sm' : 'border-[#B88746]/55 bg-[#F7F2E7]/75 hover:border-[#B88746]'}`}>
+                            <input type="radio" name="packing_mode" className="mt-1 accent-[#2F4239]" checked={form.packing_mode === 'partner'} onChange={() => setForm((current) => ({ ...current, packing_mode: 'partner' }))} />
+                            <span className="min-w-0 flex-1">
+                              <b className="block text-sm text-[#2F4239]">Ganesh Packers and Movers <span className="ml-2 inline-flex items-center whitespace-nowrap rounded-full border border-[#B88746]/45 bg-[#F1E6D3] px-2.5 py-1 text-[10px] font-bold text-[#74552D]">★★★★★ 4.9/5 · Rated 4.9 out of 5</span></b>
+                              <small className="mt-1 block text-[10px] leading-4 text-[#6B6255]">Selected by Artiste™ for museum-grade protective packing and secure art transit.</small>
+                            </span>
                           </label>
                         </div>
                       </section>
@@ -1615,12 +1628,12 @@ export default function ArtistPage() {
                         <input className="field mt-1" type="number" min="0" max="1000000" step="0.01" value={form.self_packing_cost} onChange={(event) => setForm((current) => ({ ...current, self_packing_cost: event.target.value }))} />
                         <small className="mt-1 block text-muted">₹0 by default. This amount is added separately to the artwork selling price and recovered 100% by you.</small>
                       </label>}
-                      <section className="rounded-2xl border border-[#D5C5AA] bg-[#FAF7F0] p-4">
-                        <p className="text-xs leading-6 text-[#51483F]">Your artwork selling price (excluding packing cost) is split <b>{Math.round(artistShareRate * 100)}% Artist / {Math.round(artistCommissionRate * 100)}% Platform</b> ({artist?.is_founding_artist ? 'Founding Artist' : 'Standard Artist'}). Any self-packing cost entered above is added separately and 100% recovered by you.</p>
+                      <section className="overflow-hidden rounded-2xl border border-[#B88746]/70 bg-[#F7F2E7] p-4 shadow-[0_8px_24px_rgba(77,59,35,0.07)]">
+                        <p className="border-b border-[#B88746]/45 pb-3 text-xs leading-6 text-[#51483F]">Your artwork selling price (excluding packing cost) is split <b>{Math.round(artistShareRate * 100)}% Artist / {Math.round(artistCommissionRate * 100)}% Platform</b> ({artist?.is_founding_artist ? 'Founding Artist' : 'Standard Artist'}). Any self-packing cost entered above is added separately and 100% recovered by you.</p>
                         <div className="mt-3 grid gap-2 sm:grid-cols-3">
-                          <div><span className="block text-[9px] font-bold uppercase tracking-wider text-muted">Artist share</span><b className="font-display text-xl">{money(previewArtistTotal)}</b><small className="block text-[10px] text-muted">Includes 100% self-packing recovery</small></div>
-                          <div><span className="block text-[9px] font-bold uppercase tracking-wider text-muted">Platform commission</span><b className="font-display text-xl">{money(previewPlatformShare)}</b><small className="block text-[10px] text-muted">Artwork selling price only</small></div>
-                          <div><span className="block text-[9px] font-bold uppercase tracking-wider text-muted">Collector total</span><b className="font-display text-xl">{money(previewArtworkPrice + previewSelfPackingCost)}</b><small className="block text-[10px] text-muted">Before courier charges</small></div>
+                          <div className="rounded-xl border border-[#2F4239] bg-[#2F4239] p-3 text-[#F7F2E7]"><span className="block text-[9px] font-bold uppercase tracking-[.14em] text-[#E6D4B2]">Artist share</span><b className="mt-1 block font-display text-2xl">{money(previewArtistTotal)}</b><small className="mt-1 block text-[10px] leading-4 text-[#E5E7DF]">Includes 100% self-packing recovery</small></div>
+                          <div className="rounded-xl border border-[#D6C6A9] bg-white/75 p-3"><span className="block text-[9px] font-bold uppercase tracking-[.14em] text-[#78684F]">Platform commission</span><b className="mt-1 block font-display text-xl text-[#3E463F]">{money(previewPlatformShare)}</b><small className="mt-1 block text-[10px] leading-4 text-muted">Artwork selling price only</small></div>
+                          <div className="rounded-xl border border-[#D6C6A9] bg-white/75 p-3"><span className="block text-[9px] font-bold uppercase tracking-[.14em] text-[#78684F]">Collector total</span><b className="mt-1 block font-display text-xl text-[#3E463F]">{money(previewArtworkPrice + previewSelfPackingCost)}</b><small className="mt-1 block text-[10px] leading-4 text-muted">Before courier charges</small></div>
                         </div>
                       </section>
 
@@ -1949,11 +1962,23 @@ export default function ArtistPage() {
                                     />
                                   </label>
 
-                                  {artist?.creator_role === 'Photographer' && <label className="label">Original Photograph Aspect Ratio (Width : Height)
-                                    <input className="field mt-1" type="text" required inputMode="decimal" pattern="\d+(?:\.\d+)?:\d+(?:\.\d+)?" value={paintingEditForm.photo_aspect_ratio || ''} onChange={(event) => setPaintingEditForm((current) => ({ ...current, photo_aspect_ratio: event.target.value.replace(/\s/g, '') }))} placeholder="e.g. 2:3, 3:2, 4:3 or 1:1" />
-                                    <small className="mt-1 block text-muted">Enter the original photograph ratio. This is shown to collectors as a size recommendation; it does not restrict their choice.</small>
-                                  </label>}
-                                  {artist?.creator_role === 'Photographer' && <div className="grid gap-3 sm:grid-cols-2"><label className="label">Series / Collection<input className="field mt-1" maxLength={160} value={paintingEditForm.series_collection || ''} onChange={(event) => setPaintingEditForm((current) => ({ ...current, series_collection: event.target.value }))}/></label><label className="label">Location Captured<input className="field mt-1" maxLength={180} value={paintingEditForm.capture_location || ''} onChange={(event) => setPaintingEditForm((current) => ({ ...current, capture_location: event.target.value }))}/></label><label className="label">Year Captured<input className="field mt-1" type="number" min="1800" max="3000" value={paintingEditForm.capture_year || ''} onChange={(event) => setPaintingEditForm((current) => ({ ...current, capture_year: event.target.value }))}/></label><label className="label">Orientation<select className="field mt-1" value={paintingEditForm.photo_orientation || ''} onChange={(event) => setPaintingEditForm((current) => ({ ...current, photo_orientation: event.target.value }))}><option value="">Select orientation</option><option value="portrait">Portrait</option><option value="landscape">Landscape</option><option value="square">Square</option><option value="panoramic">Panoramic</option></select></label><label className="label">Edition Cap<input className="field mt-1" type="number" min="1" max="10000" value={paintingEditForm.edition_cap || ''} onChange={(event) => setPaintingEditForm((current) => ({ ...current, edition_cap: event.target.value }))}/></label><label className="label sm:col-span-2">Camera / Capture Notes<textarea className="field mt-1 min-h-20" maxLength={1000} value={paintingEditForm.camera_capture_notes || ''} onChange={(event) => setPaintingEditForm((current) => ({ ...current, camera_capture_notes: event.target.value }))}/></label></div>}
+                                  {artist?.creator_role === 'Photographer' ? (
+                                    <div className="grid gap-3">
+                                      <label className="label">Original Photograph Aspect Ratio (Width : Height)
+                                        <input className="field mt-1" type="text" required inputMode="decimal" pattern="\d+(?:\.\d+)?:\d+(?:\.\d+)?" value={paintingEditForm.photo_aspect_ratio || ''} onChange={(event) => setPaintingEditForm((current) => ({ ...current, photo_aspect_ratio: event.target.value.replace(/\s/g, '') }))} placeholder="e.g. 2:3, 3:2, 4:3 or 1:1" />
+                                        <small className="mt-1 block text-muted">Enter the original photograph ratio. This is shown to collectors as a size recommendation; it does not restrict their choice.</small>
+                                      </label>
+                                      <div className="grid gap-3 sm:grid-cols-2">
+                                        <label className="label">Series / Collection<input className="field mt-1" maxLength={160} value={paintingEditForm.series_collection || ''} onChange={(event) => setPaintingEditForm((current) => ({ ...current, series_collection: event.target.value }))}/></label>
+                                        <label className="label">Location Captured<input className="field mt-1" maxLength={180} value={paintingEditForm.capture_location || ''} onChange={(event) => setPaintingEditForm((current) => ({ ...current, capture_location: event.target.value }))}/></label>
+                                        <label className="label">Year Captured<input className="field mt-1" type="number" min="1800" max="3000" value={paintingEditForm.capture_year || ''} onChange={(event) => setPaintingEditForm((current) => ({ ...current, capture_year: event.target.value }))}/></label>
+                                        <label className="label">Orientation<select className="field mt-1" value={paintingEditForm.photo_orientation || ''} onChange={(event) => setPaintingEditForm((current) => ({ ...current, photo_orientation: event.target.value }))}><option value="">Select orientation</option><option value="portrait">Portrait</option><option value="landscape">Landscape</option><option value="square">Square</option><option value="panoramic">Panoramic</option></select></label>
+                                        <label className="label sm:col-span-2">Camera / Capture Notes<textarea className="field mt-1 min-h-20" maxLength={1000} value={paintingEditForm.camera_capture_notes || ''} onChange={(event) => setPaintingEditForm((current) => ({ ...current, camera_capture_notes: event.target.value }))}/></label>
+                                      </div>
+                                      <label className="label">Optional video links · one HTTPS URL per line<textarea className="field mt-1 min-h-20" maxLength={10000} value={paintingEditForm.video_urls || ''} onChange={(event) => setPaintingEditForm((current) => ({ ...current, video_urls: event.target.value }))}/></label>
+                                    </div>
+                                  ) : (
+                                    <>
                                   <label className="label">Optional video links · one HTTPS URL per line<textarea className="field mt-1 min-h-20" maxLength={10000} value={paintingEditForm.video_urls || ''} onChange={(event) => setPaintingEditForm((current) => ({ ...current, video_urls: event.target.value }))}/></label>
 
                                   <div className="grid gap-2 sm:grid-cols-2">
@@ -2071,12 +2096,14 @@ export default function ArtistPage() {
                                         />
                                       </label>
                                     )}
-                                    {artist?.creator_role !== 'Photographer' && <section className="rounded-xl border border-[#D5C5AA] bg-[#FAF7F0] p-3 sm:col-span-2">
-                                      <p className="text-xs leading-5 text-[#51483F]">Your artwork selling price (excluding packing cost) is split <b>{Math.round(artistShareRate * 100)}% Artist / {Math.round(artistCommissionRate * 100)}% Platform</b> ({artist?.is_founding_artist ? 'Founding Artist' : 'Standard Artist'}). Any self-packing cost entered above is added separately and 100% recovered by you.</p>
-                                      <div className="mt-2 grid grid-cols-3 gap-2 text-xs"><div><span className="block text-[9px] uppercase tracking-wider text-muted">Artist payout</span><b>{money(editArtistPayout)}</b></div><div><span className="block text-[9px] uppercase tracking-wider text-muted">Platform</span><b>{money(editPlatformPayout)}</b></div><div><span className="block text-[9px] uppercase tracking-wider text-muted">Collector total</span><b>{money(editArtworkPrice + editSelfPackingCost)}</b></div></div>
+                                    {artist?.creator_role !== 'Photographer' && <section className="overflow-hidden rounded-xl border border-[#B88746]/70 bg-[#F7F2E7] p-3 shadow-sm sm:col-span-2">
+                                      <p className="border-b border-[#B88746]/45 pb-2 text-xs leading-5 text-[#51483F]">Your artwork selling price (excluding packing cost) is split <b>{Math.round(artistShareRate * 100)}% Artist / {Math.round(artistCommissionRate * 100)}% Platform</b> ({artist?.is_founding_artist ? 'Founding Artist' : 'Standard Artist'}). Any self-packing cost entered above is added separately and 100% recovered by you.</p>
+                                      <div className="mt-2 grid grid-cols-3 gap-2 text-xs"><div className="rounded-lg bg-[#2F4239] p-2 text-[#F7F2E7]"><span className="block text-[9px] font-bold uppercase tracking-wider text-[#E6D4B2]">Artist share</span><b className="mt-1 block">{money(editArtistPayout)}</b></div><div className="rounded-lg border border-[#D6C6A9] bg-white/75 p-2"><span className="block text-[9px] font-bold uppercase tracking-wider text-[#78684F]">Platform commission</span><b className="mt-1 block text-[#3E463F]">{money(editPlatformPayout)}</b></div><div className="rounded-lg border border-[#D6C6A9] bg-white/75 p-2"><span className="block text-[9px] font-bold uppercase tracking-wider text-[#78684F]">Collector total</span><b className="mt-1 block text-[#3E463F]">{money(editArtworkPrice + editSelfPackingCost)}</b></div></div>
                                     </section>}
 
                                   </div>
+                                    </>
+                                  )}
 
                                   <div className="grid gap-2">
 

@@ -3,18 +3,13 @@
 import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  ArrowUpRight,
   Camera,
-  Mail,
-  MessageCircle,
   PackageCheck,
   Palette,
-  Phone,
   Send,
   Sparkles,
   X,
 } from 'lucide-react';
-import siteConfig from '@/lib/siteConfig';
 
 const MAX_SENT_TURNS = 16;      // turns sent to /api/chat for context
 const MAX_KEPT_TURNS = 60;      // turns kept on screen
@@ -58,7 +53,7 @@ function clientFallback(message) {
   if (/\b(delivery|shiprocket|shipping|courier)\b/.test(q)) {
     return 'Live Shiprocket rates are calculated at checkout from the creator’s pickup PIN to your delivery PIN. Courier updates appear in My Orders after dispatch.';
   }
-  return 'I’m having a little trouble connecting right now. Please try again in a moment, or reach our team on WhatsApp or email below.';
+  return 'I’m having a little trouble connecting right now. Please try again in a moment.';
 }
 
 // Turns internal routes mentioned by Rayna into client-side links so the
@@ -119,10 +114,6 @@ export default function ChatWidget({ supportPhones = [] }) {
   const listRef = useRef(null);
   const inputRef = useRef(null);
   const farewellTimerRef = useRef(null);
-
-  const whatsappUrl = `https://wa.me/${siteConfig.whatsappNumber}?text=${encodeURIComponent('Hello Artiste™ Support, I need help with: ')}`;
-  const emailUrl = `mailto:${siteConfig.supportEmail}?subject=${encodeURIComponent('Artiste™ — Gallery Support')}`;
-  const phones = (supportPhones.length ? supportPhones : [siteConfig.phoneNumber]).filter(Boolean);
 
   const clearFarewellTimer = useCallback(() => {
     if (farewellTimerRef.current) {
@@ -302,7 +293,7 @@ export default function ChatWidget({ supportPhones = [] }) {
               </span>
               <span className="min-w-0">
                 <b className="block truncate font-serif text-xl leading-none">Rayna</b>
-                <small className="mt-1.5 block truncate text-[10px] uppercase tracking-[.14em] text-[#D7C5B1]" aria-live="polite">
+                <small className="mt-1.5 block whitespace-nowrap text-[9px] uppercase tracking-[.1em] text-[#D7C5B1]" aria-live="polite">
                   {sending ? 'Rayna is typing...' : 'Artiste™ AI Assistant'}
                 </small>
               </span>
@@ -391,18 +382,6 @@ export default function ChatWidget({ supportPhones = [] }) {
               </button>
             </form>
 
-            <div className="mt-2.5 flex items-center justify-between gap-2 border-t border-[#E7DDD0] pt-2.5">
-              <span className="text-[10px] text-[#8A7E72]">Speak to our team</span>
-              <div className="flex flex-wrap justify-end gap-2">
-                {phones.map((phone, index) => <a key={`${phone}-${index}`} href={`tel:${String(phone).replace(/[^+\d]/g, '')}`} className="inline-flex items-center gap-1 rounded-full bg-[#EEE7DE] px-2.5 py-1.5 text-[10px] font-bold text-[#74503F]"><Phone size={11} /> {phone}</a>)}
-                <a href={whatsappUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 rounded-full bg-[#E8F0E5] px-2.5 py-1.5 text-[10px] font-bold text-[#46634A]"><MessageCircle size={11} /> WhatsApp</a>
-                <a href={emailUrl} className="inline-flex items-center gap-1 rounded-full bg-[#EEE7DE] px-2.5 py-1.5 text-[10px] font-bold text-[#74503F]"><Mail size={11} /> Email</a>
-              </div>
-            </div>
-            <div className="mt-2 flex items-center justify-between">
-              <Link href="/shipping-returns" onClick={closeChat} className="inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-[.12em] text-[#A6722E] hover:underline">Shipping &amp; Returns <ArrowUpRight size={11} /></Link>
-              <span className="text-[9px] text-[#A69A8D]">{mode === 'gemini' ? 'Rayna · AI host' : 'Rayna · Gallery assistant'}</span>
-            </div>
           </div>
         </section>
       )}

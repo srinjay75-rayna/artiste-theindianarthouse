@@ -67,7 +67,7 @@ export async function GET(request) {
         const { data: activated, error: activateError } = await supabase.from('artists').update({ approved: true, is_approved: true }).eq('id', artist.id).eq('is_suspended', false).select('*').single();
         if (activateError) throw activateError;
         artist = activated;
-        const { error: paintingsError } = await supabase.from('paintings').update({ is_approved: true, artist_name: artist.artist_name, avatar_url: artist.avatar_url || artist.profile_photo_url || '' }).eq('artist_id', artist.id).eq('is_sold', false);
+        const { error: paintingsError } = await supabase.from('paintings').update({ is_approved: true, artist_name: artist.artist_name, avatar_url: artist.profile_photo_url || artist.avatar_url || '' }).eq('artist_id', artist.id).eq('is_sold', false);
         if (paintingsError) throw paintingsError;
       }
     }
@@ -76,7 +76,7 @@ export async function GET(request) {
         const { commission_rate: _commissionRate, approval_tier: _approvalTier, artist_share: _artistShare, platform_share: _platformShare, ...photographerArtist } = artist;
         artist = photographerArtist;
       }
-      artist = { ...artist, avatar_url: artist.avatar_url || artist.profile_photo_url || '' };
+      artist = { ...artist, avatar_url: artist.profile_photo_url || artist.avatar_url || '' };
       if (creatorRole === 'Photographer' && artist.signature_storage_path) {
         const { data: signedSignature } = await supabase.storage.from('coa-assets').createSignedUrl(artist.signature_storage_path, 60 * 60);
         artist.signature_preview_url = signedSignature?.signedUrl || '';
@@ -132,7 +132,7 @@ export async function POST(request) {
     if (!(await isArtistFoundingApproved(supabase, existing))) {
       return NextResponse.json({ error: 'Locked — This section will only open once Artiste™ approves your Founding Artist application.' }, { status: 403 });
     }
-    let profilePhotoUrl = existing.avatar_url || existing.profile_photo_url || '';
+    let profilePhotoUrl = existing.profile_photo_url || existing.avatar_url || '';
     if (photoPath) {
       if (!new RegExp(`^${user.id}/[a-f0-9-]{36}\\.(jpg|png|webp|avif)$`, 'i').test(photoPath)) return NextResponse.json({ error: 'The profile photo upload path is invalid.' }, { status: 400 });
       const folder = photoPath.slice(0, photoPath.lastIndexOf('/'));
@@ -202,7 +202,7 @@ export async function POST(request) {
       : data.is_approved
         ? 'Your Artist studio is active. You can publish artwork immediately.'
         : 'Artist profile saved. Your studio is active; bank details can be added later from Studio Profile.';
-    return NextResponse.json({ artist: { ...data, avatar_url: data.avatar_url || data.profile_photo_url || '' }, message }, { status: 201 });
+    return NextResponse.json({ artist: { ...data, avatar_url: data.profile_photo_url || data.avatar_url || '' }, message }, { status: 201 });
   } catch (error) {
     if (uploaded) { try { await requireServiceRole().storage.from('artist-profiles').remove([uploaded]); } catch {} }
     return NextResponse.json({ error: error.message || 'Could not save Artist profile.' }, { status: 400 });
