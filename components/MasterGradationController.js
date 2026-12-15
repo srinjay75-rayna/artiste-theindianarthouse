@@ -230,6 +230,42 @@ export default function MasterGradationController() {
     }
   };
 
+  const copyFrameToFloatingCanvas = async (frame) => {
+    if (!frame?.image_url || frame.active === false) return;
+    const current = frames.floating_canvas || [];
+    if (current.some((entry) => entry.image_url === frame.image_url)) {
+      setError('This image is already present in the Grade II Canvas Floating-Frame Catalogue.');
+      return;
+    }
+    if (current.length >= 30) {
+      setError('The floating-frame catalogue has reached its 30-option limit.');
+      return;
+    }
+    const id = `canvas-float-copy-${window.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`}`;
+    const copiedFrame = {
+      id,
+      name: `${String(frame.name || 'Canvas Floating Finish').trim().slice(0, 76)} · Canvas`,
+      image_url: frame.image_url,
+      active: true,
+    };
+    setBusy(`copy-${id}`); setError(''); setNotice('');
+    try {
+      const response = await hostFetch('/api/owner/photography-grades', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'save_frame', category: 'floating_canvas', frame: copiedFrame }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || 'Could not copy this image into the floating-frame catalogue.');
+      setFrames(data.frameCatalogue || { ...frames, floating_canvas: [...current, { ...copiedFrame, category: 'floating_canvas' }] });
+      setNotice('Existing uploaded image copied to the Grade II Canvas Floating-Frame Catalogue and saved.');
+    } catch (copyError) {
+      setError(copyError.message || 'Could not copy this image into the floating-frame catalogue.');
+    } finally {
+      setBusy('');
+    }
+  };
+
   const saveFrameCategory = async (category) => {
     const categoryFrames = (frames[category] || []).map((frame) => ({
       id: frame.id,
@@ -284,7 +320,7 @@ export default function MasterGradationController() {
               <label className="mt-2 flex items-center gap-2 text-xs font-semibold"><input type="checkbox" checked={Boolean(active)} onChange={(event) => setFrameDrafts((current) => ({ ...current, [frame.id]: { ...current[frame.id], active: event.target.checked } }))}/> Active</label>
               <label className="label mt-2">REAL FRAME CORNER REFERENCE PHOTO<input type="file" accept="image/jpeg,image/png,image/webp" className="mt-1 block w-full text-[10px]" disabled={busy === `upload-${frame.id}`} onChange={(event) => { uploadFrame(category, frame.id, event.target.files?.[0]); event.target.value = ''; }}/></label>
             </>}
-            <div className="mt-3 flex items-center justify-between gap-2">{rowEditing ? <><button type="button" className="action-btn" onClick={() => {
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-2">{rowEditing ? <><button type="button" className="action-btn" onClick={() => {
               if (frame.is_new) setFrames((current) => ({ ...current, [category]: current[category].filter((row) => row.id !== frame.id) }));
               setEditingFrames((current) => { const next = { ...current }; delete next[frame.id]; return next; });
               setFrameDrafts((current) => { const next = { ...current }; delete next[frame.id]; return next; });
@@ -292,7 +328,7 @@ export default function MasterGradationController() {
               setEditingCategories((current) => ({ ...current, [category]: true, [category === 'standard' ? 'floating_canvas' : 'standard']: false }));
               setEditingGrades({}); setEditingExpense(false); setEditingFrames({ [frame.id]: true });
               setFrameDrafts({ [frame.id]: { name: frame.name, image_url: frame.image_url || '', active: frame.active !== false } });
-            }}>EDIT</button></>}</div>
+            }}>EDIT</button>{category === 'standard' && frame.image_url && frame.active !== false && <button type="button" className="action-btn" disabled={Boolean(busy)} onClick={() => copyFrameToFloatingCanvas(frame)}>{busy.startsWith('copy-') ? 'COPYING…' : 'COPY TO CANVAS FLOATING'}</button>}</>}</div>
           </article>;
         })}
         <button type="button" onClick={() => addFrameOption(category)} className="flex min-h-[208px] flex-col items-center justify-center rounded-xl border-2 border-dashed border-[#B88746]/70 bg-[#F7F0E4]/70 p-5 text-center transition-colors hover:border-[#24332C] hover:bg-[#EFE4D1]">
@@ -333,6 +369,14 @@ export default function MasterGradationController() {
     </div>
     {notice && <p role="status" className="mt-3 rounded-xl bg-green-50 p-3 text-xs text-green-800">{notice}</p>}{error && <p role="alert" className="mt-3 rounded-xl bg-red-50 p-3 text-xs text-red-800">{error}</p>}
 
+    <section id="host-managed-frame-galleries" className="mt-4 rounded-2xl border border-[#CFC0A8] bg-[#FAF5EB] p-4">
+      <h3 className="font-display text-2xl text-[#24332C]">Host-Managed Frame Galleries</h3>
+      <p className="mt-1 text-[10px] leading-5 text-muted">Standard frame finishes apply to Print + 1" Frame and 2" Margin + 1" Frame. Grade II 400 GSM canvas has a separate Gallery Wrap + Floating Frame option and floating-finish gallery; standard and floating frame catalogues are managed independently.</p>
+      {categoryCard('standard', 'All-Grades Standard Framing Catalogue', 'Standard frame finishes · available for Print + 1" Frame and 2" Margin + 1" Frame across Grades I–IV and Grade II Canvas.')}
+      {categoryCard('floating_canvas', 'Grade II Canvas Floating-Frame Catalogue', 'Separate canvas floating-frame finishes · shown only for Grade II Canvas → Gallery Wrap + Floating Frame. Add the finish, upload its reference photo, then Save & Lock.')}
+      <p className="mt-3 rounded-xl border border-[#D5C5AA] bg-white/70 p-3 text-[10px] leading-5 text-muted">The two galleries are separate. Images in the standard gallery do not automatically appear for canvas floating frames. Use “Copy to Canvas Floating” on a saved standard image to reuse it, or add a new floating-frame option and upload its reference photo.</p>
+    </section>
+
     <section className="mt-4 rounded-2xl border border-[#CFC0A8] bg-[#FAF5EB] p-4">
       <div className="flex flex-wrap items-start justify-between gap-3"><div><h3 className="font-display text-xl text-[#24332C]">Gloves &amp; Certificates Monthly Expense</h3><p className="mt-1 text-[10px] leading-5 text-muted">Recorded as an operating expense in the Host Profit &amp; Loss statement. It is not included in artwork selling prices.</p></div><div className="flex items-center gap-2"><span className="rounded-full bg-[#24332C] px-2.5 py-1 text-[8px] font-bold tracking-[.14em] text-[#FAF5EB]">{editingExpense ? 'EDITING' : 'LOCKED'}</span><button type="button" className="action-btn" onClick={() => { if (editingExpense) { setExpenseDraft({ gloves: String(expense.white_gloves_expense), certificates: String(expense.gold_foil_certificates_expense) }); setEditingExpense(false); } else { setExpenseDraft({ gloves: String(expense.white_gloves_expense), certificates: String(expense.gold_foil_certificates_expense) }); setEditingExpense(true); setEditingGrades({}); setEditingCategories({ standard: false, floating_canvas: false }); setEditingFrames({}); setFrameDrafts({}); } }}>{editingExpense ? 'CANCEL' : 'EDIT'}</button></div></div>
       <div className="mt-3 grid gap-3 sm:grid-cols-[minmax(180px,.7fr)_1fr_1fr] sm:items-end"><label className="label">Month &amp; Year<input type="month" className="field mt-1" value={expenseMonth} onChange={(event) => setExpenseMonth(event.target.value)} /></label><div className="rounded-xl bg-white/75 p-3"><p className="text-[9px] font-bold uppercase tracking-wider text-muted">White Art-Handling Gloves Expense (₹)</p>{editingExpense ? <input className="field mt-2" type="number" min="0" step="0.01" value={expenseDraft.gloves} onChange={(event) => setExpenseDraft((value) => ({ ...value, gloves: event.target.value }))}/> : <p className="mt-2 font-display text-2xl">{money(expense.white_gloves_expense)}</p>}</div><div className="rounded-xl bg-white/75 p-3"><p className="text-[9px] font-bold uppercase tracking-wider text-muted">Gold-Foil Certificates Expense (₹)</p>{editingExpense ? <input className="field mt-2" type="number" min="0" step="0.01" value={expenseDraft.certificates} onChange={(event) => setExpenseDraft((value) => ({ ...value, certificates: event.target.value }))}/> : <p className="mt-2 font-display text-2xl">{money(expense.gold_foil_certificates_expense)}</p>}</div></div>
@@ -372,9 +416,6 @@ export default function MasterGradationController() {
       </article>;
     })}</div>
 
-    <h3 className="mt-6 font-display text-2xl">Host-Managed Frame Galleries</h3>
-    <p className="mt-1 text-[10px] leading-5 text-muted">Standard frame finishes apply to Print + 1" Frame and 2" Margin + 1" Frame. Grade II 400 GSM canvas has a separate Gallery Wrap + Floating Frame option and floating-finish gallery; standard frame choices remain separate.</p>
-    {categoryCard('standard', 'All-Grades Standard Framing Catalogue', '10 standard frame finishes · available for Print + 1" Frame and 2" Margin + 1" Frame across Grades I–IV and Grade II Canvas.')}
 
     <div className="mt-5 rounded-xl bg-[#EEE5D8] p-3"><p className="text-[10px] leading-5 text-[#51483F]">Selling price is shown separately from its components. Artist payout and PhotoStop vendor cost are deducted from the selling price; the remaining amount is Host earning. Active discounts reduce the customer price and Host earning, not the artist payout or vendor cost. Each portfolio variant has an independent Host earning amount. A saved Host earning affects only its matching grade, size and presentation; every other variant keeps its saved selling price. Photographer fees continue to follow the saved Grade I base fee and the 1 : 2 : 3 : 5 Grade I–IV payout ratio. Gloves and certificates remain separate monthly operating expenses.</p></div>
   </section>;

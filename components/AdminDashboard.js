@@ -14,6 +14,7 @@ const blank = { title: '', medium: '', dimensions: '', price: '', weight_kg: '0.
 const workspaceTabs = {
   'Fine-Art Photography': ['Photography Pricing & Releases'],
   'Original Paintings': ['Paintings'],
+  'Host Engine & Operations': ['Packing & Dispatch Partners'],
   'Consolidated Discounts & Offers': ['Discounts & Offers'],
   'Orders, Artists & Vault Ledger': ['Orders', 'Artists', 'Founding Applications', 'Open Creative Entries', 'ACCOUNTS & LEDGER'],
 };
@@ -481,7 +482,7 @@ export default function AdminDashboard() {
             <div className="rounded-2xl bg-white/70 p-4"><p className="eyebrow">Pending artist payouts</p><p className="mt-2 font-display text-2xl">{money(pendingArtistPayouts)}</p><p className="mt-1 text-xs text-muted">After recorded full and partial transfers</p></div>
           </div>
         </section>
-        <div className="mb-4 grid gap-2 sm:grid-cols-2 xl:grid-cols-4" role="tablist" aria-label="Host Vault workspaces">
+        <div className="mb-4 grid gap-2 sm:grid-cols-2 xl:grid-cols-5" role="tablist" aria-label="Host Vault workspaces">
           {workspaceNames.map((name) => <button key={name} type="button" role="tab" aria-selected={workspace === name} onClick={() => chooseWorkspace(name)} className={`min-h-12 rounded-2xl border px-4 py-3 text-left text-xs font-bold uppercase tracking-wider transition-colors duration-200 ${workspace === name ? 'border-[#B88746]/45 bg-[#2F4239] text-[#F7F1E3]' : 'border-[#D5C5AA] bg-[#F9F4EA] text-[#18221D] hover:border-[#A6722E]'}`}>{name}</button>)}
         </div>
         <div className="mb-7 flex flex-wrap items-center gap-2 rounded-2xl border border-[#D5C5AA] bg-[#F9F4EA] p-2">
@@ -504,7 +505,9 @@ export default function AdminDashboard() {
           <section><h2 className="mb-4 font-display text-3xl">All artworks <span className="text-muted">({originalPaintings.length})</span></h2><div className="grid gap-3">
             {originalPaintings.map((p) => <article key={p.id} className="flex gap-3 rounded-2xl border border-[#D5C5AA] bg-[#F9F4EA] p-3"><img src={p.image_url} alt={p.title} className="h-24 w-20 rounded-xl object-cover"/><div className="min-w-0 flex-1"><div className="flex flex-wrap items-center gap-2"><b className="font-display text-xl">{p.title}</b><span className="pill">{p.is_sold ? 'Sold' : 'Available'}</span><span className="pill">{p.is_approved ? 'Approved' : 'Pending'}</span></div><p className="text-xs text-muted">Created by {p.artist_name || 'Artiste™ Studio'} · {money(p.price)}</p><div className="mt-2 flex flex-wrap gap-2"><button className="action-btn" disabled={busy} onClick={() => updatePainting(p, { is_sold: !p.is_sold })}>Mark {p.is_sold ? 'available' : 'sold'}</button><button className="action-btn" disabled={busy} onClick={() => updatePainting(p, { is_approved: !p.is_approved })}>{p.is_approved ? 'Unpublish' : 'Approve'}</button><button className="action-btn danger inline-flex items-center gap-1" disabled={busy} onClick={() => deletePainting(p)}><Trash2 size={13}/> Delete</button></div><ArtworkProfitOverride artworkId={p.id} title={p.title} currentValue={p.host_profit_markup_pct ?? null} creatorRole="Painter" pricingContext={paintingProfitContext(p)}/></div></article>)}
           </div></section>
-        </div><GaneshPartnerSettings refreshKey={refreshVersion}/></>}
+        </div></>}
+
+        {workspace === 'Host Engine & Operations' && tab === 'Packing & Dispatch Partners' && <section className="rounded-3xl border border-[#D5C5AA] bg-[#F9F4EA] p-5 md:p-6"><p className="eyebrow">Host Engine · Partner &amp; Dispatch Control</p><h2 className="mt-1 font-display text-2xl">Ganesh Packers and Movers</h2><p className="mt-1 mb-4 max-w-3xl text-xs leading-5 text-muted">Manage the existing ledger-linked packing partner contact, dispatch address, pickup instructions, WhatsApp and email recipients, and private eligible-painting packing buffer.</p><GaneshPartnerSettings refreshKey={refreshVersion}/></section>}
 
         {workspace === 'Fine-Art Photography' && tab === 'Photography Pricing & Releases' && <MasterGradationController />}
         <OwnerCommerceSettings paintings={paintings} initialView={workspace === 'Consolidated Discounts & Offers' ? 'discounts' : 'photography'} workspaceVisible={workspace === 'Consolidated Discounts & Offers' ? tab === 'Discounts & Offers' : tab === 'Photography Pricing & Releases'} refreshKey={refreshVersion}/>
