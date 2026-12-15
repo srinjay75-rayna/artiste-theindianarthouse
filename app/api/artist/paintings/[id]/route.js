@@ -136,7 +136,7 @@ export async function PATCH(request, { params }) {
       for (const [key, maximum] of [['length_cm', 300], ['breadth_cm', 300], ['height_cm', 300]]) {
         const value = Number(update[key] ?? existing[key]);
         if (!Number.isFinite(value) || value <= 0 || value > maximum) {
-          return NextResponse.json({ error: 'Enter the final outside parcel length, width and depth in centimetres before enabling Ganesh partner packing.' }, { status: 400 });
+          return NextResponse.json({ error: 'Enter the final outside parcel length, width and depth in inches (maximum 118.11 inches per side) before enabling Ganesh partner packing.' }, { status: 400 });
         }
         if (update[key] !== undefined) update[key] = Math.round(value * 10) / 10;
       }

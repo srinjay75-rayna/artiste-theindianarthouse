@@ -13,6 +13,7 @@ import ArtworkReviews from '@/components/ArtworkReviews';
 import ArtworkShareButtons from '@/components/ArtworkShareButtons';
 import InlineArrow from '@/components/InlineArrow';
 import { PHOTOGRAPHY_GRADES } from '@/lib/photography-pricing';
+import { approximatePaperSizeLabel } from '@/lib/standard-paper-size';
 
 const inr = (v) => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }).format(Number(v || 0));
 const dimensionLabel = (artwork) => {
@@ -20,7 +21,9 @@ const dimensionLabel = (artwork) => {
   const heightIn = Number(artwork?.artwork_height_in ?? (artwork?.artwork_height_cm != null ? Number(artwork.artwork_height_cm) / 2.54 : 0));
   if (Number.isFinite(widthIn) && widthIn > 0 && Number.isFinite(heightIn) && heightIn > 0) {
     const format = (value) => String(Number(value.toFixed(2)));
-    return `${format(widthIn)} × ${format(heightIn)} in`;
+    const exact = `${format(widthIn)} × ${format(heightIn)} in`;
+    const paperSize = approximatePaperSizeLabel(widthIn, heightIn);
+    return paperSize ? `${exact} · approx. ${paperSize}` : exact;
   }
   return String(artwork?.dimensions || '');
 };

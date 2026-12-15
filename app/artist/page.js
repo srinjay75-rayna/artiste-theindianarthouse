@@ -32,6 +32,7 @@ import { getBrowserSupabase } from '@/lib/supabase-browser';
 import { compressImageForUpload } from '@/lib/browser-image-compression';
 import { normaliseIndianPhone } from '@/lib/india-address';
 import { PAINTING_FRAMED_FORMAT } from '@/lib/artist-presentation';
+import { approximatePaperSizeLabel } from '@/lib/standard-paper-size';
 
 const ArtistPrivateEarnings = dynamic(
   () => import('@/components/ArtistPrivateEarnings'),
@@ -64,6 +65,19 @@ const formatInches = (value) => {
   const number = Number(value);
   if (!Number.isFinite(number)) return '';
   return String(Number(number.toFixed(2)));
+};
+
+// Artist-facing parcel measurements are entered in inches. Keep the existing
+// database/API contract in centimetres for Shiprocket and packing calculations.
+const centimetresAsInches = (value) => {
+  if (value === '' || value === null || value === undefined) return '';
+  const number = Number(value);
+  return Number.isFinite(number) ? formatInches(number / 2.54) : '';
+};
+const inchesAsCentimetres = (value) => {
+  if (value === '' || value === null || value === undefined) return '';
+  const number = Number(value);
+  return Number.isFinite(number) ? String(Number((number * 2.54).toFixed(2))) : '';
 };
 
 function InlineActionFeedback({ feedback }) {
@@ -1569,7 +1583,7 @@ export default function ArtistPage() {
                           </label>
                           <label className={`flex cursor-pointer items-start gap-3 rounded-xl border p-3 ${form.packing_mode === 'partner' ? 'border-[#8D6B4F] bg-[#F7F0E7]' : 'border-[#e6ddd1] bg-white'}`}>
                             <input type="radio" name="packing_mode" className="mt-1" checked={form.packing_mode === 'partner'} onChange={() => setForm((current) => ({ ...current, packing_mode: 'partner' }))} />
-                            <span><b className="block text-sm">Artiste-arranged partner packing</b><small className="text-xs text-muted">A provisional direct-cost estimate uses published packaging-material prices and a labour benchmark; it is not a written Ganesh quotation. Confirm the partner packing rate before relying on it. Artiste™ adds no packing margin. Standard 5-ply carton estimates cover parcels up to 10 kg. Large framed, rolled/tube, custom or non-standard parcels need a separate quotation. Your artwork must be ready for collection within 72 hours of order confirmation.</small></span>
+                            <span><b className="block text-sm">Ganesh Packers and Movers <span className="ml-2 inline-flex items-center rounded-full bg-[#F5EBD9] px-2 py-0.5 text-[10px] font-bold text-[#815D2D]">★★★★★ 4.9/5 · Rated 4.9 out of 5</span></b><small className="text-xs text-muted">Partner-arranged packing through Ganesh Packers and Movers. A provisional direct-cost estimate uses published packaging-material prices and a labour benchmark; it is not a written partner quotation. Confirm the packing rate before relying on it. Artiste™ adds no packing margin. Standard 5-ply carton estimates cover parcels up to 10 kg. Large framed, rolled/tube, custom or non-standard parcels need a separate quotation. Your artwork must be ready for collection within 72 hours of order confirmation.</small></span>
                           </label>
                         </div>
                       </section>
@@ -1698,18 +1712,19 @@ export default function ArtistPage() {
                             if (selected) setForm((current) => ({ ...current, artwork_width_in: String(selected[0]), artwork_height_in: String(selected[1]) }));
                           }}>
                             <option value="custom">Custom inches</option>
-                            {MARKET_CANVAS_SIZES.map(([width, height]) => <option key={`${width}x${height}`} value={`${width}x${height}`}>{width} × {height} in</option>)}
+                            {MARKET_CANVAS_SIZES.map(([width, height]) => <option key={`${width}x${height}`} value={`${width}x${height}`}>{width} × {height} in{approximatePaperSizeLabel(width, height) ? ` · approx. ${approximatePaperSizeLabel(width, height)}` : ''}</option>)}
                           </select>
                         </label>
                         <div className="mt-3 grid grid-cols-2 gap-3">
                           <label className="label">Width (in)<input className="field mt-1" type="number" min="0.1" max="1000" step="0.01" required value={form.artwork_width_in} onChange={(event) => setForm((current) => ({ ...current, artwork_width_in: event.target.value }))}/></label>
                           <label className="label">Height (in)<input className="field mt-1" type="number" min="0.1" max="1000" step="0.01" required value={form.artwork_height_in} onChange={(event) => setForm((current) => ({ ...current, artwork_height_in: event.target.value }))}/></label>
                         </div>
+                        {approximatePaperSizeLabel(form.artwork_width_in, form.artwork_height_in) && <p className="mt-2 text-[10px] font-medium text-[#2F4239]">Your entered dimensions are close to standard {approximatePaperSizeLabel(form.artwork_width_in, form.artwork_height_in)} paper size. The exact dimensions above remain unchanged.</p>}
                       </section>
 
                       <section className="rounded-2xl border border-[#D5C5AA] bg-white/60 p-4">
                         <p className="eyebrow">Final packed parcel dimensions · courier and packing estimate</p>
-                        <p className="mt-1 text-xs leading-5 text-muted">Measure the outside of the fully protected and boxed parcel—not the artwork. Enter the final parcel length, width and depth in centimetres. The same measurements are used for courier serviceability and the partner's material-cost estimate.</p>
+                        <p className="mt-1 text-xs leading-5 text-muted">Measure the outside of the fully protected and boxed parcel—not the artwork. Enter the final parcel length, width and depth in inches. Courier and packing calculations convert these measurements automatically.</p>
                         <div className="mt-3 grid grid-cols-3 gap-2">
                           {[
                             ['length_cm', 'Length'],
@@ -1717,16 +1732,16 @@ export default function ArtistPage() {
                             ['height_cm', 'Depth'],
                           ].map(([name, label]) => (
                             <label key={name} className="label">
-                              {label} (cm)
+                              {label} (in)
                               <input
                                 className="field mt-1"
                                 type="number"
-                                min="0.1"
-                                max="300"
-                                step="0.1"
+                                min="0.04"
+                                max="118.11"
+                                step="0.01"
                                 required
-                                value={form[name]}
-                                onChange={(e) => setForm((current) => ({ ...current, [name]: e.target.value }))}
+                                value={centimetresAsInches(form[name])}
+                                onChange={(e) => setForm((current) => ({ ...current, [name]: inchesAsCentimetres(e.target.value) }))}
                               />
                             </label>
                           ))}
@@ -1966,13 +1981,14 @@ export default function ArtistPage() {
                                         if (selected) setPaintingEditForm((current) => ({ ...current, artwork_width_in: String(selected[0]), artwork_height_in: String(selected[1]) }));
                                       }}>
                                         <option value="custom">Custom inches</option>
-                                        {MARKET_CANVAS_SIZES.map(([width, height]) => <option key={`${width}x${height}`} value={`${width}x${height}`}>{width} × {height} in</option>)}
+                                        {MARKET_CANVAS_SIZES.map(([width, height]) => <option key={`${width}x${height}`} value={`${width}x${height}`}>{width} × {height} in{approximatePaperSizeLabel(width, height) ? ` · approx. ${approximatePaperSizeLabel(width, height)}` : ''}</option>)}
                                       </select>
                                     </label>
                                     <div className="grid grid-cols-2 gap-2 sm:col-span-2">
                                       <label className="label">Width (in)<input className="field mt-1" type="number" min="0.1" max="1000" step="0.01" required value={paintingEditForm.artwork_width_in || ''} onChange={(event) => setPaintingEditForm((current) => ({ ...current, artwork_width_in: event.target.value }))}/></label>
                                       <label className="label">Height (in)<input className="field mt-1" type="number" min="0.1" max="1000" step="0.01" required value={paintingEditForm.artwork_height_in || ''} onChange={(event) => setPaintingEditForm((current) => ({ ...current, artwork_height_in: event.target.value }))}/></label>
                                     </div>
+                                    {approximatePaperSizeLabel(paintingEditForm.artwork_width_in, paintingEditForm.artwork_height_in) && <p className="text-[10px] font-medium text-[#2F4239] sm:col-span-2">These dimensions are close to standard {approximatePaperSizeLabel(paintingEditForm.artwork_width_in, paintingEditForm.artwork_height_in)} paper size. The exact dimensions remain unchanged.</p>}
 
                                     <label className="label">
                                       Framed / Unframed
@@ -2016,15 +2032,15 @@ export default function ArtistPage() {
                                     <label className="label">Packing choice
                                       <select className="field mt-1" value={paintingEditForm.packing_mode || 'self'} onChange={(e) => setPaintingEditForm((current) => ({ ...current, packing_mode: e.target.value, self_packing_cost: e.target.value === 'self' ? (current.self_packing_cost || '0') : '0' }))}>
                                         <option value="self">I will pack this artwork myself</option>
-                                        <option value="partner">Artiste-arranged partner packing</option>
+                                        <option value="partner">Ganesh Packers and Movers · ★ 4.9/5</option>
                                       </select>
                                       {paintingEditForm.packing_mode === 'partner' && <small className="mt-1 block text-muted">Provisional material-and-labour estimates apply only to supported 5-ply cartons up to 10 kg; these are not Ganesh's confirmed rates. Large framed, rolled/tube, custom or non-standard parcels require a separate partner quotation.</small>}
                                     </label>
                                     {artist?.creator_role !== 'Photographer' && <section className="rounded-xl border border-[#D5C5AA] bg-[#FAF7F1] p-3 sm:col-span-2">
                                       <p className="text-[10px] font-bold uppercase tracking-wider text-[#51483F]">Final packed parcel · outside measurements</p>
-                                      <p className="mt-1 text-xs leading-5 text-muted">Measure after all wrapping and boxing. These are the courier dimensions, not the artwork dimensions. Keep them current before selecting Ganesh partner packing.</p>
+                                      <p className="mt-1 text-xs leading-5 text-muted">Measure after all wrapping and boxing. These are the courier dimensions, not the artwork dimensions. Enter length, width and depth in inches; courier calculations convert them automatically. Keep them current before selecting Ganesh partner packing.</p>
                                       <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">
-                                        {[['length_cm', 'Length (cm)'], ['breadth_cm', 'Width (cm)'], ['height_cm', 'Depth (cm)'], ['weight_kg', 'Packed weight (kg)']].map(([name, label]) => <label key={name} className="label">{label}<input className="field mt-1" type="number" min={name === 'weight_kg' ? '0.2' : '0.1'} max={name === 'weight_kg' ? '200' : '300'} step="0.1" required value={paintingEditForm[name] || ''} onChange={(event) => setPaintingEditForm((current) => ({ ...current, [name]: event.target.value }))}/></label>)}
+                                        {[['length_cm', 'Length (in)'], ['breadth_cm', 'Width (in)'], ['height_cm', 'Depth (in)'], ['weight_kg', 'Packed weight (kg)']].map(([name, label]) => { const isWeight = name === 'weight_kg'; return <label key={name} className="label">{label}<input className="field mt-1" type="number" min={isWeight ? '0.2' : '0.04'} max={isWeight ? '200' : '118.11'} step={isWeight ? '0.1' : '0.01'} required value={isWeight ? (paintingEditForm[name] || '') : centimetresAsInches(paintingEditForm[name])} onChange={(event) => setPaintingEditForm((current) => ({ ...current, [name]: isWeight ? event.target.value : inchesAsCentimetres(event.target.value) }))}/></label>; })}
                                       </div>
                                     </section>}
                                     {artist?.creator_role !== 'Photographer' && paintingEditForm.packing_mode === 'self' && <label className="label">Self-Packing Cost (₹)
