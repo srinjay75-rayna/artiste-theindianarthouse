@@ -322,20 +322,20 @@ export async function POST(request) {
     }
 
     const groups = groupPaintingsByPickup(enrichedPaintings);
-    const liveRateGroups = await getCourierRatesByPickup(enrichedPaintings, destinationPincode, { city: profile.city, state: profile.state });
+    const liveRateGroups = await getCourierRatesByPickup(enrichedPaintings, destinationPincode);
     const requestedSelections = Array.isArray(body.couriers) ? body.couriers : [];
-    if (requestedSelections.length !== groups.length) return NextResponse.json({ error: 'Select one live courier for every Artist pickup location.' }, { status: 400 });
+    if (requestedSelections.length !== groups.length) return NextResponse.json({ error: 'Select one available delivery option for every dispatch location.' }, { status: 400 });
 
     const shipmentRows = [];
     let shippingAmount = 0;
     for (const group of groups) {
       const available = liveRateGroups.find((rateGroup) => rateGroup.groupKey === group.groupKey);
       const selected = requestedSelections.find((choice) => choice.groupKey === group.groupKey);
-      if (!available?.couriers?.length) return NextResponse.json({ error: `No courier or local collection option is available from ${group.artist_name}'s studio. Please contact Artiste™ support.` }, { status: 409 });
+      if (!available?.couriers?.length) return NextResponse.json({ error: `No live courier quote is available for ${group.print_lab_managed ? 'Fine-Art Photography' : group.artist_name}. Refresh delivery rates or contact Artiste™ support.` }, { status: 409 });
       const courier = available.couriers.find((option) => option.courier_company_id === Number(selected?.courierId));
-      if (!courier) return NextResponse.json({ error: `The delivery quote for ${group.artist_name} has expired. Refresh delivery options and choose again.` }, { status: 409 });
+      if (!courier) return NextResponse.json({ error: `The delivery quote for ${group.print_lab_managed ? 'Fine-Art Photography' : group.artist_name} has expired. Refresh delivery options and choose again.` }, { status: 409 });
       if (!Number.isFinite(Number(selected?.quotedRate)) || Math.abs(Number(selected.quotedRate) - courier.rate) > 0.01) {
-        return NextResponse.json({ error: `The courier price for ${group.artist_name} has changed. Refresh shipping rates.` }, { status: 409 });
+        return NextResponse.json({ error: `The courier price for ${group.print_lab_managed ? 'Fine-Art Photography' : group.artist_name} has changed. Refresh shipping rates.` }, { status: 409 });
       }
       shippingAmount = money(shippingAmount + courier.rate);
       const snapshot = group.items[0].dispatchSnapshot || {};
@@ -343,7 +343,7 @@ export async function POST(request) {
         group_key: group.groupKey,
         group_index: group.groupIndex,
         artist_id: group.artist_id,
-        artist_name: group.artist_name,
+        artist_name: group.print_lab_managed ? 'Fine-Art Photography' : group.artist_name,
         dispatch_type: group.print_lab_managed ? 'print_lab' : 'artist',
         pickup_contact_name: snapshot.shiprocket_pickup_contact_name || snapshot.pickup_contact_name || '',
         pickup_phone: snapshot.shiprocket_pickup_phone || snapshot.pickup_phone || '',
@@ -354,7 +354,7 @@ export async function POST(request) {
         pickup_state: snapshot.shiprocket_pickup_state || snapshot.pickup_state || '',
         pickup_pincode: group.pickupPincode,
         pickup_location: group.pickupLocation,
-        pickup_instructions: 'Please contact the Artist / studio using the details below to agree a private collection appointment. Bring your order reference and handle the artwork with care.',
+        pickup_instructions: group.print_lab_managed ? 'Print partner dispatch. Customer collection from the Artist studio is not available for photography.' : 'Please contact the Artist / studio using the details below to agree a private collection appointment. Bring your order reference and handle the artwork with care.',
         payout_info: snapshot.payout_info || {},
         items: group.items.map((item) => ({
           id: item.id, title: item.title, category: item.category || 'Painting',

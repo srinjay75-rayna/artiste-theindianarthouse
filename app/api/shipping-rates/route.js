@@ -38,8 +38,6 @@ export async function POST(request) {
     const formatById = new Map(rawItems.map((item) => [String(item?.paintingId || item?.id || '').trim(), String(item?.photography_presentation_format || '')]));
     const presentationKeyById = new Map(rawItems.map((item) => [String(item?.paintingId || item?.id || '').trim(), String(item?.presentation_key || '').trim().toLowerCase()]));
     const deliveryPincode = String(body.deliveryPincode || '').trim();
-    const deliveryCity = String(body.deliveryCity || '').trim();
-    const deliveryState = String(body.deliveryState || '').trim();
     if (!ids.length || ids.length > 20 || ids.some((id) => !/^[0-9a-f-]{20,40}$/i.test(id))) return NextResponse.json({ error: 'Your cart is empty or contains an invalid artwork.' }, { status: 400 });
     if (!/^\d{6}$/.test(deliveryPincode)) return NextResponse.json({ error: 'Enter a valid 6-digit delivery PIN code.' }, { status: 400 });
 
@@ -147,7 +145,7 @@ export async function POST(request) {
           const photoPartner = photographyPartnerForGrade(globalCommerce || {}, grade.grade);
           const pickupPincode = String(photoPartner.pincode || '').trim();
           if (!/^\d{6}$/.test(pickupPincode)) {
-            throw new Error(`Save a valid six-digit pickup PIN code for ${grade.grade === 5 ? 'the Grade V vendor' : 'Photo Stop'} in Host Vault before calculating delivery rates.`);
+            throw new Error('The photography dispatch origin is not fully configured. Please contact Artiste™ support.');
           }
           // A serviceability quote needs the pickup PIN, not permission to read
           // or create a Shiprocket address-book entry. Keep that registration
@@ -198,7 +196,7 @@ export async function POST(request) {
     // and packing pricing; do not reject slightly undersized legacy parcel values.
     const courierReadyPaintings = enriched.map((painting) => ({ ...painting, ...resolvePartnerParcelDimensions(painting) }));
     const groupedItems = groupPaintingsByPickup(courierReadyPaintings);
-    const groups = await getCourierRatesByPickup(courierReadyPaintings, deliveryPincode, { city: deliveryCity, state: deliveryState });
+    const groups = await getCourierRatesByPickup(courierReadyPaintings, deliveryPincode);
     const packingByGroup = new Map(groupedItems.map((group) => [group.groupKey, group.print_lab_managed ? 0 : group.items.reduce((sum, item) => sum + calculatePartnerPackingCharge(item, ganeshPackingBuffer), 0)]));
     const enrichedGroups = groups.map((group) => ({
       ...group,
@@ -207,9 +205,17 @@ export async function POST(request) {
     }));
     if (enrichedGroups.some((group) => !group.couriers.length)) {
       const unavailable = enrichedGroups.filter((group) => !group.couriers.length).map((group) => group.artistName);
-      return NextResponse.json({ error: `No courier options are available from: ${unavailable.join(', ')}.`, groups: enrichedGroups }, { status: 409 });
+      return NextResponse.json({
+        error: `No live courier quote is currently available for ${unavailable.join(', ')} at PIN ${deliveryPincode}. Check the PIN and try again later. No estimated or placeholder price has been added.`,
+        groups: enrichedGroups,
+      }, { status: 409 });
     }
-    return NextResponse.json({ groups: enrichedGroups, deliveryPincode, shippingTotal: enrichedGroups.reduce((sum, group) => sum + Math.min(...group.couriers.map((courier) => courier.rate)), 0), packingTotal: enrichedGroups.reduce((sum, group) => sum + group.partnerPackingAmount, 0) });
+    const shippingTotal = enrichedGroups.reduce((sum, group) => {
+      const liveCouriers = group.couriers.filter((courier) => courier.delivery_mode === 'shiprocket');
+      const pricedOptions = liveCouriers.length ? liveCouriers : group.couriers;
+      return sum + (pricedOptions.length ? Math.min(...pricedOptions.map((courier) => Number(courier.rate))) : 0);
+    }, 0);
+    return NextResponse.json({ groups: enrichedGroups, deliveryPincode, shippingTotal, packingTotal: enrichedGroups.reduce((sum, group) => sum + group.partnerPackingAmount, 0) });
   } catch (error) {
     console.error('Shiprocket rates failed:', error.message);
     return NextResponse.json({ error: error.message || 'Could not fetch live courier rates.' }, { status: Number(error?.status) || (error?.message?.includes('sign in') ? 401 : 400) });
