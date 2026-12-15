@@ -1583,7 +1583,7 @@ export default function ArtistPage() {
                           </label>
                           <label className={`flex cursor-pointer items-start gap-3 rounded-xl border p-3 ${form.packing_mode === 'partner' ? 'border-[#8D6B4F] bg-[#F7F0E7]' : 'border-[#e6ddd1] bg-white'}`}>
                             <input type="radio" name="packing_mode" className="mt-1" checked={form.packing_mode === 'partner'} onChange={() => setForm((current) => ({ ...current, packing_mode: 'partner' }))} />
-                            <span><b className="block text-sm">Ganesh Packers and Movers <span className="ml-2 inline-flex items-center rounded-full bg-[#F5EBD9] px-2 py-0.5 text-[10px] font-bold text-[#815D2D]">★★★★★ 4.9/5 · Rated 4.9 out of 5</span></b><small className="text-xs text-muted">Partner-arranged packing through Ganesh Packers and Movers. A provisional direct-cost estimate uses published packaging-material prices and a labour benchmark; it is not a written partner quotation. Confirm the packing rate before relying on it. Artiste™ adds no packing margin. Standard 5-ply carton estimates cover parcels up to 10 kg. Large framed, rolled/tube, custom or non-standard parcels need a separate quotation. Your artwork must be ready for collection within 72 hours of order confirmation.</small></span>
+                            <span><b className="block text-sm">Ganesh Packers and Movers <span className="ml-2 inline-flex items-center rounded-full bg-[#F5EBD9] px-2 py-0.5 text-[10px] font-bold text-[#815D2D]">★★★★★ 4.9/5 · Rated 4.9 out of 5</span></b></span>
                           </label>
                         </div>
                       </section>
@@ -1723,13 +1723,13 @@ export default function ArtistPage() {
                       </section>
 
                       <section className="rounded-2xl border border-[#D5C5AA] bg-white/60 p-4">
-                        <p className="eyebrow">Final packed parcel dimensions · courier and packing estimate</p>
-                        <p className="mt-1 text-xs leading-5 text-muted">Measure the outside of the fully protected and boxed parcel—not the artwork. Enter the final parcel length, width and depth in inches. Courier and packing calculations convert these measurements automatically.</p>
+                        <p className="eyebrow">Final packed parcel size</p>
+                        <p className="mt-1 text-xs leading-5 text-muted">Measure the outside of the fully protected and boxed parcel—not the artwork. Enter the outside dimensions of the fully packed parcel in inches. These measurements are used for courier and packing estimates.</p>
                         <div className="mt-3 grid grid-cols-3 gap-2">
                           {[
                             ['length_cm', 'Length'],
                             ['breadth_cm', 'Width'],
-                            ['height_cm', 'Depth'],
+                            ['height_cm', 'Height'],
                           ].map(([name, label]) => (
                             <label key={name} className="label">
                               {label} (in)
