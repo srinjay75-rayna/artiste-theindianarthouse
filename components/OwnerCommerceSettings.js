@@ -458,6 +458,9 @@ export default function OwnerCommerceSettings({ paintings = [], initialView = 'p
       setBundleDraft(createEmptyBundleDraft());
       setError('');
       setNotice('Form reset successfully. Offer is OFF; no empty offer was created and no saved offer was changed.');
+      // Even a deliberate blank/OFF no-op must close the editor when the Host
+      // presses SAVE & LOCK. Previously this early return left the section open.
+      setSectionCollapsed('bundle', true);
       return true;
     }
 
