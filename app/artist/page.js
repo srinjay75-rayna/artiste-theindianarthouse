@@ -625,6 +625,7 @@ export default function ArtistPage() {
       setProfilePhoto(null);
       setActionResult('profile', 'success', result.message || 'Studio Profile saved successfully.');
       await loadArtistStudio(false);
+      window.dispatchEvent(new Event('artiste:artist-profile-updated'));
     } catch (err) { setActionResult('profile', 'error', err.message || 'Could not save Artist profile.'); }
     finally { setBusy(false); }
   }
@@ -1591,11 +1592,22 @@ export default function ArtistPage() {
                             <input type="radio" name="packing_mode" className="mt-1" checked={form.packing_mode === 'self'} onChange={() => setForm((current) => ({ ...current, packing_mode: 'self' }))} />
                             <span><b className="block text-sm">I will pack this artwork myself</b><small className="text-xs text-muted">Your declared self-packing cost is added separately at checkout and recovered 100% by you.</small></span>
                           </label>
-                          <label className={`flex cursor-pointer items-start gap-3 rounded-xl border p-3 transition-colors ${form.packing_mode === 'partner' ? 'border-[#2F4239] bg-[#F7F2E7] ring-1 ring-[#2F4239]/15 shadow-sm' : 'border-[#B88746]/55 bg-[#F7F2E7]/75 hover:border-[#B88746]'}`}>
+                          <label className={`relative flex cursor-pointer items-start gap-3 overflow-hidden rounded-2xl border px-4 py-4 transition-all ${form.packing_mode === 'partner' ? 'border-[#2F4239] bg-[#F7F2E7] shadow-[0_10px_28px_rgba(47,66,57,0.10)] ring-1 ring-[#2F4239]/15' : 'border-[#B88746]/65 bg-[#F7F2E7] hover:border-[#2F4239]/65 hover:shadow-[0_8px_22px_rgba(77,59,35,0.08)]'}`}>
+                            <span aria-hidden="true" className={`absolute inset-y-0 left-0 w-1 ${form.packing_mode === 'partner' ? 'bg-[#2F4239]' : 'bg-[#B88746]/70'}`} />
                             <input type="radio" name="packing_mode" className="mt-1 accent-[#2F4239]" checked={form.packing_mode === 'partner'} onChange={() => setForm((current) => ({ ...current, packing_mode: 'partner' }))} />
                             <span className="min-w-0 flex-1">
-                              <b className="block text-sm text-[#2F4239]">Ganesh Packers and Movers <span className="ml-2 inline-flex items-center whitespace-nowrap rounded-full border border-[#B88746]/45 bg-[#F1E6D3] px-2.5 py-1 text-[10px] font-bold text-[#74552D]">★★★★★ 4.9/5 · Rated 4.9 out of 5</span></b>
-                              <small className="mt-1 block text-[10px] leading-4 text-[#6B6255]">Selected by Artiste™ for museum-grade protective packing and secure art transit.</small>
+                              <span className="flex flex-wrap items-center justify-between gap-2">
+                                <b className="font-display text-lg leading-tight text-[#2F4239]">Ganesh Packers and Movers</b>
+                                <span className="inline-flex items-center gap-1 rounded-full border border-[#B88746]/55 bg-[#EEE2CB] px-2.5 py-1 text-[8px] font-bold uppercase tracking-[.14em] text-[#74552D]">✦ Artiste™ Partner</span>
+                              </span>
+                              <span className="mt-2 flex flex-wrap items-center gap-2">
+                                <span className="inline-flex items-center gap-2 rounded-full border border-[#B88746]/65 bg-white/80 px-3 py-1.5 shadow-[0_2px_8px_rgba(77,59,35,0.06)]">
+                                  <span aria-label="Five-star rating" className="text-[11px] tracking-[.12em] text-[#B88746]">★★★★★</span>
+                                  <span className="text-[11px] font-bold tabular-nums text-[#2F4239]">4.9 / 5</span>
+                                </span>
+                                <span className="text-[9px] font-semibold uppercase tracking-[.12em] text-[#78684F]">Rated 4.9 out of 5</span>
+                              </span>
+                              <span className="mt-3 block border-t border-[#B88746]/30 pt-2.5 text-[10px] leading-5 text-[#625849]">Selected by Artiste™ for museum-grade protective packing and secure art transit.</span>
                             </span>
                           </label>
                         </div>

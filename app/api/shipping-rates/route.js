@@ -1,8 +1,8 @@
 import { NextResponse } from 'next/server';
 import { requireServiceRole } from '@/lib/supabase';
-import { ensureShiprocketPickupLocation, getCourierRatesByPickup, groupPaintingsByPickup } from '@/lib/shiprocket';
+import { getCourierRatesByPickup, groupPaintingsByPickup } from '@/lib/shiprocket';
 import { getGaneshPartnerContact } from '@/lib/packer-dispatch';
-import { photographyPartnerForGrade, validatePhotographyPartner } from '@/lib/photography-partners';
+import { photographyPartnerForGrade } from '@/lib/photography-partners';
 import { calculatePartnerPackingCharge, resolvePartnerParcelDimensions } from '@/lib/packing';
 import { getUserFromRequest } from '@/lib/auth-server';
 import { PHOTOGRAPHY_SIZE_OPTIONS, photographyGrade } from '@/lib/photography-pricing';
@@ -145,8 +145,16 @@ export async function POST(request) {
           }
           if (!photographyPrice) throw new Error(`The Photographer has not configured a valid price for “${painting.title}”.`);
           const photoPartner = photographyPartnerForGrade(globalCommerce || {}, grade.grade);
-          const partner = validatePhotographyPartner({ ...photoPartner, shiprocketPickupLocation: grade.grade <= 4 ? process.env.PHOTOSTOP_HUB : '' });
-          const pickup = await ensureShiprocketPickupLocation(partner);
+          const pickupPincode = String(photoPartner.pincode || '').trim();
+          if (!/^\d{6}$/.test(pickupPincode)) {
+            throw new Error(`Save a valid six-digit pickup PIN code for ${grade.grade === 5 ? 'the Grade V vendor' : 'Photo Stop'} in Host Vault before calculating delivery rates.`);
+          }
+          // A serviceability quote needs the pickup PIN, not permission to read
+          // or create a Shiprocket address-book entry. Keep that registration
+          // exclusively in the actual shipment/dispatch flow.
+          const pickupLocation = String(
+            (grade.grade <= 4 ? process.env.PHOTOSTOP_HUB : '') || photoPartner.name || 'Photo Stop'
+          ).trim().slice(0, 100);
           return {
             ...painting,
             price: photographyPrice.collector_price,
@@ -156,10 +164,10 @@ export async function POST(request) {
             breadth_cm: selectedPackage.breadth_cm,
             height_cm: selectedPackage.height_cm,
             artist_name: artist.artist_name,
-            pickup_pincode: partner.pincode,
-            pickup_location: pickup.pickupLocation,
-            pickup_city: partner.city,
-            pickup_state: partner.state,
+            pickup_pincode: pickupPincode,
+            pickup_location: pickupLocation,
+            pickup_city: photoPartner.city,
+            pickup_state: photoPartner.state,
           };
         }
         let selectedPresentation = null;

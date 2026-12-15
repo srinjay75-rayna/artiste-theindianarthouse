@@ -4,6 +4,7 @@ import { requireServiceRole } from '@/lib/supabase';
 import { getUserFromRequest } from '@/lib/auth-server';
 import { getLatestArtistApplication, isArtistFoundingApproved } from '@/lib/artist-approval';
 import { normaliseIndianPhone } from '@/lib/india-address';
+import { resolveArtistProfilePhotoUrl } from '@/lib/artist-photo';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -76,7 +77,8 @@ export async function GET(request) {
         const { commission_rate: _commissionRate, approval_tier: _approvalTier, artist_share: _artistShare, platform_share: _platformShare, ...photographerArtist } = artist;
         artist = photographerArtist;
       }
-      artist = { ...artist, avatar_url: artist.profile_photo_url || artist.avatar_url || '' };
+      const resolvedProfilePhoto = await resolveArtistProfilePhotoUrl(supabase, artist);
+      artist = { ...artist, avatar_url: resolvedProfilePhoto || artist.profile_photo_url || artist.avatar_url || '' };
       if (creatorRole === 'Photographer' && artist.signature_storage_path) {
         const { data: signedSignature } = await supabase.storage.from('coa-assets').createSignedUrl(artist.signature_storage_path, 60 * 60);
         artist.signature_preview_url = signedSignature?.signedUrl || '';

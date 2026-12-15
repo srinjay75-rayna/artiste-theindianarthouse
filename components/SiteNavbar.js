@@ -296,13 +296,20 @@ export default function SiteNavbar() {
     // Read current session on mount.
     syncPortalSession();
 
-    // Listen for login/logout and cross-tab session updates.
+    // Listen for login/logout, cross-tab session updates and a freshly saved
+    // Artist profile photo so the header avatar updates without a page reload.
     const unsubscribe = subscribePortalSession(syncPortalSession);
+    const refreshArtistProfile = () => {
+      const artistSession = getPortalSession('artist');
+      if (artistSession) hydratePortalIdentity(artistSession);
+    };
+    window.addEventListener('artiste:artist-profile-updated', refreshArtistProfile);
 
     return () => {
       active = false;
       revision += 1;
       unsubscribe();
+      window.removeEventListener('artiste:artist-profile-updated', refreshArtistProfile);
     };
   }, []);
 
@@ -505,6 +512,7 @@ export default function SiteNavbar() {
                   src={identity.avatar}
                   alt=""
                   className="h-full w-full object-cover"
+                  onError={() => setIdentity((current) => current ? { ...current, avatar: '' } : current)}
                 />
               ) : identity ? (
                 <span className="font-serif text-sm font-semibold">
@@ -564,6 +572,7 @@ export default function SiteNavbar() {
                             src={identity.avatar}
                             alt=""
                             className="h-full w-full object-cover"
+                            onError={() => setIdentity((current) => current ? { ...current, avatar: '' } : current)}
                           />
                         ) : (
                           <span className="font-serif text-sm font-semibold">
