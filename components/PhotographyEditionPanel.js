@@ -92,18 +92,21 @@ export default function PhotographyEditionPanel({ painting, onAdd, onBuy, showPu
   }, [refresh]);
 
   const substrate = catalogue.find((row) => row.key === selectedSubstrate) || null;
-  const size = substrate?.sizes?.find((row) => row.key === selectedSizeKey) || substrate?.sizes?.[0] || null;
+  const size = substrate?.sizes?.find((row) => row.key === selectedSizeKey) || null;
   const formats = size?.formats || [];
-  const format = formats.find((row) => row.key === selectedFormat) || formats.find((row) => row.available) || null;
-  const dimension = DIMENSION(selectedVariant);
+  const format = formats.find((row) => row.key === selectedFormat && row.available) || formats.find((row) => row.available) || null;
+  const effectiveVariant = size?.variants?.includes(selectedVariant) ? selectedVariant : '';
+  const effectiveFormat = format?.key || '';
+  const selectionReady = Boolean(substrate && size && effectiveVariant && format?.available);
+  const dimension = DIMENSION(effectiveVariant);
   const fittedPrint = fitPhotographWithinSizeCap(photoAspectRatio, dimension.width, dimension.height);
   const actualPrintSize = fittedPrint || (dimension.width && dimension.height ? { width:dimension.width, height:dimension.height, label:formatPrintDimensions(dimension.width, dimension.height) } : null);
-  const isCanvasFloatingPresentation = selectedSubstrate === 'grade_2_canvas' && selectedFormat === 'gallery_wrap_floating_frame';
-  const needsFrame = ['print_1_frame','margin_2_frame'].includes(selectedFormat) || isCanvasFloatingPresentation;
+  const isCanvasFloatingPresentation = selectedSubstrate === 'grade_2_canvas' && effectiveFormat === 'gallery_wrap_floating_frame';
+  const needsFrame = ['print_1_frame','margin_2_frame'].includes(effectiveFormat) || isCanvasFloatingPresentation;
   const frameCategory = isCanvasFloatingPresentation ? 'floating_canvas' : 'standard';
   const visibleFrames = needsFrame ? (frames[frameCategory] || []) : [];
   const selectedFrame = visibleFrames.find((row) => row.id === selectedFrameId) || null;
-  const currentPrice = format?.available ? format : null;
+  const currentPrice = selectionReady ? format : null;
   const edition = editionCounts[Number(substrate?.grade)] || {};
   const editionLimit = Number(edition.limit || 0);
   const soldCount = Number(edition.sold || 0);
@@ -147,35 +150,37 @@ export default function PhotographyEditionPanel({ painting, onAdd, onBuy, showPu
 
   const framingText = useMemo(() => {
     if (!substrate) return '';
-    if (selectedFormat === 'only_print') return 'Archival print supplied unframed, with the original artwork proportions preserved.';
-    if (selectedFormat === 'gallery_wrap') return 'Gallery Wrap — the canvas edges are finished for display; no separate frame finish is selected.';
-    if (selectedFormat === 'gallery_wrap_floating_frame') return 'Gallery Wrap + Floating Frame — the 400 GSM canvas is gallery-wrapped and paired with the selected canvas floating-frame finish.';
+    if (effectiveFormat === 'only_print') return 'Archival print supplied unframed, with the original artwork proportions preserved.';
+    if (effectiveFormat === 'gallery_wrap') return 'Gallery Wrap — the canvas edges are finished for display; no separate frame finish is selected.';
+    if (effectiveFormat === 'gallery_wrap_floating_frame') return 'Gallery Wrap + Floating Frame — the 400 GSM canvas is gallery-wrapped and paired with the selected canvas floating-frame finish.';
     return substrate.framing_specs || 'Host-approved standard frame finish with the selected archival presentation format.';
-  }, [substrate, selectedFormat]);
+  }, [substrate, effectiveFormat]);
 
-  const selectedFormatLabel = formats.find((row) => row.key === selectedFormat)?.label || 'Select a format';
+  const selectedFormatLabel = format?.label || 'Select a format';
   const deliveryFormat = ({
     only_print: 'Archival Fine-Art Print (Unframed)',
     print_1_frame: 'Archival Fine-Art Print with 1-inch Standard Frame',
     margin_2_frame: 'Archival Fine-Art Print with 2-inch Margin and 1-inch Standard Frame',
     gallery_wrap: 'Hahnemühle Daguerre Canvas · Gallery-Wrapped, Unframed',
     gallery_wrap_floating_frame: 'Hahnemühle Daguerre Canvas · Gallery Wrap with Floating Frame',
-  })[selectedFormat] || selectedFormatLabel;
+  })[effectiveFormat] || selectedFormatLabel;
 
-  const acquireItem = () => ({
+  const acquireItem = () => {
+    if (!selectionReady || !currentPrice || (needsFrame && !selectedFrame)) throw new Error('Complete the exact photography size, presentation and frame selection before adding it to your basket.');
+    return ({
     ...painting,
-    price:currentPrice?.collector_price ?? null,
+    price:currentPrice.collector_price,
     category:'Photography',
     creator_role:'Photographer',
     print_lab_managed:true,
     edition_grade:Number(substrate.grade),
     edition_grade_name:substrate.label,
-    edition_size:selectedVariant,
-    edition_size_option:selectedSizeKey,
+    edition_size:effectiveVariant,
+    edition_size_option:size.key,
     edition_width_inches:actualPrintSize?.width || dimension.width,
     edition_height_inches:actualPrintSize?.height || dimension.height,
-    edition_size_cap:selectedVariant,
-    edition_actual_size:actualPrintSize?.label || selectedVariant,
+    edition_size_cap:effectiveVariant,
+    edition_actual_size:actualPrintSize?.label || effectiveVariant,
     edition_actual_width_inches:actualPrintSize?.width || dimension.width,
     edition_actual_height_inches:actualPrintSize?.height || dimension.height,
     edition_limit:editionLimit || undefined,
@@ -185,18 +190,19 @@ export default function PhotographyEditionPanel({ painting, onAdd, onBuy, showPu
     delivery_format:deliveryFormat,
     delivery_format_other:'',
     framed_status:needsFrame ? 'Framed' : 'Unframed',
-    presentation_key:selectedFormat,
+    presentation_key:effectiveFormat,
     presentation_label:selectedFormatLabel,
     photography_material_label:substrate.name,
     photography_substrate_key:substrate.key,
-    photography_presentation_format:selectedFormat,
+    photography_presentation_format:effectiveFormat,
     frame_finish_id:selectedFrame?.id || '',
     frame_catalogue_category:selectedFrame?.category || (isCanvasFloatingPresentation ? 'floating_canvas' : ''),
     frame_finish_image_url:selectedFrame?.image_url || '',
     frame_finish_name:selectedFrame?.name || '',
     frame_finish_color:selectedFrame?.color || '',
-    photography_discount_percent:currentPrice?.discount_percent || 0,
+    photography_discount_percent:currentPrice.discount_percent || 0,
   });
+  };
 
   return (
     <section className="mt-5 space-y-4" aria-label="Fine-Art Photography portfolio selector">
@@ -280,8 +286,13 @@ export default function PhotographyEditionPanel({ painting, onAdd, onBuy, showPu
                 type="button"
                 aria-pressed={selectedSubstrate === entry.key}
                 onClick={() => {
+                  const firstSize = entry.sizes?.[0] || null;
+                  const firstFormat = firstSize?.formats?.find((row) => row.available) || null;
                   setSelectedSubstrate(entry.key);
-                  setSelectedSizeKey(entry.sizes?.[0]?.key || '');
+                  setSelectedSizeKey(firstSize?.key || '');
+                  setSelectedVariant(firstSize?.variants?.[0] || '');
+                  setSelectedFormat(firstFormat?.key || '');
+                  setSelectedFrameId('');
                 }}
                 className={`rounded-xl p-3 text-left transition-colors ${selectedSubstrate === entry.key ? 'bg-[#F7F1E8] shadow-[inset_0_0_0_1px_#B88746]' : 'bg-white/60 hover:bg-white'}`}
               >
@@ -327,8 +338,11 @@ export default function PhotographyEditionPanel({ painting, onAdd, onBuy, showPu
                     type="button"
                     aria-pressed={selectedSizeKey === entry.key}
                     onClick={() => {
+                      const firstFormat = entry.formats?.find((row) => row.available) || null;
                       setSelectedSizeKey(entry.key);
                       setSelectedVariant(entry.variants?.[0] || '');
+                      setSelectedFormat(firstFormat?.key || '');
+                      setSelectedFrameId('');
                     }}
                     className={`rounded-lg px-3 py-3 text-left transition-colors ${selectedSizeKey === entry.key ? 'bg-[#F7F1E8] shadow-[inset_0_0_0_1px_#B88746]' : 'bg-white/60 hover:bg-white'}`}
                   >
@@ -346,9 +360,9 @@ export default function PhotographyEditionPanel({ painting, onAdd, onBuy, showPu
                     <button
                       key={variant}
                       type="button"
-                      aria-pressed={selectedVariant === variant}
+                      aria-pressed={effectiveVariant === variant}
                       onClick={() => setSelectedVariant(variant)}
-                      className={`rounded-full px-4 py-2 text-[10px] font-semibold ${selectedVariant === variant ? 'bg-[#2F4239] text-[#F9F4EA]' : 'bg-white/75 text-[#2F4239]'}`}
+                      className={`rounded-full px-4 py-2 text-[10px] font-semibold ${effectiveVariant === variant ? 'bg-[#2F4239] text-[#F9F4EA]' : 'bg-white/75 text-[#2F4239]'}`}
                     >
                       {variant}
                     </button>
@@ -365,9 +379,9 @@ export default function PhotographyEditionPanel({ painting, onAdd, onBuy, showPu
                     key={entry.key}
                     type="button"
                     disabled={!entry.available}
-                    aria-pressed={selectedFormat === entry.key}
+                    aria-pressed={effectiveFormat === entry.key}
                     onClick={() => setSelectedFormat(entry.key)}
-                    className={`rounded-lg px-3 py-3 text-left text-xs transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${selectedFormat === entry.key ? 'bg-[#F7F1E8] shadow-[inset_0_0_0_1px_#B88746]' : 'bg-white/65 hover:bg-white'}`}
+                    className={`rounded-lg px-3 py-3 text-left text-xs transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${effectiveFormat === entry.key ? 'bg-[#F7F1E8] shadow-[inset_0_0_0_1px_#B88746]' : 'bg-white/65 hover:bg-white'}`}
                   >
                     <span className="block font-semibold">{entry.label}</span>
                     <span className="mt-1 block text-[10px] text-muted">
@@ -448,7 +462,7 @@ export default function PhotographyEditionPanel({ painting, onAdd, onBuy, showPu
 
               <h4 className="mt-2 font-display text-xl">{substrate.name}</h4>
               <p className="mt-1 text-xs text-muted">
-                Selected size limit: {selectedVariant} · {selectedFormatLabel}
+                Selected size limit: {effectiveVariant || 'Confirm exact size'} · {selectedFormatLabel}
               </p>
               {photoAspectRatio && actualPrintSize && (
                 <p className="mt-1 text-xs font-semibold text-[#2F4239]">
@@ -503,8 +517,8 @@ export default function PhotographyEditionPanel({ painting, onAdd, onBuy, showPu
             {showPurchaseActions && (
               <button
                 type="button"
-                disabled={loading || !currentPrice || soldOut || !frameReady || !dimension.width || !dimension.height}
-                onClick={() => onAdd(acquireItem())}
+                disabled={loading || !selectionReady || !currentPrice || soldOut || !frameReady || !dimension.width || !dimension.height}
+                onClick={() => { try { onAdd(acquireItem()); } catch (selectionError) { setError(selectionError.message); } }}
                 className="btn-primary mt-4 inline-flex w-full items-center justify-center gap-2 rounded-full"
               >
                 <ShoppingBag size={16}/>

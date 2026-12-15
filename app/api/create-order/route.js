@@ -10,11 +10,12 @@ import { calculatePartnerPackingCharge, resolvePartnerParcelDimensions } from '@
 import { GRADE_II_FRAME_FINISHES, GRADE_IV_FRAME_FINISHES, PHOTOGRAPHY_SIZE_OPTIONS, photographyGrade } from '@/lib/photography-pricing';
 import { calculatePhotographySizePricing, calculateSovereignPhotographyPricing, validateGradeOneArtistFee } from '@/lib/pricingEngine';
 import { applyConfiguredPhotographyRetail, configuredPhotographyGrade, effectiveDiscountSettings, effectiveHostProfitOverrides, isDiscountCurrentlyActive, isPhotographyGradePurchasable } from '@/lib/photography-commerce';
-import { calculateMasterGradationPrice, sanitiseMasterGradationMatrix, sanitisePhotographyFrameCatalogue } from '@/lib/photography-master-gradation';
+import { calculateMasterGradationPrice, sanitiseMasterGradationMatrix, sanitisePhotographyFrameCatalogue, resolveMasterSizeVariant } from '@/lib/photography-master-gradation';
 import { calculatePaintingDiscountedPrice, effectivePaintingDiscountSettings } from '@/lib/painting-commerce';
 import { applyCuratedBundleDiscounts } from '@/lib/bundle-discounts';
 import { applyHostCoupon } from '@/lib/coupon-discounts';
 import { fitPhotographWithinSizeCap, formatPrintDimensions } from '@/lib/photography-ratio';
+import { findCheckoutTotalMismatch } from '@/lib/checkout-totals';
 
 export const runtime = 'nodejs';
 
@@ -145,7 +146,7 @@ export async function POST(request) {
           const artworkSettings = artworkCommerceMap.get(String(painting.id)) || {};
           const commerceSettings = { global: globalCommerce || {}, artwork: artworkSettings };
           const requestedSubstrateKey = photographySubstrateById.get(String(painting.id)) || '';
-          if (!requestedSubstrateKey && !isPhotographyGradePurchasable(commerceSettings, grade.grade)) throw new Error('The selected photography grade is not currently released for this artwork. Please refresh the available editions.');
+          if (!requestedSubstrateKey && grade.grade <= 4) throw new Error(`The saved photography selection for “${painting.title}” is out of date. Return to the photograph, select its exact size and presentation again, then restart checkout.`);
           const discountSettings = effectiveDiscountSettings(commerceSettings);
           const discountActive = isDiscountCurrentlyActive(discountSettings);
           const sizeOption = photographySizeById.get(String(painting.id)) || (grade.grade === 5 ? 'smaller' : ({ 1: '12x18', 2: '16x24', 3: '24x36', 4: '36x48' })[grade.grade]);
@@ -154,13 +155,14 @@ export async function POST(request) {
           const presentationFormat = requestedPresentationFormat === 'floating_frame' ? (substrateKey === 'grade_2_canvas' ? 'gallery_wrap_floating_frame' : 'gallery_wrap') : requestedPresentationFormat;
           const frameMeta = photographyFrameMetaById.get(String(painting.id)) || {};
           if (grade.grade === 5 && !globalCommerce?.grade_5_prices_published) throw new Error('The Sovereign Edition price is yet to be announced by the Host.');
-          let basePricing;
+          const matrix = sanitiseMasterGradationMatrix(globalCommerce?.photography_master_gradation_matrix);
+          let masterSelection = null;
           let masterSubstrate = null;
+          let basePricing;
           if (substrateKey) {
-            const matrix = sanitiseMasterGradationMatrix(globalCommerce?.photography_master_gradation_matrix);
-            masterSubstrate = matrix.find((entry) => entry.key === substrateKey && entry.active);
-            if (!masterSubstrate) throw new Error('The selected substrate is not currently offered. Refresh the photography selector.');
-            basePricing = calculateMasterGradationPrice({ matrix, profit: globalCommerce?.photography_profit_engine, artistBaseFee: gradeOneFee, substrateKey, sizeKey: sizeOption, formatKey: presentationFormat, discountPercent: discountActive ? discountSettings.percent : 0, experienceYears15Plus: Boolean(artist.experience_years_15_plus), hostProfitMarkupPercent: painting.host_profit_markup_pct });
+            masterSelection = resolveMasterSizeVariant({ matrix, substrateKey, sizeKey:sizeOption, exactSizeLabel:frameMeta.sizeLabel, grade:grade.grade });
+            masterSubstrate = masterSelection.substrate;
+            basePricing = calculateMasterGradationPrice({ matrix, artistBaseFee:gradeOneFee, substrateKey, sizeKey:sizeOption, formatKey:presentationFormat, discountPercent:discountActive ? discountSettings.percent : 0, experienceYears15Plus: Boolean(artist.experience_years_15_plus) });
           } else {
             basePricing = grade.grade === 5
               ? calculateSovereignPhotographyPricing(gradeOneFee, sizeOption === 'large' ? 'large' : 'smaller', globalCommerce || {}, { discountPercent: discountActive ? discountSettings.percent : 0 })
@@ -169,15 +171,13 @@ export async function POST(request) {
           const pricing = substrateKey ? basePricing : applyConfiguredPhotographyRetail(basePricing, commerceSettings, grade.grade, sizeOption, discountActive ? discountSettings.percent : 0);
           const gradeConfig = configuredPhotographyGrade(commerceSettings, grade.grade);
           if (!pricing) throw new Error(grade.grade === 5 ? 'The Sovereign Edition has not yet been configured by the Host.' : 'The selected photography edition price is unavailable.');
-          let selectedWidth = null; let selectedHeight = null;
-          if (substrateKey) {
-            const dimensions = parseExactPhotographyDimensions(frameMeta.sizeLabel);
-            if (!dimensions) throw new Error('Choose a valid exact size variant for this photography edition.');
-            selectedWidth = dimensions.width; selectedHeight = dimensions.height;
-          } else if (grade.grade <= 4) {
+          let selectedWidth = masterSelection?.width || null;
+          let selectedHeight = masterSelection?.height || null;
+          if (!substrateKey && grade.grade <= 4) {
             const approvedSize = PHOTOGRAPHY_SIZE_OPTIONS.find((item) => item.key === sizeOption);
             if (!approvedSize) throw new Error('Choose an approved size from the current photography rate card.');
-            selectedWidth = approvedSize.width_inches; selectedHeight = approvedSize.height_inches;
+            selectedWidth = approvedSize.width_inches;
+            selectedHeight = approvedSize.height_inches;
           }
           const selectedSizeCapLabel = frameMeta.sizeLabel || (selectedWidth && selectedHeight ? formatPrintDimensions(selectedWidth, selectedHeight) : '');
           const fittedPrintDimensions = selectedWidth && selectedHeight
@@ -483,6 +483,19 @@ export async function POST(request) {
     const insuredPackingAmount = money(orderItems.reduce((sum, item) => sum + Number(item.partner_packing_amount || 0), 0));
     // Self-packing is part of the painting line price and is paid 100% to its Artist. Courier and insured partner packing remain separate.
     const totalAmount = money(artworkPrice + shippingAmount + insuredPackingAmount);
+    const expectedTotals = body.expectedTotals && typeof body.expectedTotals === 'object' ? body.expectedTotals : null;
+    if (!expectedTotals) {
+      return NextResponse.json({ error: 'Checkout totals must be verified against the current cart and live courier quote before payment can be created. Refresh your basket and delivery rates.', refreshRequired: true }, { status: 409 });
+    }
+    const mismatch = findCheckoutTotalMismatch(expectedTotals, {
+      artworkSubtotal: artworkPrice,
+      shippingTotal: shippingAmount,
+      packingTotal: insuredPackingAmount,
+      totalPayable: totalAmount,
+    });
+    if (mismatch) {
+      return NextResponse.json({ error: `The ${mismatch.label} changed while checkout was being verified. Your payment has not been created. Recalculate delivery rates and review the updated cart total before trying again.`, refreshRequired: true, currentTotals: { artworkSubtotal: artworkPrice, shippingTotal: shippingAmount, packingTotal: insuredPackingAmount, totalPayable: totalAmount } }, { status: 409 });
+    }
     const amountPaise = Math.round(totalAmount * 100);
     if (!Number.isSafeInteger(amountPaise) || amountPaise < 100 || amountPaise > 100000000) return NextResponse.json({ error: 'The payable amount is invalid.' }, { status: 400 });
 

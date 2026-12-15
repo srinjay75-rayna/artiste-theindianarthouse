@@ -6,7 +6,7 @@ import { applyConfiguredPhotographyRetail, effectiveDiscountSettings, effectiveH
 import { calculatePaintingDiscountedPrice, effectivePaintingDiscountSettings } from '@/lib/painting-commerce';
 import { applyCuratedBundleDiscounts, getBundleOfferProgress, isBundleRuleActive, serializeActiveBundleOffer } from '@/lib/bundle-discounts';
 import { applyHostCoupon } from '@/lib/coupon-discounts';
-import { calculateMasterGradationPrice, sanitiseMasterGradationMatrix } from '@/lib/photography-master-gradation';
+import { calculateMasterGradationPrice, sanitiseMasterGradationMatrix, resolveMasterSizeVariant } from '@/lib/photography-master-gradation';
 import { validatePaintingPresentationOptions } from '@/lib/artist-presentation';
 
 export const runtime = 'nodejs';
@@ -78,7 +78,7 @@ export async function POST(request) {
         const artwork = photoMap.get(String(painting.id)) || {};
         const settings = { global: global || {}, artwork };
         const substrateKey = String(requestItem.photography_substrate_key || '');
-        if (!substrateKey && !isPhotographyGradePurchasable(settings, grade.grade)) throw new Error(`Grade ${grade.grade} is not currently available for “${painting.title}”.`);
+        if (!substrateKey && grade.grade <= 4) throw new Error(`The saved selection for “${painting.title}” is out of date. Return to the photograph, select its exact size and presentation again, then add it to your basket.`);
         const discount = effectiveDiscountSettings(settings);
         const active = isDiscountCurrentlyActive(discount);
         const fee = validateGradeOneArtistFee(artist.grade_1_artist_fee ?? painting.grade_1_artist_fee ?? painting.artist_fee_grade_1 ?? 1000, Boolean(artist.experience_years_15_plus));
@@ -87,9 +87,8 @@ export async function POST(request) {
         const presentationFormat = String(requestItem.photography_presentation_format || '');
         if (substrateKey) {
           const matrix = sanitiseMasterGradationMatrix(global?.photography_master_gradation_matrix);
-          const sizeGroup = matrix.find((row) => row.key === substrateKey)?.sizes?.find((row) => row.key === sizeKey);
-          if (!sizeGroup) throw new Error('Choose an available photography size.');
-          const pricing = calculateMasterGradationPrice({ matrix, profit:global?.photography_profit_engine, artistBaseFee:fee, substrateKey, sizeKey, formatKey:presentationFormat, discountPercent:active ? discount.percent : 0, experienceYears15Plus:Boolean(artist.experience_years_15_plus), hostProfitMarkupPercent:painting.host_profit_markup_pct });
+          resolveMasterSizeVariant({ matrix, substrateKey, sizeKey, exactSizeLabel:requestItem.edition_size, grade:grade.grade });
+          const pricing = calculateMasterGradationPrice({ matrix, artistBaseFee:fee, substrateKey, sizeKey, formatKey:presentationFormat, discountPercent:active ? discount.percent : 0, experienceYears15Plus:Boolean(artist.experience_years_15_plus) });
           return { ...painting, category:'Photography', creator_role:'Photographer', price:pricing.collector_price, photographyPricing:pricing };
         }
         if (grade.grade === 5) {

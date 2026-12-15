@@ -9,7 +9,7 @@ import { PHOTOGRAPHY_SIZE_OPTIONS, photographyGrade } from '@/lib/photography-pr
 import { fitPhotographWithinSizeCap } from '@/lib/photography-ratio';
 import { calculatePhotographySizePricing, calculateSovereignPhotographyPricing, validateGradeOneArtistFee } from '@/lib/pricingEngine';
 import { applyConfiguredPhotographyRetail, effectiveDiscountSettings, effectiveHostProfitOverrides, isDiscountCurrentlyActive, isPhotographyGradePurchasable } from '@/lib/photography-commerce';
-import { calculateMasterGradationPrice, sanitiseMasterGradationMatrix } from '@/lib/photography-master-gradation';
+import { calculateMasterGradationPrice, sanitiseMasterGradationMatrix, resolveMasterSizeVariant } from '@/lib/photography-master-gradation';
 import { enforceRateLimit, rateLimitJsonResponse, readJsonBody } from '@/lib/request-guard';
 import { validatePaintingPresentationOptions } from '@/lib/artist-presentation';
 
@@ -100,12 +100,9 @@ export async function POST(request) {
           let selectedPackage = null;
           if (substrateKey) {
             const matrix = sanitiseMasterGradationMatrix(globalCommerce?.photography_master_gradation_matrix);
-            const masterSize = matrix.find((row) => row.key === substrateKey)?.sizes?.find((row) => row.key === sizeOption);
-            if (!masterSize) throw new Error('Choose an available photography size.');
-            photographyPrice = calculateMasterGradationPrice({ matrix, profit:globalCommerce?.photography_profit_engine, artistBaseFee:gradeOneFee, substrateKey, sizeKey:sizeOption, formatKey:formatById.get(String(painting.id)) || 'only_print', discountPercent:activeDiscountPercent, experienceYears15Plus:Boolean(artist.experience_years_15_plus), hostProfitMarkupPercent:painting.host_profit_markup_pct });
-            const exactLabel = exactSizeById.get(String(painting.id)) || masterSize.variants?.[0] || masterSize.label;
-            const dimensions = parseExactPhotographyDimensions(exactLabel);
-            if (!dimensions) throw new Error('Choose exact artwork dimensions before calculating courier rates.');
+            const masterSelection = resolveMasterSizeVariant({ matrix, substrateKey, sizeKey:sizeOption, exactSizeLabel:exactSizeById.get(String(painting.id)), grade:grade.grade });
+            photographyPrice = calculateMasterGradationPrice({ matrix, artistBaseFee:gradeOneFee, substrateKey, sizeKey:sizeOption, formatKey:formatById.get(String(painting.id)) || 'only_print', discountPercent:activeDiscountPercent, experienceYears15Plus:Boolean(artist.experience_years_15_plus) });
+            const dimensions = { width:masterSelection.width, height:masterSelection.height };
             const fittedDimensions = fitPhotographWithinSizeCap(painting.photo_aspect_ratio, dimensions.width, dimensions.height);
             const width = fittedDimensions?.width || dimensions.width; const height = fittedDimensions?.height || dimensions.height;
             const canvas = substrateKey === 'grade_2_canvas';
@@ -117,6 +114,7 @@ export async function POST(request) {
             const framed = ['print_1_frame','margin_2_frame','gallery_wrap_floating_frame'].includes(formatKey);
             selectedPackage = { ...packageGrade.package, weight:Math.max(1, Math.round(packageGrade.package.weight * Math.sqrt((width*height)/baseArea) * 1000)/1000), length_cm:Math.ceil(Math.max(width,height)*2.54 + (framed ? 18 : (canvas ? 10 : 8))), breadth_cm:Math.ceil(Math.min(width,height)*2.54 + (framed ? 18 : (canvas ? 10 : 8))) };
           } else {
+            if (grade.grade <= 4) throw new Error(`The saved selection for “${painting.title}” is out of date. Return to the photograph, select its exact size and presentation again, then recalculate delivery.`);
             if (!isPhotographyGradePurchasable(commerceSettings, grade.grade)) {
               throw new Error(`This artwork is currently released only in ${(artworkSettings.edition_release_mode_v23 ?? artworkSettings.edition_release_mode) === 'sovereign_single' ? 'Grade V' : 'Grade IV and Grade V'} formats.`);
             }
