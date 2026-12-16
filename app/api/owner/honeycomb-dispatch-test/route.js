@@ -550,9 +550,18 @@ export async function POST(request) {
         const catalogue = sanitisePhotographyFrameCatalogue(settings?.photography_frame_catalogue);
         const category = chosenFormat.frameCategory === 'floating_canvas' ? 'floating_canvas' : 'standard';
         const finishes = catalogue[category] || [];
-        selectedFrame = finishes.find((finish) => finish.id === clean(body.frameFinishId) && finish.active !== false && /^https:\/\//i.test(clean(finish.image_url)));
-        if (!selectedFrame) return NextResponse.json({ error: 'Choose an active Host-approved frame finish with its saved reference image before sending this test.' }, { status: 400 });
-        frameFinish = [selectedFrame.name, selectedFrame.color].filter(Boolean).join(' · ') || selectedFrame.name;
+        const requestedFrameFinishId = clean(body.frameFinishId);
+        selectedFrame = requestedFrameFinishId
+          ? finishes.find((finish) => finish.id === requestedFrameFinishId && finish.active !== false && /^https:\/\//i.test(clean(finish.image_url))) || null
+          : null;
+        if (selectedFrame) {
+          frameFinish = [selectedFrame.name, selectedFrame.color].filter(Boolean).join(' · ') || selectedFrame.name;
+        } else {
+          // A frame reference photo is helpful for a production test, but it is
+          // optional. Never block the selected-photo COA or SMTP test when the
+          // Host has not configured an approved image for this finish yet.
+          frameFinish = 'No approved frame reference image configured (test only)';
+        }
       }
       const fitted = fitPhotographWithinSizeCap(sampleArtwork.photo_aspect_ratio, resolved.width, resolved.height);
       selectedSizeTier = resolved.size.label;
@@ -560,7 +569,7 @@ export async function POST(request) {
       size = `${resolved.width} × ${resolved.height}`;
       fittedImageDimensions = fitted?.label || '';
       substrate = [resolved.substrate.name, resolved.substrate.specs].filter(Boolean).join(' · ');
-      framing = [presentationFormat, frameFinish !== 'Not applicable' ? `Selected finish: ${frameFinish}` : ''].filter(Boolean).join(' · ');
+      framing = [presentationFormat, selectedFrame ? `Selected finish: ${frameFinish}` : ''].filter(Boolean).join(' · ');
       gradeDetails = { ...photographyGrade(grade), ...resolved.substrate, label: resolved.substrate.label, name: resolved.substrate.name, substrate, framing, package: photographyGrade(grade).package };
     }
 
