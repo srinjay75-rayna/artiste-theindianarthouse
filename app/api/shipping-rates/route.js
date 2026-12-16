@@ -112,7 +112,15 @@ export async function POST(request) {
             const baseArea = baseAreaByGrade[basePackageGrade] || 12*18;
             const formatKey = formatById.get(String(painting.id)) || 'only_print';
             const framed = ['print_1_frame','margin_2_frame','gallery_wrap_floating_frame'].includes(formatKey);
-            selectedPackage = { ...packageGrade.package, weight:Math.max(1, Math.round(packageGrade.package.weight * Math.sqrt((width*height)/baseArea) * 1000)/1000), length_cm:Math.ceil(Math.max(width,height)*2.54 + (framed ? 18 : (canvas ? 10 : 8))), breadth_cm:Math.ceil(Math.min(width,height)*2.54 + (framed ? 18 : (canvas ? 10 : 8))) };
+            // This is an internal declared-weight estimate, NOT a PhotoStop
+            // weigh-in or a value returned by Shiprocket. It starts from the
+            // grade's reference package weight in PHOTOGRAPHY_GRADES and scales
+            // by sqrt(actual fitted print area / reference print area). The
+            // carrier independently returns its billable/chargeable weight,
+            // which may be higher because of volumetric weight. Never display
+            // this internal estimate as an actual measured parcel weight.
+            const estimatedDeadWeightKg = Math.max(1, Math.round(packageGrade.package.weight * Math.sqrt((width*height)/baseArea) * 1000)/1000);
+            selectedPackage = { ...packageGrade.package, weight:estimatedDeadWeightKg, length_cm:Math.ceil(Math.max(width,height)*2.54 + (framed ? 18 : (canvas ? 10 : 8))), breadth_cm:Math.ceil(Math.min(width,height)*2.54 + (framed ? 18 : (canvas ? 10 : 8))) };
           } else {
             if (grade.grade <= 4) throw new Error(`The saved selection for “${painting.title}” is out of date. Return to the photograph, select its exact size and presentation again, then recalculate delivery.`);
             if (!isPhotographyGradePurchasable(commerceSettings, grade.grade)) {
@@ -196,11 +204,13 @@ export async function POST(request) {
     const groupedItems = groupPaintingsByPickup(courierReadyPaintings);
     const groups = await getCourierRatesByPickup(courierReadyPaintings, deliveryPincode);
     const packingByGroup = new Map(groupedItems.map((group) => [group.groupKey, group.print_lab_managed ? 0 : group.items.reduce((sum, item) => sum + calculatePartnerPackingCharge(item, ganeshPackingBuffer), 0)]));
-    const enrichedGroups = groups.map((group) => ({
-      ...group,
-      partnerPackingAmount: Math.round((packingByGroup.get(group.groupKey) || 0) * 100) / 100,
-      hasPartnerPacking: (packingByGroup.get(group.groupKey) || 0) > 0,
-    }));
+    const enrichedGroups = groups.map((group) => {
+      // Photography retail prices already include print preparation and
+      // protective packing. Do not expose a separate ₹0 packing field to buyers.
+      if (group.print_lab_managed || group.dispatchType === 'photography') return { ...group, hasPartnerPacking: false };
+      const partnerPackingAmount = Math.round((packingByGroup.get(group.groupKey) || 0) * 100) / 100;
+      return { ...group, partnerPackingAmount, hasPartnerPacking: partnerPackingAmount > 0 };
+    });
     if (enrichedGroups.some((group) => !group.couriers.length)) {
       const unavailable = enrichedGroups.filter((group) => !group.couriers.length).map((group) => group.artistName);
       return NextResponse.json({
@@ -213,7 +223,13 @@ export async function POST(request) {
       const pricedOptions = liveCouriers.length ? liveCouriers : group.couriers;
       return sum + (pricedOptions.length ? Math.min(...pricedOptions.map((courier) => Number(courier.rate))) : 0);
     }, 0);
-    return NextResponse.json({ groups: enrichedGroups, deliveryPincode, shippingTotal, packingTotal: enrichedGroups.reduce((sum, group) => sum + group.partnerPackingAmount, 0) });
+    const separatePaintingPackingTotal = enrichedGroups.reduce((sum, group) => sum + (group.dispatchType === 'photography' ? 0 : Number(group.partnerPackingAmount || 0)), 0);
+    return NextResponse.json({
+      groups: enrichedGroups,
+      deliveryPincode,
+      shippingTotal,
+      ...(separatePaintingPackingTotal > 0 ? { packingTotal: separatePaintingPackingTotal } : {}),
+    });
   } catch (error) {
     console.error('Shiprocket rates failed:', error.message);
     return NextResponse.json({ error: error.message || 'Could not fetch live courier rates.' }, { status: Number(error?.status) || (error?.message?.includes('sign in') ? 401 : 400) });

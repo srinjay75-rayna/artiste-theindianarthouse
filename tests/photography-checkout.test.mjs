@@ -133,3 +133,55 @@ test('post-payment route verifies customer/order ownership and routes captured p
     assert.match(processing, new RegExp(name));
   }
 });
+
+test('Grade I reference parcel formula is explicit and the 16 × 24 in 4:3 example reproduces 1.257 kg and 63 × 49 × 6 cm', async () => {
+  const catalogue = await importSource('lib/photography-pricing.js');
+  const ratio = await importSource('lib/photography-ratio.js');
+  const route = await read('app/api/shipping-rates/route.js');
+  const gradeOne = catalogue.PHOTOGRAPHY_GRADES.find((row) => row.grade === 1);
+  assert.equal(gradeOne.substrate, 'Canson® Edition Etching Rag 310 gsm · 100% cotton archival paper');
+  assert.equal(gradeOne.package.weight, 1);
+  const fitted = ratio.fitPhotographWithinSizeCap('4:3', 16, 24);
+  assert.equal(fitted.label, '21.333 × 16 in');
+  const referenceArea = 12 * 18;
+  const fittedArea = fitted.width * fitted.height;
+  const estimatedDeadWeightKg = Math.max(1, Math.round(gradeOne.package.weight * Math.sqrt(fittedArea / referenceArea) * 1000) / 1000);
+  assert.equal(estimatedDeadWeightKg, 1.257);
+  const lengthCm = Math.ceil(Math.max(fitted.width, fitted.height) * 2.54 + 8);
+  const breadthCm = Math.ceil(Math.min(fitted.width, fitted.height) * 2.54 + 8);
+  assert.deepEqual({ lengthCm, breadthCm, heightCm: gradeOne.package.height_cm }, { lengthCm: 63, breadthCm: 49, heightCm: 6 });
+  assert.equal(Number((lengthCm * breadthCm * gradeOne.package.height_cm / 5000).toFixed(4)), 3.7044);
+  assert.match(route, /internal declared-weight estimate, NOT a PhotoStop[\s\S]*?weigh-in/i);
+  assert.match(route, /Math\.sqrt\(\(width\*height\)\/baseArea\)/);
+});
+
+test('photography checkout does not display internal estimated weight or a zero packing charge', async () => {
+  const gallery = await read('components/GalleryClient.js');
+  const shipping = await read('app/api/shipping-rates/route.js');
+  const createOrder = await read('app/api/create-order/route.js');
+  assert.doesNotMatch(gallery, /system weight input/i);
+  assert.match(gallery, /Shiprocket billable weight/);
+  assert.match(gallery, /Fine-Art Photography MRP includes print preparation, selected presentation and protective packing/);
+  assert.match(gallery, /hasSeparatePaintingPacking\s*&&\s*<div[^>]*>\s*<span>Painting partner packing<\/span>/);
+  assert.doesNotMatch(gallery, /Partner packing \(eligible paintings only\)/);
+  assert.match(shipping, /if \(group\.print_lab_managed \|\| group\.dispatchType === 'photography'\) return \{ \.\.\.group, hasPartnerPacking: false \}/);
+  assert.match(shipping, /\.\.\.\(separatePaintingPackingTotal > 0 \? \{ packingTotal: separatePaintingPackingTotal \} : \{\}\)/);
+  assert.match(createOrder, /painting\.partner_packing_amount = painting\.print_lab_managed \? 0 : calculatePartnerPackingCharge/);
+  assert.match(createOrder, /const insuredPackingAmount = money\(orderItems\.reduce/);
+});
+
+test('Grade I through Grade V material catalogue is complete and Grade I is not mislabeled Photo Rag 308 gsm', async () => {
+  const catalogue = await importSource('lib/photography-pricing.js');
+  const matrix = await importSource('lib/photography-master-gradation.js');
+  const ownerSettings = await read('components/OwnerCommerceSettings.js');
+  const grades = catalogue.PHOTOGRAPHY_GRADES;
+  const gradeOnePrice = matrix.calculateMasterGradationPrice({ matrix: matrix.defaultMasterGradationMatrix(), artistBaseFee: 1000, substrateKey: 'grade_1', sizeKey: '8x12', formatKey: 'only_print' });
+  assert.equal(gradeOnePrice.collector_price, 3200);
+  assert.match(ownerSettings, /Grade I · The Cotton Sheet · Canson Edition Etching Rag 310 gsm/);
+  assert.equal(grades.find((row) => row.grade === 1).substrate, 'Canson® Edition Etching Rag 310 gsm · 100% cotton archival paper');
+  assert.match(grades.find((row) => row.grade === 2).substrate, /Photo Rag® Ultra Smooth 305 gsm/);
+  assert.match(grades.find((row) => row.grade === 3).substrate, /Photo Rag® 308 gsm/);
+  assert.match(grades.find((row) => row.grade === 4).substrate, /315 GSM.*Photo Rag Baryta/i);
+  assert.match(grades.find((row) => row.grade === 5).substrate, /325 GSM.*Aluminum Dibond/i);
+  assert.doesNotMatch(grades.find((row) => row.grade === 1).substrate, /308 gsm|Photo Rag/i);
+});

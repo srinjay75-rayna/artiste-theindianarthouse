@@ -4,8 +4,9 @@ import { formatIndianPhone, lookupIndianPincode, normaliseIndianPhone } from '@/
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { BadgePercent, CheckCircle2, Crown, LockKeyhole, Plus, Save, ShieldCheck, Sparkles, Trash2 } from 'lucide-react';
 import HostCouponManager from '@/components/HostCouponManager';
+import { MASTER_SIZE_GROUPS, getMasterFormatsForSubstrate, sanitiseMasterGradationMatrix, sanitisePhotographyFrameCatalogue } from '@/lib/photography-master-gradation';
 
-const grades = ['Grade I · The Cotton Sheet', 'Grade II · The Etching Frame', 'Grade III · The Daguerre Canvas', 'Grade IV · The Baryta Floating Edition', 'Grade V · The Sovereign Museum Edition (Single Edition 1 of 1)'];
+const grades = ['Grade I · The Cotton Sheet · Canson Edition Etching Rag 310 gsm', 'Grade II · Photo Rag Ultra Smooth 305 gsm / Daguerre Canvas 400 gsm', 'Grade III · Photo Rag 308 gsm', 'Grade IV · Photo Rag Baryta 315 gsm', 'Grade V · The Sovereign Museum Edition (Single Edition 1 of 1)'];
 const SIGNATURE_SIZE_KEYS = Object.freeze({ 1: '12x18', 2: '16x24', 3: '24x36', 4: '36x48' });
 const money = (value) => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }).format(Number(value || 0));
 const dateInput = (value) => {
@@ -83,6 +84,12 @@ export default function OwnerCommerceSettings({ paintings = [], initialView = 'p
   const [editingBundle, setEditingBundle] = useState('');
   const [occasion, setOccasion] = useState({ enabled: false, message: '', starts: '', ends: '', scrollDuration: '14' });
   const [photoStop, setPhotoStop] = useState({ name: 'Photo Stop', contactName: '', email: '', phone: '', whatsapp: '', address: '', landmark: '', locality: '', city: '', state: '', pincode: '', instructions: '' });
+  const [testArtworkId, setTestArtworkId] = useState('');
+  const [testSubstrateKey, setTestSubstrateKey] = useState('grade_2_canvas');
+  const [testSizeKey, setTestSizeKey] = useState('8x12');
+  const [testExactSizeLabel, setTestExactSizeLabel] = useState('8 × 12 in');
+  const [testPresentationFormat, setTestPresentationFormat] = useState('gallery_wrap');
+  const [testFrameFinishId, setTestFrameFinishId] = useState('');
   const [grade5Vendor, setGrade5Vendor] = useState({ name: '', contactName: '', email: '', phone: '', whatsapp: '', address: '', landmark: '', locality: '', city: '', state: '', pincode: '', instructions: '' });
   const [supportPhone, setSupportPhone] = useState('9748172985');
   const [secondarySupportPhone, setSecondarySupportPhone] = useState('');
@@ -101,6 +108,7 @@ export default function OwnerCommerceSettings({ paintings = [], initialView = 'p
     setSecondarySupportPhone(normaliseIndianPhone(data.global?.secondary_support_phone || ''));
     setPricingArtistId((current) => current || data.pricing_artists?.[0]?.id || '');
     setReleaseArtworkId((current) => current || data.artworks?.find((item) => item.category === 'Photography')?.id || '');
+    setTestArtworkId((current) => current || data.artworks?.find((item) => item.category === 'Photography' && item.is_approved)?.id || data.artworks?.find((item) => item.category === 'Photography')?.id || '');
     setDiscountArtworkId((current) => current || data.artworks?.find((item) => item.category === 'Photography')?.id || '');
     setGrade5({ small: String(data.global?.grade_5_small_retail_price ?? ''), large: String(data.global?.grade_5_large_retail_price ?? ''), cost: String(data.global?.grade_5_vendor_cost ?? ''), note: data.global?.grade_5_material_note || '', finishes: Array.isArray(data.global?.grade_5_frame_finishes) ? data.global.grade_5_frame_finishes : [], pricesPublished: Boolean(data.global?.grade_5_prices_published) });
     setPackingCostsByGradeSize(data.global?.photography_packing_costs_by_grade_size && typeof data.global.photography_packing_costs_by_grade_size === 'object' ? data.global.photography_packing_costs_by_grade_size : {});
@@ -183,6 +191,14 @@ export default function OwnerCommerceSettings({ paintings = [], initialView = 'p
     : pricingArtworkIds.filter((id) => pricingArtistPhotos.some((item) => String(item.id) === String(id))), [pricingSelectionMode, pricingArtistPhotos, pricingArtworkIds]);
   const selectedArtwork = useMemo(() => pricingArtistPhotos.find((item) => pricingTargetIds.some((id) => String(id) === String(item.id))) || null, [pricingArtistPhotos, pricingTargetIds]);
   const releaseArtwork = useMemo(() => snapshot.artworks.find((item) => String(item.id) === String(releaseArtworkId) && item.category === 'Photography') || null, [snapshot.artworks, releaseArtworkId]);
+  const testSubstrateRows = useMemo(() => sanitiseMasterGradationMatrix(snapshot.global?.photography_master_gradation_matrix), [snapshot.global]);
+  const testSubstrate = testSubstrateRows.find((row) => row.key === testSubstrateKey) || testSubstrateRows.find((row) => row.key === 'grade_2_canvas');
+  const testSizeGroup = MASTER_SIZE_GROUPS.find((row) => row.key === testSizeKey) || MASTER_SIZE_GROUPS[0];
+  const testFormats = getMasterFormatsForSubstrate(testSubstrateKey);
+  const testFrameCatalogue = useMemo(() => sanitisePhotographyFrameCatalogue(snapshot.global?.photography_frame_catalogue), [snapshot.global]);
+  const testFrameCategory = testPresentationFormat === 'gallery_wrap_floating_frame' ? 'floating_canvas' : 'standard';
+  const testFrameOptions = (testFrameCatalogue[testFrameCategory] || []).filter((row) => row.active !== false && /^https:\/\//i.test(String(row.image_url || '')));
+
   const pricingPreview = useMemo(() => {
     const sourceGrades = selectedArtwork?.grades || [];
     const sourceSizes = selectedArtwork?.size_pricing || [];
@@ -558,14 +574,25 @@ export default function OwnerCommerceSettings({ paintings = [], initialView = 'p
     save({ scope: 'global', photo_stop_partner_name: photoStop.name, photo_stop_partner_contact_name: photoStop.contactName, photo_stop_partner_email: photoStop.email, photo_stop_partner_phone: photoStop.phone, photo_stop_partner_whatsapp: photoStop.whatsapp, photo_stop_partner_warehouse_address: photoStop.address, photo_stop_partner_landmark: photoStop.landmark, photo_stop_partner_locality: photoStop.locality, photo_stop_partner_city: photoStop.city, photo_stop_partner_state: photoStop.state, photo_stop_partner_pincode: photoStop.pincode, photo_stop_partner_pickup_instructions: photoStop.instructions }, 'photoStop', 'Photo Stop production and courier contact details saved in the Host Vault.');
   }
 
-  async function sendTestHoneycomb(grade = 3) {
+  async function sendTestHoneycomb(gradeOverride = null) {
     if (busy) return;
+    if (!testArtworkId) { setError('Select the exact approved photograph for this test dispatch.'); return; }
+    const grade = gradeOverride === 5 ? 5 : Number(testSubstrate?.grade || 0);
+    if (!grade) { setError('Choose an active photography substrate before sending the test.'); return; }
+    const payload = { grade, artworkId: testArtworkId };
+    if (grade !== 5) {
+      payload.substrateKey = testSubstrateKey;
+      payload.sizeKey = testSizeKey;
+      payload.exactSizeLabel = testExactSizeLabel;
+      payload.presentationFormat = testPresentationFormat;
+      payload.frameFinishId = testFrameFinishId;
+    }
     setBusy('test-email'); setError(''); setNotice('');
     try {
-      const response = await hostFetch('/api/owner/honeycomb-dispatch-test', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ grade }) });
+      const response = await hostFetch('/api/owner/honeycomb-dispatch-test', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
       const data = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(data.message || data.error || 'Could not complete the production partner email / WhatsApp test.');
-      setNotice(data.message || 'Production partner email and WhatsApp test completed.');
+      if (!response.ok) throw new Error(data.message || data.error || 'Could not complete the production partner email / COA test.');
+      setNotice(`${data.message || 'Production partner test email sent.'} COA: ${data.coa_filename || 'not returned'} · ${data.grade_label || ''} · ${data.artwork_title || ''} · ${data.artist_name || ''}.`);
     } catch (err) { setError(err.message); } finally { setBusy(''); }
   }
 
@@ -667,7 +694,20 @@ export default function OwnerCommerceSettings({ paintings = [], initialView = 'p
           <label className="label">Pickup Pincode<input className="field mt-1" inputMode="numeric" maxLength={6} value={photoStop.pincode} onChange={(event) => setPhotoStop((current) => ({ ...current, pincode: event.target.value.replace(/\D/g, '').slice(0, 6) }))}/></label>
           <label className="label md:col-span-2">Production & Courier Pickup Instructions<textarea className="field mt-1 min-h-20" maxLength={1500} value={photoStop.instructions} onChange={(event) => setPhotoStop((current) => ({ ...current, instructions: event.target.value }))} placeholder="Pickup hours, gate / floor details, contact sequence, handling or arrival notes"/></label>
         </div>
-        <div className="mt-4 flex flex-wrap justify-end gap-2"><button type="button" className="btn-secondary" disabled={Boolean(busy)} onClick={() => sendTestHoneycomb(3)} aria-busy={busy === 'test-email'}>{busy === 'test-email' ? 'Sending test…' : 'Test Photo Stop Dispatch'}</button><button type="button" className="btn-primary" disabled={Boolean(busy)} onClick={savePhotoStop} aria-busy={busy === 'photoStop'}>{spin('photoStop')} {busy === 'photoStop' ? 'Saving…' : 'SAVE & LOCK PHOTOSTOP DETAILS'}</button></div>
+        <div className="mt-4 rounded-2xl border border-[#B88746]/55 bg-[#F7F2E7] p-4">
+          <p className="text-[10px] font-bold uppercase tracking-[.16em] text-[#72583D]">Exact artwork & material test</p>
+          <p className="mt-1 text-[11px] leading-5 text-muted">The test email and attached TEST-ONLY COA are generated from this exact photograph and its linked Artist signature. No other Artist, artwork preview, edition counter, order or pickup is substituted or created.</p>
+          <div className="mt-3 grid gap-3 md:grid-cols-2">
+            <label className="label">Photograph<select className="field mt-1" value={testArtworkId} onChange={(event) => setTestArtworkId(event.target.value)}><option value="">Choose an approved photograph</option>{snapshot.artworks.filter((item) => item.category === 'Photography' && item.is_approved).map((item) => <option key={item.id} value={item.id}>{item.title} · {item.artist_name}</option>)}</select></label>
+            <label className="label">Material / Grade<select className="field mt-1" value={testSubstrateKey} onChange={(event) => { const key = event.target.value; setTestSubstrateKey(key); setTestSizeKey('8x12'); setTestExactSizeLabel('8 × 12 in'); setTestPresentationFormat(key === 'grade_2_canvas' ? 'gallery_wrap' : 'only_print'); setTestFrameFinishId(''); }}>{testSubstrateRows.map((row) => <option key={row.key} value={row.key} disabled={row.active === false}>{row.label} · {row.name}</option>)}</select></label>
+            <label className="label">Price size tier<select className="field mt-1" value={testSizeKey} onChange={(event) => { const next = MASTER_SIZE_GROUPS.find((row) => row.key === event.target.value) || MASTER_SIZE_GROUPS[0]; setTestSizeKey(next.key); setTestExactSizeLabel(next.variants[0]); }} >{MASTER_SIZE_GROUPS.map((row) => <option key={row.key} value={row.key}>{row.label}</option>)}</select></label>
+            <label className="label">Exact dimension<select className="field mt-1" value={testExactSizeLabel} onChange={(event) => setTestExactSizeLabel(event.target.value)}>{testSizeGroup.variants.map((variant) => <option key={variant} value={variant}>{variant}</option>)}</select></label>
+            <label className="label">Presentation<select className="field mt-1" value={testPresentationFormat} onChange={(event) => { setTestPresentationFormat(event.target.value); setTestFrameFinishId(''); }}>{testFormats.map((format) => <option key={format.key} value={format.key}>{format.label}</option>)}</select></label>
+            {testFormats.find((format) => format.key === testPresentationFormat)?.requiresFrame && <label className="label">Host-approved frame finish<select className="field mt-1" value={testFrameFinishId} onChange={(event) => setTestFrameFinishId(event.target.value)}><option value="">Choose frame finish</option>{testFrameOptions.map((finish) => <option key={finish.id} value={finish.id}>{finish.name} · {finish.color || 'Reference photo saved'}</option>)}</select></label>}
+          </div>
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-3"><p className="text-[10px] text-muted">Selected grade: {testSubstrate?.label || 'Not selected'} · Selected material: {testSubstrate?.name || 'Not selected'}</p><button type="button" className="btn-secondary" disabled={Boolean(busy) || !testArtworkId || !testSubstrate} onClick={() => sendTestHoneycomb()} aria-busy={busy === 'test-email'}>{busy === 'test-email' ? 'Sending test…' : 'TEST SELECTED PHOTO & COA'}</button></div>
+        </div>
+        <div className="mt-4 flex flex-wrap justify-end gap-2"><button type="button" className="btn-primary" disabled={Boolean(busy)} onClick={savePhotoStop} aria-busy={busy === 'photoStop'}>{spin('photoStop')} {busy === 'photoStop' ? 'Saving…' : 'SAVE & LOCK PHOTOSTOP DETAILS'}</button></div>
       </>}
     </section>
 

@@ -601,7 +601,13 @@ export default function GalleryClient({ paintings = [], artists = [], galleryErr
   const ratesReady = rates.length > 0 && ratesQuoteFingerprint === currentDeliveryQuoteFingerprint && !ratesBusy && rates.every((group) => chosen[group.groupKey]);
   const subtotal = cartPricingReady ? Number(bundleQuote.subtotal) : null;
   const shippingTotal = ratesReady ? rates.reduce((sum, group) => sum + Number(chosen[group.groupKey]?.rate || 0), 0) : null;
-  const packingTotal = ratesReady ? rates.reduce((sum, group) => sum + Number(group.partnerPackingAmount || 0), 0) : null;
+  // Photography MRP already includes print preparation and protective packing.
+  // The only separate customer charge for photography is the live courier quote.
+  // A separate partner-packing line is shown only when an eligible painting has
+  // a positive Host-configured partner-packing charge.
+  const packingTotal = ratesReady ? rates.reduce((sum, group) => sum + (group.dispatchType === 'photography' ? 0 : Number(group.partnerPackingAmount || 0)), 0) : null;
+  const hasSeparatePaintingPacking = ratesReady && packingTotal > 0;
+  const hasPhotographyItems = cart.some((item) => item.category === 'Photography' || item.creator_role === 'Photographer' || item.print_lab_managed === true);
   const total = subtotal !== null && shippingTotal !== null && packingTotal !== null ? subtotal + shippingTotal + packingTotal : null;
   useEffect(() => {
     if (!cartUserId || cartOwnerRef.current !== cartUserId) return;
@@ -1109,7 +1115,8 @@ export default function GalleryClient({ paintings = [], artists = [], galleryErr
               {couponFeedback.message&&<p className={`mt-2 text-[10px] ${couponFeedback.status==='error'?'text-red-700':couponFeedback.status==='success'?'text-[#2F4239]':'text-muted'}`} role="status">{couponFeedback.message}</p>}
               <div className="mt-4 flex justify-between text-sm"><span>Artwork Subtotal</span><b>{cartPricingReady ? inr(subtotal) : 'Verifying…'}</b></div>
               <div className="mt-2 flex justify-between text-sm"><span>Live Courier Shipping</span><b>{ratesReady ? inr(shippingTotal) : (ratesBusy ? 'Getting live quotes…' : 'Awaiting live quote')}</b></div>
-              <div className="mt-2 flex justify-between text-sm"><span>Partner packing (eligible paintings only)</span><b>{ratesReady ? inr(packingTotal) : 'Calculated with delivery quote'}</b></div>
+              {hasSeparatePaintingPacking && <div className="mt-2 flex justify-between text-sm"><span>Painting partner packing</span><b>{inr(packingTotal)}</b></div>}
+              {hasPhotographyItems && <p className="mt-3 text-[10px] leading-5 text-muted">Fine-Art Photography MRP includes print preparation, selected presentation and protective packing. Only the live courier charge is added separately.</p>}
               <div className="mt-3 flex justify-between border-t border-[#D5C5AA] pt-3 font-semibold"><span>Total Payable</span><span className="text-clay">{total !== null ? inr(total) : 'Awaiting verified prices'}</span></div>
               {!cartPricingReady && <p className="mt-2 text-[9px] leading-4 text-muted">Payment remains disabled until the server verifies the exact selected size, presentation and current artwork prices.</p>}
             </div>
@@ -1140,8 +1147,8 @@ export default function GalleryClient({ paintings = [], artists = [], galleryErr
                     <span className="pill">{group.dispatchType === 'photography' ? 'Fine-art print dispatch' : 'Artist studio'}</span>
                   </div>
                   <p className="mb-3 rounded-lg bg-[#ECE2D0]/70 px-3 py-2 text-[10px] leading-5 text-muted">
-                    Shiprocket returned {serviceableCount} live serviceable courier option(s) for this pickup PIN, your delivery PIN and the parcel below. Other carriers are not displayed unless Shiprocket reports them as available.
-                    {parcel.weight ? ` Parcel sent for the quote: ${parcel.length_cm} × ${parcel.breadth_cm} × ${parcel.height_cm} cm · system weight input ${parcel.weight} kg.` : ''}
+                    Shiprocket returned {serviceableCount} live serviceable courier option(s) for this pickup PIN, your delivery PIN and the parcel dimensions below. Other carriers are not displayed unless Shiprocket reports them as available.
+                    {parcel.length_cm && parcel.breadth_cm && parcel.height_cm ? ` Parcel dimensions supplied for the quote: ${parcel.length_cm} × ${parcel.breadth_cm} × ${parcel.height_cm} cm.` : ''}
                   </p>
                   <div className="grid gap-2">
                     {group.couriers.map((rate) => {
@@ -1166,13 +1173,13 @@ export default function GalleryClient({ paintings = [], artists = [], galleryErr
                         {rate.delivery_mode === 'shiprocket' && <details className="mt-2 border-t border-[#D5C5AA]/70 pt-2 text-[9px] text-muted">
                           <summary className="cursor-pointer font-semibold uppercase tracking-wider text-[#745B3A]">View returned quote details</summary>
                           <div className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1 sm:grid-cols-3">
-                            {rate.charge_weight !== null && rate.charge_weight !== undefined && <p>Shiprocket charge weight: <b>{/\bkg\b/i.test(String(rate.charge_weight)) ? rate.charge_weight : `${rate.charge_weight} kg`}</b></p>}
+                            {rate.charge_weight !== null && rate.charge_weight !== undefined && <p>Shiprocket billable weight: <b>{/\bkg\b/i.test(String(rate.charge_weight)) ? rate.charge_weight : `${rate.charge_weight} kg`}</b></p>}
                             {rate.zone && <p>Courier zone: <b>{rate.zone}</b></p>}
                             {rate.rating !== null && rate.rating !== undefined && <p>Shiprocket rating: <b>{rate.rating}</b></p>}
                             {quoteParts.map(([label, value]) => <p key={label}>{label}: <b>{inr(value)}</b></p>)}
                             {!quoteParts.length && <p>Shiprocket did not return a separate charge-component breakdown for this service. The displayed amount is its full quoted rate; no extra fee is added here.</p>}
                           </div>
-                          <p className="mt-2">The amount on the right is the total courier quote. Any component amounts shown here are details from Shiprocket and must not be added a second time.</p>
+                          <p className="mt-2">The billable weight and component details are returned by Shiprocket. Billable weight can reflect actual parcel weight or courier-specific volumetric weight. The amount on the right is the full courier quote; component amounts shown here must not be added a second time.</p>
                         </details>}
                       </div>;
                     })}
