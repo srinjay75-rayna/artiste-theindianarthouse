@@ -8,6 +8,8 @@ import { photographyPartnerForGrade } from '@/lib/photography-partners';
 import { getMasterFormatsForSubstrate, resolveMasterSizeVariant, resolvePhotographyCoaMetadata, sanitiseMasterGradationMatrix, sanitisePhotographyFrameCatalogue } from '@/lib/photography-master-gradation';
 import { fitPhotographWithinSizeCap } from '@/lib/photography-ratio';
 import crypto from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import { resolve as resolvePath } from 'node:path';
 import { buildTestDispatchRecipients, evaluateSmtpDelivery, normalizeEmailAddress } from '@/lib/test-email-delivery.mjs';
 
 export const runtime = 'nodejs';
@@ -107,20 +109,61 @@ function artworkMasterPaths(artwork) {
   return [...new Set(paths.map(normaliseArtistMasterPath).filter(Boolean))];
 }
 
+function isStorageObjectMissing(error) {
+  const status = String(error?.statusCode || error?.status || error?.status_code || '');
+  const message = String(error?.message || '').toLowerCase();
+  return status === '404' || /object not found|not found|does not exist|no such object|missing object/i.test(message);
+}
+
 async function findSignedArtworkMaster(supabase, artwork) {
   for (const path of artworkMasterPaths(artwork)) {
-    const signed = await createSignedStorageDownload(supabase, 'artist-masters', path);
-
-    if (signed) {
+    try {
+      // Download the original directly with the server-side service-role
+      // client first. A signed link is retained for the partner email, but
+      // it is not the mechanism used to fetch the attachment bytes.
+      const { data, error } = await supabase.storage.from('artist-masters').download(path);
+      if (error || !data) {
+        console.warn(`Original artist master unavailable (${path}); trying the next saved master:`, error?.message || 'No file returned');
+        continue;
+      }
+      const declaredSize = Number(data.size || 0);
+      if (declaredSize > MAX_ARTWORK_ATTACHMENT_BYTES) {
+        console.warn(`Original artist master ${path} exceeds the 30 MB email attachment limit; a test-only preview will be used.`);
+        continue;
+      }
+      const bytes = Buffer.from(await data.arrayBuffer());
+      if (!bytes.length || bytes.length > MAX_ARTWORK_ATTACHMENT_BYTES) {
+        console.warn(`Original artist master ${path} is empty or exceeds the attachment limit; a test-only preview will be used.`);
+        continue;
+      }
+      const signed = await createSignedStorageDownload(supabase, 'artist-masters', path);
       return {
-        ...signed,
+        signedUrl: signed?.signedUrl || '',
+        bytes,
+        contentType: clean(data.type || 'application/octet-stream').split(';')[0].toLowerCase(),
+        bucket: 'artist-masters',
+        path,
         artwork,
         source: 'artist-masters',
       };
+    } catch (error) {
+      console.warn(`Service-role download failed for artist-masters/${path}; trying a test-only preview fallback:`, error?.message || error);
     }
   }
-
   return null;
+}
+
+function buildStoredMasterAttachment(originalMaster, artworkTitle, testOrderId) {
+  const bytes = originalMaster?.bytes;
+  if (!Buffer.isBuffer(bytes) || !bytes.length || bytes.length > MAX_ARTWORK_ATTACHMENT_BYTES) return null;
+  const extension = String(originalMaster.path || '').split('.').pop().toLowerCase();
+  const typeByExtension = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', avif: 'image/avif', tif: 'image/tiff', tiff: 'image/tiff' };
+  const declaredType = String(originalMaster.contentType || '').toLowerCase();
+  const contentType = declaredType.startsWith('image/') ? declaredType : (typeByExtension[extension] || '');
+  if (!contentType.startsWith('image/')) return null;
+  const safeTitle = clean(artworkTitle).replace(/[^a-z0-9-]+/gi, '-').replace(/^-+|-+$/g, '').slice(0, 70) || 'Fine-Art-Photograph';
+  const safeExtension = ({ 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/avif': 'avif', 'image/tiff': 'tif' })[contentType] || extension || 'img';
+  return { filename: `${safeTitle}-Original-Master-${testOrderId}.${safeExtension}`, content: bytes, contentType };
 }
 
 async function fetchArtworkAttachment(url, artworkTitle, testOrderId = 'ART-TEST') {
@@ -188,6 +231,84 @@ async function fetchArtworkAttachment(url, artworkTitle, testOrderId = 'ART-TEST
   }
 }
 
+
+async function resolveTestMasterAttachment({ artwork, artworkTitle, testOrderId, origin, originalMaster }) {
+  const directMasterAttachment = buildStoredMasterAttachment(originalMaster, artworkTitle, testOrderId);
+  if (directMasterAttachment) {
+    return {
+      attachment: directMasterAttachment,
+      masterUrl: originalMaster.signedUrl || '',
+      originalMasterLink: originalMaster.signedUrl || '',
+      bucket: originalMaster.bucket,
+      path: originalMaster.path,
+      source: 'artist-masters',
+      fallbackUsed: false,
+      fallbackNotice: '',
+      originalMasterAttached: true,
+    };
+  }
+  if (originalMaster?.signedUrl) {
+    const originalAttachment = await fetchArtworkAttachment(originalMaster.signedUrl, artworkTitle, testOrderId);
+    if (originalAttachment) {
+      return {
+        attachment: originalAttachment,
+        masterUrl: originalMaster.signedUrl,
+        originalMasterLink: originalMaster.signedUrl,
+        bucket: originalMaster.bucket,
+        path: originalMaster.path,
+        source: 'artist-masters',
+        fallbackUsed: false,
+        fallbackNotice: '',
+        originalMasterAttached: true,
+      };
+    }
+  }
+
+  const galleryUrl = clean(artwork?.image_url);
+  if (galleryUrl) {
+    const galleryAttachment = await fetchArtworkAttachment(galleryUrl, artworkTitle, `${testOrderId}-GALLERY-PREVIEW`);
+    if (galleryAttachment) {
+      return {
+        attachment: galleryAttachment,
+        masterUrl: galleryUrl,
+        originalMasterLink: originalMaster?.signedUrl || '',
+        bucket: 'gallery-image',
+        path: galleryUrl,
+        source: 'gallery-image-fallback',
+        fallbackUsed: true,
+        fallbackNotice: 'TEST-ONLY FALLBACK MASTER: the original artist-masters file was unavailable, so the selected photograph’s gallery image is attached for visual review. This is not a production print master and must not be used to manufacture a collector order.',
+        originalMasterAttached: false,
+      };
+    }
+  }
+
+  const samplePath = resolvePath(process.cwd(), 'public', 'sample-master-test.tif');
+  let sampleBytes;
+  try {
+    sampleBytes = await readFile(samplePath);
+  } catch (error) {
+    throw new Error(`No artist master or downloadable gallery image was available, and the bundled test fallback public/sample-master-test.tif could not be read: ${error?.message || error}`);
+  }
+  if (!sampleBytes?.length) throw new Error('The bundled test fallback public/sample-master-test.tif is empty.');
+
+  const safeTitle = clean(artworkTitle).replace(/[^a-z0-9-]+/gi, '-').replace(/^-+|-+$/g, '').slice(0, 70) || 'Fine-Art-Photograph';
+  return {
+    attachment: {
+      filename: `${safeTitle}-TEST-FALLBACK-MASTER-${testOrderId}.tif`,
+      content: sampleBytes,
+      contentType: 'image/tiff',
+    },
+    masterUrl: new URL('/sample-master-test.tif', origin).toString(),
+    originalMasterLink: originalMaster?.signedUrl || '',
+    bucket: 'public',
+    path: 'sample-master-test.tif',
+    source: 'sample-master-test.tif',
+    fallbackUsed: true,
+    fallbackNotice: 'TEST-ONLY FALLBACK MASTER: neither the original artist-masters file nor a downloadable gallery image was available. The bundled public/sample-master-test.tif is attached only to verify the email/production checklist. It is not the selected photograph and must never be used as its production print file.',
+    originalMasterAttached: false,
+  };
+}
+
 function buildTestDispatchEmail({
   grade,
   gradeDetails,
@@ -199,6 +320,9 @@ function buildTestDispatchEmail({
   masterUrl,
   artworkAttachment,
   masterSource,
+  originalMasterLink,
+  masterFallbackUsed,
+  masterFallbackNotice,
   partner,
   recipient,
   packageDimensions,
@@ -213,15 +337,22 @@ function buildTestDispatchEmail({
   exactDimension,
   fittedImageDimensions,
   editionTotal,
+  editionNumber,
+  artistSignatureFallback,
   coaSha256,
 }) {
   const gradeName = gradeLabelForDispatch(grade, gradeDetails.label || gradeDetails.name);
 
-  const editionText = `Edition cap ${Number(editionTotal || 0)} · NO EDITION RESERVED (TEST ONLY)`;
+  const editionText = `Preview position ${String(editionNumber || 1).padStart(2, '0')} OF ${String(editionTotal || 0).padStart(2, '0')} · NOT RESERVED (TEST ONLY)`;
 
   const masterAttachmentStatus = artworkAttachment
-    ? 'The real uploaded artwork file is attached to this email.'
-    : 'The real uploaded artwork is available through the 7-day signed download link above.';
+    ? masterFallbackUsed
+      ? 'A clearly identified TEST-ONLY fallback preview master is attached. It is not the original production master and must not be used for printing a customer order.'
+      : 'The real uploaded original artwork master from the artist-masters vault is attached to this email.'
+    : 'No artwork attachment could be created; this test must be retried after the file is accessible.';
+  const signatureSourceDescription = artistSignatureFallback
+    ? 'the selected Artist’s exact name-style calligraphic fallback because no uploaded signature image exists'
+    : 'the selected Artist’s own uploaded and validated signature PNG';
 
   const printDimensions = size || 'Not recorded';
 
@@ -246,6 +377,7 @@ function buildTestDispatchEmail({
     `- Edition Grade: ${gradeName}`,
     `- Artwork Title: ${clean(artworkTitle)}`,
     `- Artist Name: ${clean(artistName)}`,
+    `- Artist Signature: ${artistSignatureFallback ? 'No signature image is stored; the COA uses a restrained calligraphic rendering of this exact Artist name.' : 'The exact linked Artist signature image is embedded in the attached COA.'}`,
     `- Artwork Capture Year: ${clean(captureYear || 'YEAR NOT RECORDED')}`,
     `- Edition Status: ${editionText}`,
     `- COA Test Serial: ${coaSerial}`,
@@ -262,15 +394,17 @@ function buildTestDispatchEmail({
     `- Archival Media & Print: ${clean(substrate)}`,
     `- Margin / Mounting: ${clean(framing)}`,
     `- Frame Finish: ${frameFinish}`,
-    '- Master Print File: Real uploaded artwork file selected from the Artiste™ vault.',
-    `- Master File Source: ${clean(masterSource)}`,
-    `- DOWNLOAD REAL UPLOADED MASTER FILE (7-DAY SIGNED LINK): ${clean(masterUrl)}`,
-    `- Original artwork attachment: ${masterAttachmentStatus}`,
+    `- Master Print File: ${masterFallbackUsed ? 'TEST-ONLY FALLBACK PREVIEW — not the production master.' : 'Real uploaded original artwork selected from the Artiste™ artist-masters vault.'}`,
+    `- Attached Master Source: ${clean(masterSource)}`,
+    `- Original Artist Master Link (7-day signed URL): ${clean(originalMasterLink || 'Not available for this test.')}`,
+    `- Attached Test Master Link: ${clean(masterUrl)}`,
+    `- Artwork attachment status: ${masterAttachmentStatus}`,
+    ...(masterFallbackUsed ? ['', `- IMPORTANT TEST FALLBACK NOTICE: ${clean(masterFallbackNotice)}`] : []),
     '',
     '3. MANDATORY COA, SEAL & WHITE-GLOVE PROTOCOL (ALL GRADES I–V)',
     'Every order across Grades I, II, III, IV and V must strictly follow this 3-step white-glove assembly checklist without exception:',
     '',
-    `- STEP 1 — A5 ARCHIVAL COA PREVIEW: Review the attached test-only COA PDF (${coaFilename}) single-sided in A5 Portrait (148 × 210 mm). It is generated from the exact selected artwork, its linked Artist record, the validated signature PNG, capture year, edition cap, exact dimension and selected presentation. It is not a buyer-issued certificate.`,
+    `- STEP 1 — A5 ARCHIVAL COA PREVIEW: Review the attached test-only COA PDF (${coaFilename}) single-sided in A5 Portrait (148 × 210 mm). It is generated from the exact selected artwork, its linked Artist record, ${signatureSourceDescription}, capture year, edition cap, exact dimension and selected presentation. It is not a buyer-issued certificate.`,
     `  TEST COA SERIAL: ${coaSerial}`,
     '',
     '- STEP 2 — CENTER METALLIC FOIL SEAL PLACEMENT: Peel and affix one pre-stocked ARTISTE™ metallic foil seal sticker strictly in the BLANK CENTER SEAL ZONE directly in the middle between the Artist Signature (left) and the Curatorial Authority Signature (right) at the bottom of the A5 COA. Ensure zero overlap with either signature, the QR code, or edition text.',
@@ -346,26 +480,33 @@ export async function POST(request) {
     if (savedSignaturePath !== expectedSignaturePath) {
       return NextResponse.json({ error: `The saved signature path does not belong to the selected Artist ${artist.artist_name}. Expected ${expectedSignaturePath}; no other signature will be substituted.` }, { status: 409 });
     }
-    const signaturePath = expectedSignaturePath;
-    const { data: savedSignature, error: savedSignatureError } = await supabase.storage.from('coa-assets').download(signaturePath);
+    let signatureBytes = null;
+    let signatureVerified = false;
+    let signatureFallbackReason = '';
+    const { data: savedSignature, error: savedSignatureError } = await supabase.storage.from('coa-assets').download(expectedSignaturePath);
     if (savedSignatureError || !savedSignature) {
-      return NextResponse.json({ error: `The saved signature for ${artist.artist_name} could not be loaded from the Artist's own COA storage path. No test email was sent. Open the Artist Portal, save the signature again, then retry.` }, { status: 409 });
+      if (savedSignatureError && !isStorageObjectMissing(savedSignatureError)) {
+        throw new Error(`The selected Artist signature storage could not be read: ${savedSignatureError.message || savedSignatureError}`);
+      }
+      signatureFallbackReason = `No uploaded signature image was found for ${artist.artist_name}. The COA will retain the exact Artist name and use the restrained calligraphic fallback.`;
+    } else {
+      signatureBytes = Buffer.from(await savedSignature.arrayBuffer());
+      if (signatureBytes.length < 8 || signatureBytes.subarray(0, 8).toString('hex') !== '89504e470d0a1a0a') {
+        return NextResponse.json({ error: `The saved signature for ${artist.artist_name} exists but is not a valid PNG. Re-upload the Artist's own signature before testing.` }, { status: 409 });
+      }
+      signatureVerified = true;
     }
-    const signatureBytes = Buffer.from(await savedSignature.arrayBuffer());
-    if (signatureBytes.length < 8 || signatureBytes.subarray(0, 8).toString('hex') !== '89504e470d0a1a0a') {
-      return NextResponse.json({ error: `The saved signature for ${artist.artist_name} is not a valid PNG. No test email was sent; re-upload the Artist's signature in the Artist Portal.` }, { status: 409 });
-    }
+    const signaturePath = signatureVerified ? expectedSignaturePath : '';
     const captureYear = Number(sampleArtwork.capture_year);
     if (!Number.isInteger(captureYear) || captureYear < 1800 || captureYear > 3000) {
       return NextResponse.json({ error: `The selected artwork “${clean(sampleArtwork.title)}” has no valid Year Captured saved in its Artist record. Add the actual capture year in the Artist Portal and retry. The system will not substitute its upload date or the current year.` }, { status: 409 });
     }
 
-    // A test must use this artwork's original, high-resolution artist master.
-    // Never substitute a gallery preview, another artwork, or another Artist.
-    const realMaster = await findSignedArtworkMaster(supabase, sampleArtwork);
-    if (!realMaster?.signedUrl) {
-      return NextResponse.json({ error: 'This photograph has no accessible original file in the artist-masters vault. Upload its original master before sending a production test. A gallery preview will not be substituted.' }, { status: 409 });
-    }
+    // Prefer the exact original artist master, but do not block a TEST email
+    // for older records that predate artist-masters. A selected-artwork gallery
+    // image is the first fallback; the bundled public test TIFF is the final
+    // fallback. Both are marked TEST ONLY in the email and response.
+    const originalMaster = await findSignedArtworkMaster(supabase, sampleArtwork);
 
     const requestedGrade = Number(body.grade);
     const isSovereignTest = requestedGrade === 5;
@@ -434,7 +575,8 @@ export async function POST(request) {
 
     const issuedAt = new Date().toISOString();
     const testOrderId = `${TEST_ORDER_PREFIX}-${Date.now()}-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
-    const coaSerial = `${testOrderId}-COA`;
+    const dateCode = issuedAt.slice(2, 10).replace(/-/g, '');
+    const coaSerial = `ART-TEST-${dateCode}-${crypto.randomUUID().slice(0, 4).toUpperCase()}`;
     // A new explicit filename makes this exact-artwork PDF distinguishable
     // from the historical generic/sample COA attachment.
     const coaFilename = `ARTISTE-EXACT-PHOTO-COA-TEST-${crypto.randomUUID().slice(0, 12).toUpperCase()}.pdf`;
@@ -458,6 +600,11 @@ export async function POST(request) {
     if (!Number.isInteger(editionTotal) || editionTotal < 1) {
       return NextResponse.json({ error: `The selected artwork has no saved edition-cap record for Grade ${grade}. No generic edition number or default cap will be inserted.` }, { status: 409 });
     }
+    const soldCount = Math.max(0, Math.floor(Number(editionRecord?.sold_count || 0)));
+    const editionNumber = soldCount + 1;
+    if (editionNumber > editionTotal) {
+      return NextResponse.json({ error: `The Grade ${grade} edition cap is already fully allocated (${soldCount} of ${editionTotal}). No next-available edition preview can be generated.` }, { status: 409 });
+    }
     const testItem = {
       id: sampleArtwork.id,
       title: artworkTitle,
@@ -470,7 +617,7 @@ export async function POST(request) {
       photography_substrate_label: gradeDetails.label || '',
       photography_material_label: isSovereignTest ? substrate : gradeDetails.name,
       edition_size: size,
-      edition_number: null,
+      edition_number: editionNumber,
       edition_total: editionTotal,
       edition_limit: editionTotal,
       capture_year: captureYear,
@@ -502,10 +649,11 @@ export async function POST(request) {
       artist_name: artistName,
       artist_id: artist.id,
       signature_storage_path: signaturePath,
-      artist_signature_bytes: signatureBytes,
+      artist_signature_bytes: signatureBytes || undefined,
       artist_signature_owner_id: artist.id,
-      require_artist_signature: true,
-      edition_number: null,
+      require_artist_signature: signatureVerified,
+      allow_signature_fallback: !signatureVerified,
+      edition_number: editionNumber,
       edition_total: editionTotal,
       edition_grade: canonicalCoaMetadata.edition_grade || grade,
       edition_grade_name: canonicalCoaMetadata.edition_grade_name || gradeDetails.label || gradeDetails.name || '',
@@ -525,8 +673,15 @@ export async function POST(request) {
     if (!Buffer.isBuffer(testPdf) || !testPdf.length) throw new Error('The COA generator did not return a valid test certificate PDF.');
     const coaSha256 = crypto.createHash('sha256').update(testPdf).digest('hex');
 
-    const masterUrl = realMaster.signedUrl;
-    const artworkAttachment = await fetchArtworkAttachment(masterUrl, artworkTitle, testOrderId);
+    const masterDelivery = await resolveTestMasterAttachment({
+      artwork: sampleArtwork,
+      artworkTitle,
+      testOrderId,
+      origin: new URL(request.url).origin,
+      originalMaster,
+    });
+    const masterUrl = masterDelivery.masterUrl;
+    const artworkAttachment = masterDelivery.attachment;
 
     const packageDetails = gradeDetails.package || {};
 
@@ -547,7 +702,10 @@ export async function POST(request) {
       artworkTitle,
       masterUrl,
       artworkAttachment,
-      masterSource: `${realMaster.bucket}/${realMaster.path}`,
+      masterSource: `${masterDelivery.bucket}/${masterDelivery.path}`,
+      originalMasterLink: masterDelivery.originalMasterLink,
+      masterFallbackUsed: masterDelivery.fallbackUsed,
+      masterFallbackNotice: masterDelivery.fallbackNotice,
       partner,
       recipient,
       packageDimensions,
@@ -562,6 +720,8 @@ export async function POST(request) {
       exactDimension,
       fittedImageDimensions,
       editionTotal,
+      editionNumber,
+      artistSignatureFallback: !signatureVerified,
       coaSha256,
     });
 
@@ -621,7 +781,11 @@ export async function POST(request) {
     emailResult.sent = emailResult.accepted_all_expected === true;
 
     const label = grade === 5 ? 'Grade V bespoke partner' : 'Photo Stop';
-    const message = `${label} Host Vault test — SMTP relay ${emailResult.sent ? 'accepted the email for all configured recipients' : 'did not accept every configured recipient'}. This test does not create an order or book a pickup.`;
+    const fallbackSummary = [
+      masterDelivery.fallbackUsed ? 'A TEST-ONLY fallback artwork master was attached.' : 'The original artist master was attached.',
+      signatureVerified ? 'The selected Artist signature image was embedded.' : 'No signature image was saved; the exact Artist name appears in a restrained calligraphic fallback.',
+    ].join(' ');
+    const message = `${label} Host Vault test — SMTP relay ${emailResult.sent ? 'accepted the email for all configured recipients' : 'did not accept every configured recipient'}. ${fallbackSummary} This test does not create an order or book a pickup.`;
 
     return NextResponse.json({
       ok: emailResult.sent,
@@ -633,21 +797,27 @@ export async function POST(request) {
       coa_test_serial: coaSerial,
       coa_generated_in_memory: true,
       coa_generator: 'lib/coaGenerator.js:buildCoaPdf',
-      original_master_link: masterUrl,
-      original_master_bucket: realMaster.bucket,
-      original_master_path: realMaster.path,
+      original_master_link: masterDelivery.originalMasterLink,
+      original_master_bucket: masterDelivery.fallbackUsed ? '' : masterDelivery.bucket,
+      original_master_path: masterDelivery.fallbackUsed ? '' : masterDelivery.path,
       original_master_expires_in_seconds: SIGNED_MASTER_EXPIRY_SECONDS,
-      original_master_attached: Boolean(artworkAttachment),
+      original_master_attached: masterDelivery.originalMasterAttached,
+      master_attachment_source: masterDelivery.source,
+      master_attachment_fallback_used: masterDelivery.fallbackUsed,
+      master_fallback_notice: masterDelivery.fallbackNotice,
       artwork_title: artworkTitle,
       artist_name: artistName,
       artist_id: artist.id,
       selected_artwork_id: sampleArtwork.id,
       selected_artist_id: artist.id,
       artist_signature_path: signaturePath,
-      artist_signature_verified: true,
+      artist_signature_verified: signatureVerified,
+      artist_signature_fallback: !signatureVerified,
+      artist_signature_fallback_reason: signatureFallbackReason,
       artist_signature_owner_id: artist.id,
       capture_year: captureYear,
       edition_cap: editionTotal,
+      edition_number_preview: editionNumber,
       edition_reserved: false,
       selected_size_tier: selectedSizeTier,
       exact_selected_dimension: exactDimension,

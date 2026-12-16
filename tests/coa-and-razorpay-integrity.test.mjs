@@ -131,15 +131,20 @@ test('Photo Stop test dispatch requires an explicit photograph and never substit
   assert.match(route, /\.eq\('id', artworkId\)\.eq\('category', 'Photography'\)/);
   assert.match(route, /\.eq\('id', sampleArtwork\.artist_id\)/);
   assert.match(route, /findSignedArtworkMaster\(supabase, sampleArtwork\)/);
-  assert.match(route, /storage\.from\('coa-assets'\)\.download\(signaturePath\)/);
-  assert.match(route, /artist_signature_verified: true/);
+  assert.match(route, /storage\.from\('coa-assets'\)\.download\(expectedSignaturePath\)/);
+  assert.match(route, /artist_signature_verified: signatureVerified/);
+  assert.match(route, /artist_signature_fallback: !signatureVerified/);
+  assert.match(route, /supabase\.storage\.from\('artist-masters'\)\.download\(path\)/);
+  assert.match(route, /gallery-image-fallback/);
+  assert.match(route, /public\/sample-master-test\.tif/);
   assert.match(route, /exact_artwork_test: true/);
   assert.match(route, /photography_master_gradation_matrix: settings\?\.photography_master_gradation_matrix/);
   assert.match(route, /selected_artwork_id: sampleArtwork\.id/);
   assert.match(route, /selected_artist_id: artist\.id/);
   assert.match(route, /substrate = canonicalCoaMetadata\.substrate_specs \|\| substrate/);
   assert.match(route, /label: canonicalCoaMetadata\.edition_grade_name/);
-  assert.match(route, /gallery preview will not be substituted/i);
+  assert.match(route, /TEST-ONLY FALLBACK MASTER/);
+  assert.match(route, /master_fallback_notice: masterDelivery\.fallbackNotice/);
   assert.doesNotMatch(route, /sampleCoaArtist|ART-SAMPLE-COA-G1-01|findSampleMasterLink\(supabase\)/);
 });
 
@@ -160,15 +165,16 @@ test('test COA carries an explicit non-collector warning', async () => {
   assert.match(route, /ARTISTE-EXACT-PHOTO-COA-TEST-/);
   assert.match(route, /test_coa_contract: 'exact-photo-coa-v2'/);
   assert.match(coa, /details\.test_only === true/);
-  assert.match(coa, /TEST PREVIEW · NOT A COLLECTOR CERTIFICATE/);
+  assert.match(route, /ARTISTE™ INTERNAL TEST — NOT A CUSTOMER/);
+  assert.doesNotMatch(coa, /TEST PREVIEW · NOT A COLLECTOR CERTIFICATE/);
 });
 
 test('generic COA layout preview cannot borrow a real Artist name or signature', async () => {
   const preview = await read('app/api/owner/coa-preview/route.js');
-  assert.match(preview, /ARTISTE-GENERIC-LAYOUT-ONLY-NOT-VALID/);
-  assert.match(preview, /Sample Artist — Not a Real Artist/);
+  assert.match(preview, /ARTISTE-COA-DESIGN-SPECIMEN/);
+  assert.match(preview, /Artiste™ Studio/);
   assert.match(preview, /signature_storage_path: ''/);
-  assert.match(preview, /test_only: true/);
+  assert.match(preview, /collector_name: 'Artiste™ Design Archive'/);
   assert.match(preview, /layout_only: true/);
   assert.doesNotMatch(preview, /\.from\('artists'\)/);
   assert.doesNotMatch(preview, /order\('created_at'/);
@@ -190,15 +196,16 @@ test('selected-photo COA test requires the exact Artist-owned signature and actu
   const route = await read('app/api/owner/honeycomb-dispatch-test/route.js');
   const coa = await read('lib/coaGenerator.js');
   assert.match(route, /signatures\/artist_\$\{artist\.id\}_sign\.png/);
-  assert.match(route, /artist_signature_bytes: signatureBytes/);
-  assert.match(route, /require_artist_signature: true/);
+  assert.match(route, /artist_signature_bytes: signatureBytes \|\| undefined/);
+  assert.match(route, /require_artist_signature: signatureVerified/);
+  assert.match(route, /allow_signature_fallback: !signatureVerified/);
   assert.match(route, /const captureYear = Number\(sampleArtwork\.capture_year\)/);
-  assert.match(route, /No test email was sent/);
+  assert.match(route, /no other signature will be substituted/);
   assert.match(coa, /const explicit = cleanVariable\([\s\S]*?item\.capture_year/);
   assert.match(coa, /YEAR NOT RECORDED/);
   assert.match(coa, /selected Artist signature was not embedded/);
   assert.match(coa, /details\.exact_artwork_test === true/);
-  assert.match(coa, /exact selected Artist signature PNG is missing or invalid/);
+  assert.match(coa, /selected Artist has no saved signature image/);
   assert.match(coa, /exact linked Artist name, artwork title and signature owner/);
 });
 
@@ -206,7 +213,8 @@ test('Host preview shows the byte-identical attached PDF and verifies signature 
   const ui = await read('components/OwnerCommerceSettings.js');
   assert.match(ui, /api\/owner\/exact-photo-coa-test/);
   assert.match(ui, /window\.crypto\.subtle\.digest\('SHA-256', bytes\)/);
-  assert.match(ui, /artist_signature_verified !== true/);
+  assert.match(ui, /artist_signature_verified === true \|\| data\.artist_signature_fallback === true/);
+  assert.match(ui, /Selected Artist calligraphic fallback/);
   assert.match(ui, /OPEN EXACT ATTACHED PDF/);
   assert.match(ui, /DOWNLOAD EXACT ATTACHMENT/);
   assert.match(ui, /iframe title="Exact selected-artwork test COA PDF"/);
@@ -216,8 +224,8 @@ test('generic COA button and PDF filename cannot be mistaken for the selected-ar
   const dashboard = await read('components/AdminDashboard.js');
   const preview = await read('app/api/owner/coa-preview/route.js');
   assert.match(dashboard, /GENERIC LAYOUT ONLY · NOT AN ARTWORK COA/);
-  assert.match(preview, /GENERIC LAYOUT ONLY — NOT AN ARTWORK COA/);
-  assert.match(preview, /ARTISTE-GENERIC-LAYOUT-ONLY-NOT-AN-ARTWORK-COA\.pdf/);
+  assert.match(preview, /This is a design specimen only/);
+  assert.match(preview, /ARTISTE-COA-DESIGN-SPECIMEN\.pdf/);
   assert.doesNotMatch(preview, /artwork_year: String\(now\.getFullYear\(\)\)/);
 });
 
@@ -280,10 +288,13 @@ test('generic layout preview uses placeholders only and never draws an Artist si
   const coa = await read('lib/coaGenerator.js');
   const alias = await read('app/api/owner/exact-photo-coa-test/route.js');
   assert.match(preview, /layout_only: true/);
-  assert.match(coa, /ARTWORK TITLE PLACEHOLDER/);
-  assert.match(coa, /ARTIST NAME PLACEHOLDER/);
-  assert.match(coa, /SIGNATURE OMITTED · LAYOUT ONLY/);
-  assert.match(coa, /MATERIAL PLACEHOLDER — NOT A PRODUCTION SPECIFICATION/);
+  assert.doesNotMatch(coa, /ARTWORK TITLE PLACEHOLDER/);
+  assert.doesNotMatch(coa, /ARTIST NAME PLACEHOLDER/);
+  assert.doesNotMatch(coa, /SIGNATURE OMITTED · LAYOUT ONLY/);
+  assert.doesNotMatch(coa, /MATERIAL PLACEHOLDER — NOT A PRODUCTION SPECIFICATION/);
+  assert.match(coa, /if \(!signatureEmbedded && details\.layout_only !== true\)/);
+  assert.match(coa, /ARCHIVE NO\. ART:/);
+  assert.match(coa, /12-Color Archival Pigment Inks/);
   assert.match(alias, /export const runtime = 'nodejs'/);
   assert.match(alias, /export async function POST\(request\)/);
 });
