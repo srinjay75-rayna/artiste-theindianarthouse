@@ -5,14 +5,15 @@ import { requireServiceRole } from '@/lib/supabase';
 import { buildCoaPdf } from '@/lib/coaGenerator';
 import { photographyGrade } from '@/lib/photography-pricing';
 import { photographyPartnerForGrade } from '@/lib/photography-partners';
+import { getMasterFormatsForSubstrate, resolveMasterSizeVariant, resolvePhotographyCoaMetadata, sanitiseMasterGradationMatrix, sanitisePhotographyFrameCatalogue } from '@/lib/photography-master-gradation';
+import { fitPhotographWithinSizeCap } from '@/lib/photography-ratio';
+import crypto from 'node:crypto';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 const clean = (value) => String(value ?? '').trim();
-const TEST_ORDER_ID = 'ART-TEST-0001';
-const TEST_COA_SERIAL = 'ART-SAMPLE-COA-G1-01';
-const TEST_COA_FILENAME = 'COA_ART-SAMPLE-COA-G1-01.pdf';
+const TEST_ORDER_PREFIX = 'ART-TEST-DISPATCH';
 const SIGNED_MASTER_EXPIRY_SECONDS = 604800;
 const MAX_ARTWORK_ATTACHMENT_BYTES = 30 * 1024 * 1024;
 
@@ -25,44 +26,6 @@ function normaliseArtistMasterPath(value) {
     return '';
   }
   return path;
-}
-
-function storageReferenceFromImageUrl(value) {
-  const source = clean(value);
-  if (!source) return null;
-
-  try {
-    const parsed = new URL(source);
-    if (parsed.protocol !== 'https:') return null;
-
-    const configuredSupabaseUrl = clean(
-      process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.SUPABASE_URL,
-    );
-
-    if (configuredSupabaseUrl) {
-      const configuredOrigin = new URL(configuredSupabaseUrl).origin;
-      if (parsed.origin !== configuredOrigin) return null;
-    } else if (!/\.supabase\.(co|in)$/i.test(parsed.hostname)) {
-      return null;
-    }
-
-    const match = parsed.pathname.match(
-      /^\/storage\/v1\/object\/public\/(artworks|paintings)\/(.+)$/i,
-    );
-    if (!match) return null;
-
-    const path = decodeURIComponent(match[2]).replace(/^\/+/, '');
-    if (!path || path.split('/').some((segment) => !segment || segment === '.' || segment === '..')) {
-      return null;
-    }
-
-    return {
-      bucket: match[1].toLowerCase(),
-      path,
-    };
-  } catch {
-    return null;
-  }
 }
 
 function smtpTransport() {
@@ -100,8 +63,9 @@ function formatDispatchTimestamp(value) {
 }
 
 function gradeLabelForDispatch(grade, name) {
-  const roman = ['', 'I', 'II', 'III', 'IV', 'V'][Number(grade)] || String(grade || '');
   const gradeName = clean(name);
+  if (/^Grade\s+(I|II|III|IV|V)\b/i.test(gradeName)) return gradeName;
+  const roman = ['', 'I', 'II', 'III', 'IV', 'V'][Number(grade)] || String(grade || '');
   return `Grade ${roman}${gradeName ? ` — ${gradeName}` : ''}`;
 }
 
@@ -158,77 +122,7 @@ async function findSignedArtworkMaster(supabase, artwork) {
   return null;
 }
 
-async function findSignedArtworkImage(supabase, artwork) {
-  const imageReference = storageReferenceFromImageUrl(artwork?.image_url);
-  if (!imageReference) return null;
-
-  const signed = await createSignedStorageDownload(
-    supabase,
-    imageReference.bucket,
-    imageReference.path,
-  );
-
-  if (!signed) return null;
-
-  return {
-    ...signed,
-    artwork,
-    source: 'uploaded-artwork-image',
-  };
-}
-
-async function queryRecentArtworkRows(supabase, photographyOnly) {
-  let query = supabase
-    .from('paintings')
-    .select('id,title,artist_name,medium,category,high_res_storage_path,master_storage_paths,image_url,created_at')
-    .order('created_at', { ascending: false })
-    .limit(100);
-
-  if (photographyOnly) {
-    query = query.eq('category', 'Photography');
-  }
-
-  const { data, error } = await query;
-  if (error) throw error;
-
-  return Array.isArray(data) ? data : [];
-}
-
-async function findSampleMasterLink(supabase) {
-  // This repository stores gallery records in public.paintings (not public.artworks).
-  // Prefer the newest Fine-Art Photography original master across all photo records.
-  const photographyRows = await queryRecentArtworkRows(supabase, true);
-
-  for (const artwork of photographyRows) {
-    const signed = await findSignedArtworkMaster(supabase, artwork);
-    if (signed) return signed;
-  }
-
-  // If no photography master can be signed, use an uploaded photography image
-  // only after checking every photography master path.
-  for (const artwork of photographyRows) {
-    const signed = await findSignedArtworkImage(supabase, artwork);
-    if (signed) return signed;
-  }
-
-  // Last-resort fallback: another real uploaded artwork in this gallery. Check
-  // its original artist-masters object before considering its gallery image.
-  const allArtworkRows = await queryRecentArtworkRows(supabase, false);
-
-  for (const artwork of allArtworkRows) {
-    const signed = await findSignedArtworkMaster(supabase, artwork);
-    if (signed) return signed;
-  }
-
-  for (const artwork of allArtworkRows) {
-    const signed = await findSignedArtworkImage(supabase, artwork);
-    if (signed) return signed;
-  }
-
-  return null;
-}
-
-async function fetchArtworkAttachment(url, artworkTitle) {
+async function fetchArtworkAttachment(url, artworkTitle, testOrderId = 'ART-TEST') {
   const source = clean(url);
   if (!source) return null;
 
@@ -279,7 +173,7 @@ async function fetchArtworkAttachment(url, artworkTitle) {
       .slice(0, 70) || 'Fine-Art-Photograph';
 
     return {
-      filename: `${safeTitle}-Original-Master-${TEST_ORDER_ID}.${extension}`,
+      filename: `${safeTitle}-Original-Master-${testOrderId}.${extension}`,
       content: bytes,
       contentType,
     };
@@ -308,16 +202,21 @@ function buildTestDispatchEmail({
   recipient,
   packageDimensions,
   issuedAt,
+  testOrderId,
+  coaSerial,
+  coaFilename,
+  presentationFormat,
+  frameFinish,
+  captureYear,
+  selectedSizeTier,
+  exactDimension,
+  fittedImageDimensions,
+  editionTotal,
+  coaSha256,
 }) {
-  const gradeName = gradeLabelForDispatch(grade, gradeDetails.name);
+  const gradeName = gradeLabelForDispatch(grade, gradeDetails.label || gradeDetails.name);
 
-  const editionText = grade === 5
-    ? 'Edition 1 of 1'
-    : `Edition 1 of ${Number(gradeDetails.edition || 1)}`;
-
-  const frameFinish = grade === 1 || grade === 3
-    ? 'Not applicable — unframed presentation.'
-    : (grade === 5 ? 'Host-selected bespoke test finish · Antique gold' : 'Not recorded on the order');
+  const editionText = `Edition cap ${Number(editionTotal || 0)} · NO EDITION RESERVED (TEST ONLY)`;
 
   const masterAttachmentStatus = artworkAttachment
     ? 'The real uploaded artwork file is attached to this email.'
@@ -340,16 +239,25 @@ function buildTestDispatchEmail({
     '',
     '1. ORDER & EDITION SUMMARY',
     '',
-    `- Test Order ID: #${TEST_ORDER_ID}`,
+    `- Test Order ID: #${testOrderId}`,
+    '- TEST ONLY — this is a production-data preview, not a customer order or collector certificate.',
     `- Dispatch Test Timestamp: ${formatDispatchTimestamp(issuedAt)}`,
     `- Edition Grade: ${gradeName}`,
     `- Artwork Title: ${clean(artworkTitle)}`,
     `- Artist Name: ${clean(artistName)}`,
-    `- Edition Number: ${editionText}`,
+    `- Artwork Capture Year: ${clean(captureYear || 'YEAR NOT RECORDED')}`,
+    `- Edition Status: ${editionText}`,
+    `- COA Test Serial: ${coaSerial}`,
+    `- COA PDF SHA-256: ${clean(coaSha256)}`,
+    `- Presentation Format: ${clean(presentationFormat || framing)}`,
+    `- Frame Finish: ${clean(frameFinish || 'Not applicable')}`,
     '',
     '2. TECHNICAL MATERIAL & FRAME SPECIFICATIONS',
     '',
-    `- Print Dimensions: ${printDimensions}`,
+    `- Selected Price Size Tier: ${clean(selectedSizeTier || 'Not recorded')}`,
+    `- Exact Selected Medium / Canvas Dimension: ${clean(exactDimension || printDimensions)}`,
+    `- Photograph Image-Fit Area (aspect ratio preserved): ${clean(fittedImageDimensions || 'Not calculated')}`,
+    `- Print / Canvas Dimensions: ${printDimensions}`,
     `- Archival Media & Print: ${clean(substrate)}`,
     `- Margin / Mounting: ${clean(framing)}`,
     `- Frame Finish: ${frameFinish}`,
@@ -361,14 +269,14 @@ function buildTestDispatchEmail({
     '3. MANDATORY COA, SEAL & WHITE-GLOVE PROTOCOL (ALL GRADES I–V)',
     'Every order across Grades I, II, III, IV and V must strictly follow this 3-step white-glove assembly checklist without exception:',
     '',
-    `- STEP 1 — A5 ARCHIVAL COA PRINTING: Print the attached sample COA PDF (${TEST_COA_FILENAME}) single-sided in A5 Portrait (148 × 210 mm) on heavy 300–350 GSM 100% Cotton Rag or Acid-Free Warm Ivory / Off-White Textured Matte Cardstock (minimum 300 GSM archival cardstock — never standard office paper).`,
-    `  COA PREVIEW ARCHIVE SERIAL: ${TEST_COA_SERIAL}`,
+    `- STEP 1 — A5 ARCHIVAL COA PREVIEW: Review the attached test-only COA PDF (${coaFilename}) single-sided in A5 Portrait (148 × 210 mm). It is generated from the exact selected artwork, its linked Artist record, the validated signature PNG, capture year, edition cap, exact dimension and selected presentation. It is not a buyer-issued certificate.`,
+    `  TEST COA SERIAL: ${coaSerial}`,
     '',
     '- STEP 2 — CENTER METALLIC FOIL SEAL PLACEMENT: Peel and affix one pre-stocked ARTISTE™ metallic foil seal sticker strictly in the BLANK CENTER SEAL ZONE directly in the middle between the Artist Signature (left) and the Curatorial Authority Signature (right) at the bottom of the A5 COA. Ensure zero overlap with either signature, the QR code, or edition text.',
     '',
     '- STEP 3 — UNIVERSAL WHITE ART-HANDLING GLOVES (NO EXCEPTIONS): Enclose the sealed A5 COA together with ONE pre-stocked, sealed pair of lint-free 100% white cotton art-handling gloves placed neatly inside the collector package. This applies to ALL grades (Grades I, II, III, IV and V) without exclusion.',
     '',
-    'TEST DISPATCH ONLY — THIS EMAIL DOES NOT CREATE A CUSTOMER ORDER, BOOK A PICKUP OR AUTHORISE PRODUCTION.',
+    'TEST DISPATCH ONLY — NO CUSTOMER ORDER, EDITION COUNTER, PICKUP OR PRODUCTION JOB IS CREATED. THE ATTACHED TEST COA IS NOT VALID FOR A COLLECTOR.',
     `- Production Partner: ${clean(partner.name || (grade === 5 ? 'Grade V Bespoke Vendor' : 'Photo Stop'))}`,
     `- Primary Contact Person: ${clean(partner.contactName || partner.name || 'Not configured')}`,
     `- Partner Phone: ${clean(partner.phone || 'Not configured')}`,
@@ -402,113 +310,221 @@ export async function POST(request) {
 
   try {
     const body = await request.json().catch(() => ({}));
-    const requestedGrade = Number(body.grade);
-
-    const grade = Number.isInteger(requestedGrade) && requestedGrade >= 1 && requestedGrade <= 5
-      ? requestedGrade
-      : 3;
+    if (Number(body.test_contract_version) !== 2) {
+      return NextResponse.json({ error: 'This endpoint requires the exact-photo COA test contract v2. Refresh Host Vault and retry; generic/sample COAs are not accepted.' }, { status: 426 });
+    }
+    const artworkId = clean(body.artworkId);
+    if (!/^[0-9a-f-]{20,40}$/i.test(artworkId)) {
+      return NextResponse.json({ error: 'Select the exact approved photograph to use for this test dispatch.' }, { status: 400 });
+    }
 
     const supabase = requireServiceRole();
-
     const { data: settings, error: settingsError } = await supabase
-      .from('photography_global_settings')
-      .select('*')
-      .eq('id', 1)
-      .maybeSingle();
-
+      .from('photography_global_settings').select('*').eq('id', 1).maybeSingle();
     if (settingsError) throw settingsError;
 
-    // Host Vault is the single source of truth for both production partners.
-    // Environment variables are deliberately not used as recipient fallbacks:
-    // saving a new Host contact must immediately control the next test/dispatch.
-    const partner = photographyPartnerForGrade(settings || {}, grade);
+    const { data: sampleArtwork, error: artworkError } = await supabase.from('paintings')
+      .select('id,title,artist_id,artist_name,medium,category,high_res_storage_path,master_storage_paths,image_url,photo_aspect_ratio,capture_year,created_at')
+      .eq('id', artworkId).eq('category', 'Photography').eq('is_approved', true).maybeSingle();
+    if (artworkError) throw artworkError;
+    if (!sampleArtwork) return NextResponse.json({ error: 'The selected photograph is not approved or is no longer available.' }, { status: 404 });
+    if (!sampleArtwork.artist_id) return NextResponse.json({ error: 'The selected photograph has no linked Artist ID. Correct the artwork attribution before testing its COA.' }, { status: 409 });
 
+    const { data: artist, error: artistError } = await supabase.from('artists')
+      .select('id,artist_name,signature_storage_path,creator_role,is_approved,is_suspended')
+      .eq('id', sampleArtwork.artist_id).eq('is_approved', true).eq('is_suspended', false).maybeSingle();
+    if (artistError) throw artistError;
+    if (!artist || artist.creator_role !== 'Photographer') {
+      return NextResponse.json({ error: 'The exact Artist linked to this photograph is not an approved Photographer. No alternate Artist will be substituted.' }, { status: 409 });
+    }
+
+    // Test dispatch is intended to verify the Artist's already-saved signature,
+    // not silently substitute a signature from another profile or the preview.
+    const expectedSignaturePath = `signatures/artist_${artist.id}_sign.png`;
+    const savedSignaturePath = clean(artist.signature_storage_path || expectedSignaturePath).replace(/^\/+/, '').replace(/^coa-assets\//i, '');
+    if (savedSignaturePath !== expectedSignaturePath) {
+      return NextResponse.json({ error: `The saved signature path does not belong to the selected Artist ${artist.artist_name}. Expected ${expectedSignaturePath}; no other signature will be substituted.` }, { status: 409 });
+    }
+    const signaturePath = expectedSignaturePath;
+    const { data: savedSignature, error: savedSignatureError } = await supabase.storage.from('coa-assets').download(signaturePath);
+    if (savedSignatureError || !savedSignature) {
+      return NextResponse.json({ error: `The saved signature for ${artist.artist_name} could not be loaded from the Artist's own COA storage path. No test email was sent. Open the Artist Portal, save the signature again, then retry.` }, { status: 409 });
+    }
+    const signatureBytes = Buffer.from(await savedSignature.arrayBuffer());
+    if (signatureBytes.length < 8 || signatureBytes.subarray(0, 8).toString('hex') !== '89504e470d0a1a0a') {
+      return NextResponse.json({ error: `The saved signature for ${artist.artist_name} is not a valid PNG. No test email was sent; re-upload the Artist's signature in the Artist Portal.` }, { status: 409 });
+    }
+    const captureYear = Number(sampleArtwork.capture_year);
+    if (!Number.isInteger(captureYear) || captureYear < 1800 || captureYear > 3000) {
+      return NextResponse.json({ error: `The selected artwork “${clean(sampleArtwork.title)}” has no valid Year Captured saved in its Artist record. Add the actual capture year in the Artist Portal and retry. The system will not substitute its upload date or the current year.` }, { status: 409 });
+    }
+
+    // A test must use this artwork's original, high-resolution artist master.
+    // Never substitute a gallery preview, another artwork, or another Artist.
+    const realMaster = await findSignedArtworkMaster(supabase, sampleArtwork);
+    if (!realMaster?.signedUrl) {
+      return NextResponse.json({ error: 'This photograph has no accessible original file in the artist-masters vault. Upload its original master before sending a production test. A gallery preview will not be substituted.' }, { status: 409 });
+    }
+
+    const requestedGrade = Number(body.grade);
+    const isSovereignTest = requestedGrade === 5;
+    let grade;
+    let gradeDetails;
+    let size;
+    let selectedSizeTier = 'Sovereign Museum Edition';
+    let exactDimension = '24 × 36 in';
+    let fittedImageDimensions = '';
+    let substrate;
+    let framing;
+    let presentationFormat = '';
+    let frameFinish = 'Not applicable';
+    let substrateKey = '';
+    let selectedFrame = null;
+
+    if (isSovereignTest) {
+      grade = 5;
+      gradeDetails = photographyGrade(5);
+      size = '24 × 36';
+      exactDimension = '24 × 36 in';
+      substrate = '325 GSM German Hahnemühle Photo Rag Baryta · 3 mm Aluminum Dibond';
+      framing = '325 GSM Photo Rag Baryta, 3 mm Aluminum Dibond 3D float-mounted in bespoke solid hardwood shadow box with Tru Vue Optium Museum Acrylic.';
+      presentationFormat = 'The Sovereign Museum Edition';
+      frameFinish = 'Host-selected bespoke test finish';
+    } else {
+      substrateKey = clean(body.substrateKey);
+      const matrix = sanitiseMasterGradationMatrix(settings?.photography_master_gradation_matrix);
+      const baseSubstrate = matrix.find((row) => row.key === substrateKey && row.active !== false);
+      if (!baseSubstrate) return NextResponse.json({ error: 'Choose an active Host-approved photography substrate.' }, { status: 400 });
+      grade = Number(baseSubstrate.grade);
+      if (!Number.isInteger(requestedGrade) || requestedGrade !== grade) {
+        return NextResponse.json({ error: `The selected material ${baseSubstrate.label} must be tested as Grade ${grade}. Refresh the test selection.` }, { status: 400 });
+      }
+      const resolved = resolveMasterSizeVariant({ matrix, substrateKey, sizeKey: clean(body.sizeKey), exactSizeLabel: clean(body.exactSizeLabel), grade });
+      const formats = getMasterFormatsForSubstrate(substrateKey);
+      const chosenFormat = formats.find((format) => format.key === clean(body.presentationFormat));
+      if (!chosenFormat) return NextResponse.json({ error: 'Choose a presentation format that is available for the selected substrate.' }, { status: 400 });
+      presentationFormat = chosenFormat.label;
+      if (chosenFormat.requiresFrame) {
+        const catalogue = sanitisePhotographyFrameCatalogue(settings?.photography_frame_catalogue);
+        const category = chosenFormat.frameCategory === 'floating_canvas' ? 'floating_canvas' : 'standard';
+        const finishes = catalogue[category] || [];
+        selectedFrame = finishes.find((finish) => finish.id === clean(body.frameFinishId) && finish.active !== false && /^https:\/\//i.test(clean(finish.image_url)));
+        if (!selectedFrame) return NextResponse.json({ error: 'Choose an active Host-approved frame finish with its saved reference image before sending this test.' }, { status: 400 });
+        frameFinish = [selectedFrame.name, selectedFrame.color].filter(Boolean).join(' · ') || selectedFrame.name;
+      }
+      const fitted = fitPhotographWithinSizeCap(sampleArtwork.photo_aspect_ratio, resolved.width, resolved.height);
+      selectedSizeTier = resolved.size.label;
+      exactDimension = resolved.variant;
+      size = `${resolved.width} × ${resolved.height}`;
+      fittedImageDimensions = fitted?.label || '';
+      substrate = [resolved.substrate.name, resolved.substrate.specs].filter(Boolean).join(' · ');
+      framing = [presentationFormat, frameFinish !== 'Not applicable' ? `Selected finish: ${frameFinish}` : ''].filter(Boolean).join(' · ');
+      gradeDetails = { ...photographyGrade(grade), ...resolved.substrate, label: resolved.substrate.label, name: resolved.substrate.name, substrate, framing, package: photographyGrade(grade).package };
+    }
+
+    const partner = photographyPartnerForGrade(settings || {}, grade);
     const recipient = clean(partner.email);
     const partnerLabel = grade === 5 ? 'Grade V bespoke vendor' : 'Photo Stop Grades I–IV';
-
-    if (!recipient) {
-      return NextResponse.json({
-        error: `Save the ${partnerLabel} email in the Host Vault before sending a test.`,
-      }, { status: 400 });
+    if (!recipient) return NextResponse.json({ error: `Save the ${partnerLabel} email in the Host Vault before sending a test.` }, { status: 400 });
+    if (!partner.address || !partner.city || !partner.state || !/^\d{6}$/.test(String(partner.pincode || '')) || !/^\d{10,12}$/.test(String(partner.phone || '').replace(/\D/g, ''))) {
+      return NextResponse.json({ error: `Save the complete ${grade === 5 ? 'Grade V vendor' : 'Photo Stop'} pickup name, phone, address, city, state and six-digit pincode before sending a test.` }, { status: 400 });
     }
 
-    if (
-      !partner.address
-      || !partner.city
-      || !partner.state
-      || !/^\d{6}$/.test(String(partner.pincode || ''))
-      || !/^\d{10,12}$/.test(String(partner.phone || '').replace(/\D/g, ''))
-    ) {
-      return NextResponse.json({
-        error: `Save the complete ${grade === 5 ? 'Grade V vendor' : 'Photo Stop'} pickup name, phone, address, city, state and six-digit pincode before sending a test.`,
-      }, { status: 400 });
-    }
-
-    const gradeDetails = photographyGrade(grade);
     const issuedAt = new Date().toISOString();
+    const testOrderId = `${TEST_ORDER_PREFIX}-${Date.now()}-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
+    const coaSerial = `${testOrderId}-COA`;
+    // A new explicit filename makes this exact-artwork PDF distinguishable
+    // from the historical generic/sample COA attachment.
+    const coaFilename = `ARTISTE-EXACT-PHOTO-COA-TEST-${crypto.randomUUID().slice(0, 12).toUpperCase()}.pdf`;
+    const artistName = clean(artist.artist_name);
+    const artworkTitle = clean(sampleArtwork.title);
+    if (!artistName || !artworkTitle) return NextResponse.json({ error: 'The selected artwork or its linked Artist name is incomplete. Correct the saved profile before testing.' }, { status: 409 });
 
-    const size = grade === 5
-      ? '24 × 36 Inches'
-      : clean(gradeDetails.size || '12 × 18 Inches');
-
-    const realMaster = await findSampleMasterLink(supabase);
-
-    if (!realMaster?.signedUrl) {
-      return NextResponse.json({
-        error: 'No real uploaded artwork master or gallery image could be signed. Upload an artwork photograph before sending a test dispatch.',
-      }, { status: 409 });
+    let editionRecord = null;
+    if (grade === 5) {
+      const { data, error: editionError } = await supabase.from('photography_grade5_v23_editions')
+        .select('edition_limit,sold_count').eq('painting_id', sampleArtwork.id).maybeSingle();
+      if (editionError) throw editionError;
+      editionRecord = data || null;
+    } else {
+      const { data, error: editionError } = await supabase.from('photography_editions')
+        .select('grade,edition_limit,sold_count').eq('painting_id', sampleArtwork.id).eq('grade', grade).maybeSingle();
+      if (editionError) throw editionError;
+      editionRecord = data || null;
     }
-
-    const sampleArtwork = realMaster.artwork;
-    const artistName = clean(sampleArtwork?.artist_name || 'Artiste™ Artist');
-    const artworkTitle = clean(sampleArtwork?.title || 'Fine-Art Photograph');
-
-    const substrate = grade === 5
-      ? '325 GSM German Hahnemühle Photo Rag Baryta · 3 mm Aluminum Dibond'
-      : clean(gradeDetails.substrate);
-
-    const framing = grade === 5
-      ? '325 GSM Photo Rag Baryta, 3 mm Aluminum Dibond 3D float-mounted in bespoke solid hardwood shadow box with Tru Vue Optium Museum Acrylic.'
-      : clean(gradeDetails.framing);
-
-    // Exact payload and artist lookup used by app/api/owner/coa-preview/route.js.
-    // The resulting file is the original Artiste sample COA, not a test-layout PDF.
-    const { data: sampleCoaArtist, error: sampleCoaArtistError } = await supabase.from('artists')
-      .select('id,artist_name,signature_storage_path')
-      .eq('is_approved', true)
-      .eq('is_suspended', false)
-      .order('created_at', { ascending: true })
-      .limit(1)
-      .maybeSingle();
-
-    if (sampleCoaArtistError) throw sampleCoaArtistError;
-
-    const sampleCoaDate = new Date();
-
-    const sampleCoaPayload = {
-      serial_no: 'ART-SAMPLE-COA-G1-01',
-      issued_at: sampleCoaDate.toISOString(),
-      collector_name: 'Artiste™ Collector Sample',
-      artwork_title: 'The Stillness of Monsoon Light',
-      artist_name: sampleCoaArtist?.artist_name || 'Artiste™ Sample Artist',
-      artist_id: sampleCoaArtist?.id || null,
-      signature_storage_path: sampleCoaArtist?.signature_storage_path || (sampleCoaArtist?.id ? `signatures/artist_${sampleCoaArtist.id}_sign.png` : ''),
-      edition_number: 1,
-      edition_total: 30,
-      size: '12 × 18',
-      substrate: '308 GSM Hahnemühle Photo Rag® · 100% pure German cotton rag',
-      item: { artwork_year: String(sampleCoaDate.getFullYear()), created_at: sampleCoaDate.toISOString() },
-      order: { paid_at: sampleCoaDate.toISOString(), created_at: sampleCoaDate.toISOString() },
+    const editionTotal = Number(editionRecord?.edition_limit || 0);
+    if (!Number.isInteger(editionTotal) || editionTotal < 1) {
+      return NextResponse.json({ error: `The selected artwork has no saved edition-cap record for Grade ${grade}. No generic edition number or default cap will be inserted.` }, { status: 409 });
+    }
+    const testItem = {
+      id: sampleArtwork.id,
+      title: artworkTitle,
+      artist_id: artist.id,
+      artist_name: artistName,
+      creator_role: 'Photographer',
+      edition_grade: grade,
+      edition_grade_name: gradeDetails.label || gradeDetails.name || '',
+      photography_substrate_key: substrateKey,
+      photography_substrate_label: gradeDetails.label || '',
+      photography_material_label: isSovereignTest ? substrate : gradeDetails.name,
+      edition_size: size,
+      edition_number: null,
+      edition_total: editionTotal,
+      edition_limit: editionTotal,
+      capture_year: captureYear,
+      photography_presentation_format: isSovereignTest ? 'sovereign_museum_edition' : clean(body.presentationFormat),
+      frame_finish_name: selectedFrame?.name || '',
+      frame_finish_color: selectedFrame?.color || '',
+      substrate_specs: substrate,
     };
-
-    const testPdf = await buildCoaPdf(supabase, sampleCoaPayload);
-
-    if (!Buffer.isBuffer(testPdf) || !testPdf.length) {
-      throw new Error('The original COA generator did not return a valid sample preview PDF attachment.');
+    const canonicalCoaMetadata = resolvePhotographyCoaMetadata(testItem, settings?.photography_master_gradation_matrix);
+    Object.assign(testItem, canonicalCoaMetadata);
+    grade = Number(canonicalCoaMetadata.edition_grade || grade);
+    if (canonicalCoaMetadata.photography_substrate_key) {
+      // Use the same canonical material/grade copy in both the attached PDF
+      // and the partner email; never let an older Host label leak into one.
+      substrate = canonicalCoaMetadata.substrate_specs || substrate;
+      gradeDetails = {
+        ...gradeDetails,
+        grade,
+        label: canonicalCoaMetadata.edition_grade_name,
+        name: canonicalCoaMetadata.photography_material_label,
+        substrate: canonicalCoaMetadata.substrate_specs,
+      };
     }
+    const testPdf = await buildCoaPdf(supabase, {
+      serial_no: coaSerial,
+      issued_at: issuedAt,
+      collector_name: 'ARTISTE™ INTERNAL TEST — NOT A CUSTOMER',
+      artwork_title: artworkTitle,
+      artist_name: artistName,
+      artist_id: artist.id,
+      signature_storage_path: signaturePath,
+      artist_signature_bytes: signatureBytes,
+      artist_signature_owner_id: artist.id,
+      require_artist_signature: true,
+      edition_number: null,
+      edition_total: editionTotal,
+      edition_grade: canonicalCoaMetadata.edition_grade || grade,
+      edition_grade_name: canonicalCoaMetadata.edition_grade_name || gradeDetails.label || gradeDetails.name || '',
+      photography_substrate_label: canonicalCoaMetadata.photography_substrate_label || gradeDetails.label || '',
+      photography_material_label: canonicalCoaMetadata.photography_material_label || (isSovereignTest ? substrate : gradeDetails.name),
+      size,
+      substrate: canonicalCoaMetadata.substrate_specs || substrate,
+      photography_presentation_format: testItem.photography_presentation_format,
+      frame_finish_name: testItem.frame_finish_name,
+      frame_finish_color: testItem.frame_finish_color,
+      test_only: true,
+      exact_artwork_test: true,
+      photography_master_gradation_matrix: settings?.photography_master_gradation_matrix,
+      item: { ...testItem, capture_year: captureYear },
+      order: { paid_at: issuedAt, created_at: issuedAt },
+    });
+    if (!Buffer.isBuffer(testPdf) || !testPdf.length) throw new Error('The COA generator did not return a valid test certificate PDF.');
+    const coaSha256 = crypto.createHash('sha256').update(testPdf).digest('hex');
 
     const masterUrl = realMaster.signedUrl;
-    const artworkAttachment = await fetchArtworkAttachment(masterUrl, artworkTitle);
+    const artworkAttachment = await fetchArtworkAttachment(masterUrl, artworkTitle, testOrderId);
 
     const packageDetails = gradeDetails.package || {};
 
@@ -534,50 +550,26 @@ export async function POST(request) {
       recipient,
       packageDimensions,
       issuedAt,
+      testOrderId,
+      coaSerial,
+      coaFilename,
+      presentationFormat,
+      frameFinish,
+      captureYear,
+      selectedSizeTier,
+      exactDimension,
+      fittedImageDimensions,
+      editionTotal,
+      coaSha256,
     });
 
     const attachments = [{
-      filename: TEST_COA_FILENAME,
+      filename: coaFilename,
       content: testPdf,
       contentType: 'application/pdf',
     }];
 
     if (artworkAttachment) attachments.push(artworkAttachment);
-
-    const samplePickup = {
-      address: partner.address,
-      landmark: partner.landmark,
-      locality: partner.locality,
-      city: partner.city,
-      state: partner.state,
-      pincode: partner.pincode,
-      contact_name: partner.contactName || partner.name,
-      phone: partner.phone,
-      location: [partner.city, partner.state].filter(Boolean).join(', '),
-    };
-    const samplePayload = {
-      order_reference: TEST_ORDER_ID,
-      order_item_id: 'ART-TEST-ITEM-0001',
-      photograph_title: artworkTitle,
-      grade,
-      grade_name: gradeDetails.name,
-      size,
-      package_dimensions_cm: packageDimensions,
-      pickup: samplePickup,
-      collector: {
-        name: 'Artiste™ Internal Test Only',
-        phone: 'TEST ONLY — no collector phone',
-        address: 'TEST ONLY — no collector address',
-        city: 'Not applicable',
-        state: 'Not applicable',
-        pincode: '',
-      },
-    };
-    const sampleOrder = {
-      id: TEST_ORDER_ID,
-      merchant_order_ref: TEST_ORDER_ID,
-      customer_phone: 'TEST ONLY — no collector phone',
-    };
 
     // Test the two existing channels independently. A failure in one must not
     // suppress the other, and neither test creates an order or books pickup.
@@ -601,11 +593,12 @@ export async function POST(request) {
 
     return NextResponse.json({
       ok: emailResult.sent,
+      test_coa_contract: 'exact-photo-coa-v2',
       message,
       recipient,
       email: emailResult,
-      coa_filename: TEST_COA_FILENAME,
-      coa_sample_serial: TEST_COA_SERIAL,
+      coa_filename: coaFilename,
+      coa_test_serial: coaSerial,
       coa_generated_in_memory: true,
       coa_generator: 'lib/coaGenerator.js:buildCoaPdf',
       original_master_link: masterUrl,
@@ -615,7 +608,28 @@ export async function POST(request) {
       original_master_attached: Boolean(artworkAttachment),
       artwork_title: artworkTitle,
       artist_name: artistName,
-      grade,
+      artist_id: artist.id,
+      selected_artwork_id: sampleArtwork.id,
+      selected_artist_id: artist.id,
+      artist_signature_path: signaturePath,
+      artist_signature_verified: true,
+      artist_signature_owner_id: artist.id,
+      capture_year: captureYear,
+      edition_cap: editionTotal,
+      edition_reserved: false,
+      selected_size_tier: selectedSizeTier,
+      exact_selected_dimension: exactDimension,
+      fitted_image_dimensions: fittedImageDimensions,
+      presentation_format: presentationFormat,
+      frame_finish: frameFinish,
+      coa_pdf_sha256: coaSha256,
+      coa_pdf_base64: testPdf.toString('base64'),
+      coa_attachment_filename: coaFilename,
+      grade: canonicalCoaMetadata.edition_grade || grade,
+      grade_label: canonicalCoaMetadata.edition_grade_name || gradeDetails.label || gradeDetails.name,
+      photography_substrate_key: canonicalCoaMetadata.photography_substrate_key || substrateKey,
+      photography_material: canonicalCoaMetadata.substrate_specs || substrate,
+      size,
     }, { status: emailResult.sent ? 200 : 502 });
   } catch (error) {
     console.error('Photography production partner test dispatch failed:', error?.message || error);

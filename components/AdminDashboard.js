@@ -191,7 +191,7 @@ export default function AdminDashboard() {
       const response = await hostFetch('/api/owner/coa-preview', { method: 'POST', credentials: 'same-origin', cache: 'no-store' });
       if (!response.ok) {
         const failure = await response.json().catch(() => ({}));
-        throw new Error(failure.error || 'Could not generate the sample COA PDF.');
+        throw new Error(failure.error || 'Could not generate the generic COA layout preview.');
       }
       const blob = await response.blob();
       if (!blob.size || !String(blob.type || '').includes('pdf')) throw new Error('The COA preview response was not a valid PDF.');
@@ -199,10 +199,10 @@ export default function AdminDashboard() {
       if (previewWindow && !previewWindow.closed) previewWindow.location.href = url;
       else window.open(url, '_blank', 'noopener,noreferrer');
       window.setTimeout(() => URL.revokeObjectURL(url), 60000);
-      setNotice('Sample A5 Certificate of Authenticity preview generated.');
+      setNotice('Generic A5 layout-only preview generated. It contains placeholder data and is NOT the selected artwork COA. Use the Exact Artwork & Material Test to generate an artwork-specific certificate.');
     } catch (previewError) {
       if (previewWindow && !previewWindow.closed) previewWindow.close();
-      setError(previewError.message || 'Could not generate the sample COA PDF.');
+      setError(previewError.message || 'Could not generate the generic COA layout preview.');
     } finally {
       setCoaPreviewBusy(false);
     }
@@ -475,7 +475,7 @@ export default function AdminDashboard() {
           <div className="flex items-center gap-4"><button onClick={logout} className="text-xs font-bold uppercase tracking-wider text-clay">Sign out</button><a href="/" className="inline-flex items-center gap-1 text-xs font-bold uppercase tracking-wider text-clay"><ArrowLeft size={13}/> View gallery</a></div>
         </header>
         <section className="mb-8 rounded-3xl border border-[#D5C5AA] bg-[#F9F4EA] p-6 shadow-soft md:p-7">
-          <div className="flex flex-wrap items-start justify-between gap-4"><div><p className="eyebrow">Host / Studio Vault Profile</p><h1 className="mt-2 font-display text-3xl">Artiste<sup className="ml-0.5 align-super text-[10px]">™</sup> Host</h1><p className="mt-1 text-xs text-muted">Private owner control centre · Founding artist approvals and studio operations</p></div><div className="flex flex-wrap items-center gap-2"><button type="button" onClick={generateSampleCoaPreview} disabled={coaPreviewBusy} className="inline-flex items-center gap-2 rounded-full border border-[#C69249] bg-white/80 px-4 py-2 text-xs font-bold text-[#815F2E] disabled:opacity-60"><FileText size={14}/>{coaPreviewBusy ? 'Generating PDF…' : 'Generate Sample COA Preview (PDF)'}</button><span className="rounded-full bg-[#18221D] px-4 py-2 text-xs font-semibold text-white">Artist packing window: 72 hours · Shiprocket pickup follows completion</span></div></div>
+          <div className="flex flex-wrap items-start justify-between gap-4"><div><p className="eyebrow">Host / Studio Vault Profile</p><h1 className="mt-2 font-display text-3xl">Artiste<sup className="ml-0.5 align-super text-[10px]">™</sup> Host</h1><p className="mt-1 text-xs text-muted">Private owner control centre · Founding artist approvals and studio operations</p></div><div className="flex flex-wrap items-center gap-2"><button type="button" onClick={generateSampleCoaPreview} disabled={coaPreviewBusy} className="inline-flex items-center gap-2 rounded-full border border-[#C69249] bg-white/80 px-4 py-2 text-xs font-bold text-[#815F2E] disabled:opacity-60"><FileText size={14}/>{coaPreviewBusy ? 'Generating PDF…' : 'GENERIC LAYOUT ONLY · NOT AN ARTWORK COA (PDF)'}</button><span className="rounded-full bg-[#18221D] px-4 py-2 text-xs font-semibold text-white">Artist packing window: 72 hours · Shiprocket pickup follows completion</span></div></div>
           <div className="mt-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
             <div className="rounded-2xl bg-white/70 p-4"><p className="eyebrow">Founding artist slots</p><p className="mt-2 font-display text-2xl">{Math.min(foundingSlotsFilled, 10)} / 10</p><p className="mt-1 text-xs text-muted">Founding Artist 80/20 spots filled · Next tier: 75/25</p></div>
             <div className="rounded-2xl bg-white/70 p-4"><p className="eyebrow">TOTAL SALES</p><p className="mt-2 font-display text-2xl">{money(totalSales)}</p><p className="mt-1 text-xs text-muted">Confirmed customer order revenue</p></div>

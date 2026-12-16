@@ -14,7 +14,7 @@ export async function GET(request) {
   if (!(await isAdminRequest(request))) return NextResponse.json({ error: 'Admin authentication required.' }, { status: 401 });
   try {
     const contact = await getGaneshPartnerContact(requireServiceRole());
-    return NextResponse.json({ partner: { businessName: contact.partner_business_name || 'Ganesh Packers and Movers', contactName: contact.partner_contact_name || '', phone: contact.partner_phone || '', whatsapp: contact.partner_whatsapp || '', email: contact.partner_email || '', address: contact.partner_address || '', landmark: contact.partner_landmark || '', locality: contact.partner_locality || '', city: contact.partner_city || '', state: contact.partner_state || '', pincode: contact.partner_pincode || '', instructions: contact.partner_pickup_instructions || '', partnerPackingBuffer: Number(contact.partner_packing_buffer_rupees ?? 1500) } }, { headers: { 'Cache-Control': 'no-store' } });
+    return NextResponse.json({ partner: { businessName: contact.partner_business_name || 'Ganesh Packers and Movers', contactName: contact.partner_contact_name || '', phone: contact.partner_phone || '', whatsapp: contact.partner_whatsapp || '', email: contact.partner_email || '', instructions: contact.partner_pickup_instructions || '', partnerPackingBuffer: Number(contact.partner_packing_buffer_rupees ?? 1500) } }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (error) { return NextResponse.json({ error: error.message || 'Could not load the existing Ganesh partner entry.' }, { status: 404 }); }
 }
 
@@ -26,27 +26,20 @@ export async function PATCH(request) {
     const phone = normalizeIndianContact(validText(body.phone, 32));
     const whatsapp = normalizeIndianContact(validText(body.whatsapp, 32));
     const email = validText(body.email, 254).toLowerCase();
-    const address = validText(body.address, 1200);
     const contactName = validText(body.contactName, 120);
-    const landmark = validText(body.landmark, 120);
-    const locality = validText(body.locality, 120);
-    const city = validText(body.city, 100);
-    const state = validText(body.state, 100);
-    const pincode = validText(body.pincode, 6);
     const instructions = validText(body.instructions, 1500);
     if (validText(body.phone, 32) && !/^91[6-9]\d{9}$/.test(phone)) return NextResponse.json({ error: 'Enter a valid 10-digit Indian partner phone number. The +91 prefix is added automatically.' }, { status: 400 });
     if (validText(body.whatsapp, 32) && !/^91[6-9]\d{9}$/.test(whatsapp)) return NextResponse.json({ error: 'Enter a valid 10-digit Indian WhatsApp number. The +91 prefix is added automatically.' }, { status: 400 });
     if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return NextResponse.json({ error: 'Enter a valid partner email address.' }, { status: 400 });
-    if (pincode && !/^\d{6}$/.test(pincode)) return NextResponse.json({ error: 'Partner office PIN code must contain six digits.' }, { status: 400 });
     const supabase = requireServiceRole();
     const existing = await getGaneshPartnerContact(supabase);
     const partnerPackingBuffer = body.partnerPackingBuffer === undefined || body.partnerPackingBuffer === null || body.partnerPackingBuffer === ''
       ? Number(existing.partner_packing_buffer_rupees ?? 1500)
       : Number(body.partnerPackingBuffer);
     if (!Number.isFinite(partnerPackingBuffer) || partnerPackingBuffer < 0 || partnerPackingBuffer > 50000) return NextResponse.json({ error: 'The private Ganesh packing buffer must be between ₹0 and ₹50,000.' }, { status: 400 });
-    const { error } = await supabase.from('accounting_ledgers').update({ partner_business_name: businessName, partner_contact_name: contactName, partner_phone: phone || null, partner_whatsapp: whatsapp || null, partner_email: email || null, partner_address: address, partner_landmark: landmark, partner_locality: locality, partner_city: city, partner_state: state, partner_pincode: pincode, partner_pickup_instructions: instructions, partner_packing_buffer_rupees: Math.round(partnerPackingBuffer) }).eq('id', existing.id).eq('ledger_code', '2020').eq('ledger_name', 'Ganesh Packers and Movers Payable');
+    const { error } = await supabase.from('accounting_ledgers').update({ partner_business_name: businessName, partner_contact_name: contactName, partner_phone: phone || null, partner_whatsapp: whatsapp || null, partner_email: email || null, partner_pickup_instructions: instructions, partner_packing_buffer_rupees: Math.round(partnerPackingBuffer) }).eq('id', existing.id).eq('ledger_code', '2020').eq('ledger_name', 'Ganesh Packers and Movers Payable');
     if (error) throw error;
-    return NextResponse.json({ ok: true, partner: { businessName, contactName, phone, whatsapp, email, address, landmark, locality, city, state, pincode, instructions, partnerPackingBuffer: Math.round(partnerPackingBuffer) }, message: 'Partner business name, contact, dispatch and pickup coordination details saved in the existing Host Vault ledger entry. New painting dispatches will use them automatically.' });
+    return NextResponse.json({ ok: true, partner: { businessName, contactName, phone, whatsapp, email, instructions, partnerPackingBuffer: Math.round(partnerPackingBuffer) }, message: 'Ganesh partner contact and on-site packing coordination saved. New partner-packed paintings will use the Painter’s registered studio / home as the courier pickup address.' });
   } catch (error) { return NextResponse.json({ error: error.message || 'Could not save Ganesh partner details.' }, { status: 500 }); }
 }
 

@@ -61,8 +61,8 @@ export async function POST(request) {
     const accountMap = new Map((accounts || []).map((account) => [account.artist_id, account]));
     const originMap = new Map((legacyOrigins || []).map((origin) => [origin.painting_id, origin]));
     const hasGaneshPartnerItems = paintings.some((painting) => painting.packing_mode === 'partner' && painting.category !== 'Photography' && painting.print_lab_managed !== true);
-    const ganeshHubContact = hasGaneshPartnerItems ? await getGaneshPartnerContact(supabase) : null;
-    const ganeshPackingBuffer = Number(ganeshHubContact?.partner_packing_buffer_rupees ?? 1500);
+    const ganeshPartnerContact = hasGaneshPartnerItems ? await getGaneshPartnerContact(supabase) : null;
+    const ganeshPackingBuffer = Number(ganeshPartnerContact?.partner_packing_buffer_rupees ?? 1500);
     const photographyPaintingIds = paintings
       .filter((painting) => artistMap.get(painting.artist_id)?.creator_role === 'Photographer' && painting.category === 'Photography')
       .map((painting) => painting.id);
@@ -180,18 +180,14 @@ export async function POST(request) {
           selectedPresentation = available.options.find((option) => option.key === (presentationKeyById.get(String(painting.id)) || available.default_key));
           if (!selectedPresentation) throw new Error(`Choose an available presentation for “${painting.title}”.`);
         }
-        const useGaneshHub = Boolean(process.env.GANESH_STUDIO_HUB && painting.packing_mode === 'partner' && painting.category !== 'Photography' && painting.print_lab_managed !== true);
-        if (useGaneshHub && (!/^\d{6}$/.test(String(ganeshHubContact?.partner_pincode || '')) || !ganeshHubContact?.partner_address || !ganeshHubContact?.partner_city || !ganeshHubContact?.partner_state)) {
-          throw new Error('Complete Ganesh Studio Hub address, city, state and PIN code in Host Vault ledger 2020 before enabling GANESH_STUDIO_HUB.');
-        }
         return {
           ...painting,
           ...(selectedPresentation ? { framed_status: selectedPresentation.framed_status, delivery_format: selectedPresentation.delivery_format, delivery_format_other: selectedPresentation.delivery_format_other, presentation_key: selectedPresentation.key, presentation_label: selectedPresentation.label } : {}),
           weight_kg: actualWeight, artist_name: artist.artist_name,
-          pickup_pincode: useGaneshHub ? String(ganeshHubContact.partner_pincode) : artist.pickup_pincode,
-          pickup_location: useGaneshHub ? process.env.GANESH_STUDIO_HUB : (artist.pickup_location || process.env.SHIPROCKET_PICKUP_LOCATION || 'Primary'),
-          pickup_city: useGaneshHub ? ganeshHubContact.partner_city : (artist.city || ''),
-          pickup_state: useGaneshHub ? ganeshHubContact.partner_state : (artist.state || '')
+          pickup_pincode: artist.pickup_pincode,
+          pickup_location: artist.pickup_location || process.env.SHIPROCKET_PICKUP_LOCATION || 'Primary',
+          pickup_city: artist.city || '',
+          pickup_state: artist.state || ''
         };
       }
       const origin = originMap.get(painting.id);

@@ -118,6 +118,7 @@ create table if not exists public.paintings (
   is_approved boolean not null default true,
   pickup_pincode text,
   pickup_location text not null default 'Primary',
+  capture_year integer,
   created_at timestamptz not null default now()
 );
 alter table public.paintings add column if not exists is_sold boolean not null default false;
@@ -131,6 +132,12 @@ alter table public.paintings add column if not exists is_approved boolean not nu
 alter table public.paintings add column if not exists pickup_pincode text;
 alter table public.paintings add column if not exists pickup_location text not null default 'Primary';
 alter table public.paintings add column if not exists created_at timestamptz not null default now();
+alter table public.paintings add column if not exists capture_year integer;
+do $$ begin
+  if not exists (select 1 from pg_constraint where conname = 'paintings_capture_year_valid') then
+    alter table public.paintings add constraint paintings_capture_year_valid check (capture_year is null or capture_year between 1800 and 3000);
+  end if;
+end $$;
 -- V9 inventory migration is placed before the payment RPC definitions so even
 -- older databases have stock columns before any payment function is executed.
 alter table public.paintings add column if not exists stock_quantity integer;
@@ -1742,6 +1749,32 @@ grant all on public.print_lab_dispatches to service_role;
 
 -- Replace payment confirmation with an atomic edition reservation. The same
 -- order-row and product-row locks used by the V19 stock protection are retained.
+-- V49: Resolve photography edition grade from the selected master substrate.
+-- In particular, Grade II Canvas (400 gsm Daguerre Canvas) must reserve Grade II,
+-- even if an older client snapshot still carries the retired Grade III Canvas number.
+create or replace function public.artiste_canonical_photography_grade(p_item jsonb)
+returns integer
+language sql
+immutable
+parallel safe
+as $$
+  select case
+    when lower(coalesce(p_item->>'photography_substrate_key', '')) in ('', 'grade_2', 'grade_3')
+      and concat_ws(' ', p_item->>'photography_substrate_label', p_item->>'photography_material_label', p_item->>'edition_grade_name', p_item->>'substrate_specs', p_item->>'medium', p_item->>'substrate') ~* '(daguerre.{0,40}canvas|400\s*gsm.{0,40}canvas|canvas.{0,40}400\s*gsm)' then 2
+    when lower(coalesce(p_item->>'photography_substrate_key', '')) = 'grade_1' then 1
+    when lower(coalesce(p_item->>'photography_substrate_key', '')) = 'grade_2' then 2
+    when lower(coalesce(p_item->>'photography_substrate_key', '')) = 'grade_2_canvas' then 2
+    when lower(coalesce(p_item->>'photography_substrate_key', '')) = 'grade_3' then 3
+    when lower(coalesce(p_item->>'photography_substrate_key', '')) = 'grade_4' then 4
+    when lower(coalesce(p_item->>'photography_substrate_key', '')) = 'grade_5' then 5
+    when concat_ws(' ', p_item->>'photography_substrate_label', p_item->>'photography_material_label', p_item->>'edition_grade_name', p_item->>'substrate_specs', p_item->>'medium', p_item->>'substrate') ~* '(daguerre.{0,40}canvas|400\s*gsm.{0,40}canvas|canvas.{0,40}400\s*gsm)' then 2
+    when coalesce(p_item->>'edition_grade', '') ~ '^[1-5]$' then (p_item->>'edition_grade')::integer
+    else 1
+  end;
+$$;
+revoke all on function public.artiste_canonical_photography_grade(jsonb) from public, anon, authenticated;
+grant execute on function public.artiste_canonical_photography_grade(jsonb) to service_role;
+
 create or replace function public.confirm_artiste_payment(p_order_id uuid, p_payment_id text)
 returns text language plpgsql security definer set search_path = public as $$
 declare
@@ -1758,6 +1791,8 @@ declare
   next_edition integer;
   edition_limit_value integer;
   serial_text text;
+  substrate_key text;
+  grade_label text;
 begin
   select * into current_order from public.orders where id = p_order_id for update;
   if not found then return 'not_found'; end if;
@@ -1791,10 +1826,10 @@ begin
   -- concurrent sales of the final copy of the same grade.
   for current_item, item_ordinal in
     select value, ordinality from jsonb_array_elements(coalesce(current_order.items, '[]'::jsonb)) with ordinality
-    where coalesce(value->>'category', '') = 'Photography' order by (value->>'id'), (value->>'edition_grade')::integer
+    where coalesce(value->>'category', '') = 'Photography' order by (value->>'id'), public.artiste_canonical_photography_grade(value)
   loop
     item_id := (current_item->>'id')::uuid;
-    grade_no := coalesce(nullif(current_item->>'edition_grade','')::integer, 1);
+    grade_no := public.artiste_canonical_photography_grade(current_item);
     select * into edition_row from public.photography_editions where painting_id = item_id and grade = grade_no for update;
     if not found or edition_row.sold_count >= edition_row.edition_limit then
       update public.orders set status = 'Payment conflict', razorpay_payment_id = p_payment_id, shipment_status = 'Manual review', shipment_note = 'Payment captured after the selected photography edition became unavailable. Refund review required.' where id = p_order_id;
@@ -1807,13 +1842,39 @@ begin
   loop
     if coalesce(current_item->>'category', '') = 'Photography' then
       item_id := (current_item->>'id')::uuid;
-      grade_no := coalesce(nullif(current_item->>'edition_grade','')::integer, 1);
+      substrate_key := lower(trim(coalesce(current_item->>'photography_substrate_key', '')));
+      if substrate_key in ('', 'grade_2', 'grade_3')
+        and concat_ws(' ', current_item->>'photography_substrate_label', current_item->>'photography_material_label', current_item->>'edition_grade_name', current_item->>'substrate_specs', current_item->>'medium', current_item->>'substrate') ~* '(daguerre.{0,40}canvas|400\s*gsm.{0,40}canvas|canvas.{0,40}400\s*gsm)' then
+        substrate_key := 'grade_2_canvas';
+      elsif substrate_key not in ('grade_1','grade_2','grade_2_canvas','grade_3','grade_4','grade_5') then
+        substrate_key := '';
+      end if;
+      grade_no := public.artiste_canonical_photography_grade(current_item);
       update public.photography_editions set sold_count = sold_count + 1, updated_at = now()
         where painting_id = item_id and grade = grade_no and sold_count < edition_limit
         returning sold_count, edition_limit into next_edition, edition_limit_value;
       if next_edition is null then
-        update public.orders set status = 'Payment conflict', razorpay_payment_id = p_payment_id, shipment_status = 'Manual review', shipment_note = 'Photography edition reservation requires manual review.' where id = p_order_id;
+        update public.orders set status = 'Payment conflict', razorpay_payment_id = p_payment_id, shipment_status = 'Manual review', shipment_note = 'Photography edition reservation requires manual review. Canonical substrate grade/capacity was unavailable; no mismatched COA serial was issued.' where id = p_order_id;
         return 'conflict';
+      end if;
+      grade_label := case
+        when substrate_key = 'grade_2_canvas' then 'Grade II Canvas'
+        when grade_no = 1 then 'Grade I'
+        when grade_no = 2 then 'Grade II'
+        when grade_no = 3 then 'Grade III'
+        when grade_no = 4 then 'Grade IV'
+        when grade_no = 5 then 'Grade V'
+        else 'Grade I'
+      end;
+      current_item := current_item || jsonb_build_object('edition_grade', grade_no, 'edition_grade_name', grade_label, 'photography_substrate_label', grade_label);
+      if substrate_key <> '' then
+        current_item := current_item || jsonb_build_object('photography_substrate_key', substrate_key);
+      end if;
+      if substrate_key = 'grade_2_canvas' then
+        current_item := current_item || jsonb_build_object(
+          'photography_material_label', 'Hahnemühle Daguerre Canvas 400 gsm',
+          'substrate_specs', 'Hahnemühle Daguerre Canvas 400 gsm · Polycotton Archival Canvas · Gallery Wrap presentation'
+        );
       end if;
       serial_text := 'ART-' || upper(substr(replace(item_id::text, '-', ''), 1, 8)) || '-G' || grade_no || '-' || lpad(next_edition::text, 2, '0');
       current_item := current_item || jsonb_build_object('edition_number', next_edition, 'edition_total', edition_limit_value, 'coa_serial', serial_text, 'certificate_id', serial_text);

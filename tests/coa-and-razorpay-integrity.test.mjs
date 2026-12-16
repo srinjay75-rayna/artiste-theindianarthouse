@@ -133,6 +133,10 @@ test('Photo Stop test dispatch requires an explicit photograph and never substit
   assert.match(route, /findSignedArtworkMaster\(supabase, sampleArtwork\)/);
   assert.match(route, /storage\.from\('coa-assets'\)\.download\(signaturePath\)/);
   assert.match(route, /artist_signature_verified: true/);
+  assert.match(route, /exact_artwork_test: true/);
+  assert.match(route, /photography_master_gradation_matrix: settings\?\.photography_master_gradation_matrix/);
+  assert.match(route, /selected_artwork_id: sampleArtwork\.id/);
+  assert.match(route, /selected_artist_id: artist\.id/);
   assert.match(route, /substrate = canonicalCoaMetadata\.substrate_specs \|\| substrate/);
   assert.match(route, /label: canonicalCoaMetadata\.edition_grade_name/);
   assert.match(route, /gallery preview will not be substituted/i);
@@ -142,7 +146,7 @@ test('Photo Stop test dispatch requires an explicit photograph and never substit
 test('Host test-dispatch UI sends exact artwork, substrate, size, variant and presentation', async () => {
   const ui = await read('components/OwnerCommerceSettings.js');
   assert.match(ui, /const \[testArtworkId, setTestArtworkId\] = useState\(''\)/);
-  assert.match(ui, /payload\.artworkId =|const payload = \{ grade, artworkId: testArtworkId \}/);
+  assert.match(ui, /const payload = \{ grade, artworkId: testArtworkId, test_contract_version: 2 \}/);
   assert.match(ui, /payload\.substrateKey = testSubstrateKey/);
   assert.match(ui, /payload\.exactSizeLabel = testExactSizeLabel/);
   assert.match(ui, /payload\.presentationFormat = testPresentationFormat/);
@@ -153,19 +157,93 @@ test('test COA carries an explicit non-collector warning', async () => {
   const route = await read('app/api/owner/honeycomb-dispatch-test/route.js');
   const coa = await read('lib/coaGenerator.js');
   assert.match(route, /test_only: true/);
-  assert.match(route, /COA-\$\{coaSerial\}-TEST-ONLY\.pdf/);
+  assert.match(route, /ARTISTE-EXACT-PHOTO-COA-TEST-/);
+  assert.match(route, /test_coa_contract: 'exact-photo-coa-v2'/);
   assert.match(coa, /details\.test_only === true/);
   assert.match(coa, /TEST PREVIEW · NOT A COLLECTOR CERTIFICATE/);
 });
 
 test('generic COA layout preview cannot borrow a real Artist name or signature', async () => {
   const preview = await read('app/api/owner/coa-preview/route.js');
-  assert.match(preview, /ART-SAMPLE-LAYOUT-ONLY/);
+  assert.match(preview, /ARTISTE-GENERIC-LAYOUT-ONLY-NOT-VALID/);
   assert.match(preview, /Sample Artist — Not a Real Artist/);
   assert.match(preview, /signature_storage_path: ''/);
   assert.match(preview, /test_only: true/);
+  assert.match(preview, /layout_only: true/);
   assert.doesNotMatch(preview, /\.from\('artists'\)/);
   assert.doesNotMatch(preview, /order\('created_at'/);
+});
+
+test('exact selected-photo COA endpoint requires its versioned request contract and exposes the exact attached PDF bytes', async () => {
+  const route = await read('app/api/owner/honeycomb-dispatch-test/route.js');
+  const alias = await read('app/api/owner/exact-photo-coa-test/route.js');
+  assert.match(route, /test_contract_version\) !== 2/);
+  assert.match(route, /test_coa_contract: 'exact-photo-coa-v2'/);
+  assert.match(route, /const attachments = \[\{[\s\S]*?content: testPdf/);
+  assert.match(route, /coa_pdf_base64: testPdf\.toString\('base64'\)/);
+  assert.match(route, /createHash\('sha256'\)\.update\(testPdf\)/);
+  assert.match(route, /coa_attachment_filename: coaFilename/);
+  assert.match(alias, /honeycomb-dispatch-test\/route/);
+});
+
+test('selected-photo COA test requires the exact Artist-owned signature and actual capture year', async () => {
+  const route = await read('app/api/owner/honeycomb-dispatch-test/route.js');
+  const coa = await read('lib/coaGenerator.js');
+  assert.match(route, /signatures\/artist_\$\{artist\.id\}_sign\.png/);
+  assert.match(route, /artist_signature_bytes: signatureBytes/);
+  assert.match(route, /require_artist_signature: true/);
+  assert.match(route, /const captureYear = Number\(sampleArtwork\.capture_year\)/);
+  assert.match(route, /No test email was sent/);
+  assert.match(coa, /const explicit = cleanVariable\([\s\S]*?item\.capture_year/);
+  assert.match(coa, /YEAR NOT RECORDED/);
+  assert.match(coa, /selected Artist signature was not embedded/);
+  assert.match(coa, /details\.exact_artwork_test === true/);
+  assert.match(coa, /exact selected Artist signature PNG is missing or invalid/);
+  assert.match(coa, /exact linked Artist name, artwork title and signature owner/);
+});
+
+test('Host preview shows the byte-identical attached PDF and verifies signature owner plus SHA-256', async () => {
+  const ui = await read('components/OwnerCommerceSettings.js');
+  assert.match(ui, /api\/owner\/exact-photo-coa-test/);
+  assert.match(ui, /window\.crypto\.subtle\.digest\('SHA-256', bytes\)/);
+  assert.match(ui, /artist_signature_verified !== true/);
+  assert.match(ui, /OPEN EXACT ATTACHED PDF/);
+  assert.match(ui, /DOWNLOAD EXACT ATTACHMENT/);
+  assert.match(ui, /iframe title="Exact selected-artwork test COA PDF"/);
+});
+
+test('generic COA button and PDF filename cannot be mistaken for the selected-artwork COA', async () => {
+  const dashboard = await read('components/AdminDashboard.js');
+  const preview = await read('app/api/owner/coa-preview/route.js');
+  assert.match(dashboard, /GENERIC LAYOUT ONLY · NOT AN ARTWORK COA/);
+  assert.match(preview, /GENERIC LAYOUT ONLY — NOT AN ARTWORK COA/);
+  assert.match(preview, /ARTISTE-GENERIC-LAYOUT-ONLY-NOT-AN-ARTWORK-COA\.pdf/);
+  assert.doesNotMatch(preview, /artwork_year: String\(now\.getFullYear\(\)\)/);
+});
+
+test('capture year is loaded for Host selection, persisted through order and print-lab snapshot, and required before COA issue', async () => {
+  const commerce = await read('app/api/owner/commerce-settings/route.js');
+  const order = await read('app/api/create-order/route.js');
+  const dispatch = await read('lib/print-lab-dispatch.js');
+  const coa = await read('lib/coaGenerator.js');
+  const migration = await read('schema-v50-photography-capture-year.sql');
+  assert.match(commerce, /host_profit_markup_pct,capture_year/);
+  assert.match(commerce, /capture_year: painting\.capture_year/);
+  assert.match(order, /photo_aspect_ratio,capture_year,gallery_images/);
+  assert.match(order, /captureYear < 1800 \|\| captureYear > 3000/);
+  assert.match(order, /capture_year: isPhotographerPrint \? Number\(painting\.capture_year\)/);
+  assert.match(dispatch, /capture_year: item\.capture_year/);
+  assert.match(dispatch, /Artwork Capture Year/);
+  assert.match(coa, /COA cannot be issued[\s\S]*?saved capture year/);
+  assert.match(migration, /add column if not exists capture_year integer/);
+});
+
+test('Grade II Canvas COA material text does not hardcode Gallery Wrap presentation', async () => {
+  const gradation = await importSource('lib/photography-master-gradation.js');
+  const canvas = gradation.resolvePhotographyCoaMetadata({ photography_substrate_key: 'grade_2_canvas', edition_grade: 2 });
+  assert.match(canvas.substrate_specs, /Daguerre Canvas 400 gsm/);
+  assert.match(canvas.substrate_specs, /Polycotton Archival Canvas/);
+  assert.doesNotMatch(canvas.substrate_specs, /Gallery Wrap/);
 });
 
 test('legacy test-dispatch helper cannot send the old Grade III Canvas or static COA', async () => {
@@ -194,6 +272,31 @@ test('payment confirmation allocates editions using the canonical substrate grad
   assert.match(v23Function, /public\.artiste_canonical_photography_grade\(requested\.value\) = grade_no/);
   const processing = await read('lib/order-processing.js');
   assert.match(processing, /photography_substrate_key \|\| ''\)\.toLowerCase\(\) === 'grade_5'/);
+});
+
+
+test('generic layout preview uses placeholders only and never draws an Artist signature', async () => {
+  const preview = await read('app/api/owner/coa-preview/route.js');
+  const coa = await read('lib/coaGenerator.js');
+  const alias = await read('app/api/owner/exact-photo-coa-test/route.js');
+  assert.match(preview, /layout_only: true/);
+  assert.match(coa, /ARTWORK TITLE PLACEHOLDER/);
+  assert.match(coa, /ARTIST NAME PLACEHOLDER/);
+  assert.match(coa, /SIGNATURE OMITTED · LAYOUT ONLY/);
+  assert.match(coa, /MATERIAL PLACEHOLDER — NOT A PRODUCTION SPECIFICATION/);
+  assert.match(alias, /export const runtime = 'nodejs'/);
+  assert.match(alias, /export async function POST\(request\)/);
+});
+
+test('exact-artwork COA uses the exact Host matrix and validates returned artwork ID in Host UI', async () => {
+  const coa = await read('lib/coaGenerator.js');
+  const route = await read('app/api/owner/honeycomb-dispatch-test/route.js');
+  const ui = await read('components/OwnerCommerceSettings.js');
+  assert.match(coa, /details\.photography_master_gradation_matrix \|\| details\.item\?\.photography_master_gradation_matrix/);
+  assert.match(coa, /photography_master_gradation_matrix: masterGradationMatrix/);
+  assert.match(route, /photography_master_gradation_matrix: settings\?\.photography_master_gradation_matrix/);
+  assert.match(ui, /data\.selected_artwork_id\) !== String\(testArtworkId\)/);
+  assert.match(ui, /data\.selected_artist_id\) !== String\(data\.artist_id\)/);
 });
 
 test('Razorpay verify route checks signature, order ownership, amount/currency and captured status', async () => {

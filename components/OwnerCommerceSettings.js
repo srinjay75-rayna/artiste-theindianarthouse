@@ -90,6 +90,7 @@ export default function OwnerCommerceSettings({ paintings = [], initialView = 'p
   const [testExactSizeLabel, setTestExactSizeLabel] = useState('8 × 12 in');
   const [testPresentationFormat, setTestPresentationFormat] = useState('gallery_wrap');
   const [testFrameFinishId, setTestFrameFinishId] = useState('');
+  const [testCoaResult, setTestCoaResult] = useState(null);
   const [grade5Vendor, setGrade5Vendor] = useState({ name: '', contactName: '', email: '', phone: '', whatsapp: '', address: '', landmark: '', locality: '', city: '', state: '', pincode: '', instructions: '' });
   const [supportPhone, setSupportPhone] = useState('9748172985');
   const [secondarySupportPhone, setSecondarySupportPhone] = useState('');
@@ -98,6 +99,11 @@ export default function OwnerCommerceSettings({ paintings = [], initialView = 'p
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [collapsedSections, setCollapsedSections] = useState({ supportPhone: true, profit: true, discount: true, release: true, photoStop: true, grade5: true, bundle: true, occasion: true });
+
+  useEffect(() => {
+    const objectUrl = testCoaResult?.blobUrl;
+    return () => { if (objectUrl) URL.revokeObjectURL(objectUrl); };
+  }, [testCoaResult?.blobUrl]);
 
   const load = useCallback(async () => {
     const response = await hostFetch('/api/owner/commerce-settings', { credentials: 'same-origin', cache: 'no-store' });
@@ -579,7 +585,7 @@ export default function OwnerCommerceSettings({ paintings = [], initialView = 'p
     if (!testArtworkId) { setError('Select the exact approved photograph for this test dispatch.'); return; }
     const grade = gradeOverride === 5 ? 5 : Number(testSubstrate?.grade || 0);
     if (!grade) { setError('Choose an active photography substrate before sending the test.'); return; }
-    const payload = { grade, artworkId: testArtworkId };
+    const payload = { grade, artworkId: testArtworkId, test_contract_version: 2 };
     if (grade !== 5) {
       payload.substrateKey = testSubstrateKey;
       payload.sizeKey = testSizeKey;
@@ -587,13 +593,39 @@ export default function OwnerCommerceSettings({ paintings = [], initialView = 'p
       payload.presentationFormat = testPresentationFormat;
       payload.frameFinishId = testFrameFinishId;
     }
-    setBusy('test-email'); setError(''); setNotice('');
+    setBusy('test-email'); setError(''); setNotice(''); setTestCoaResult(null);
     try {
-      const response = await hostFetch('/api/owner/honeycomb-dispatch-test', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+      const response = await hostFetch('/api/owner/exact-photo-coa-test', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload), cache: 'no-store' });
       const data = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(data.message || data.error || 'Could not complete the production partner email / COA test.');
-      setNotice(`${data.message || 'Production partner test email sent.'} COA: ${data.coa_filename || 'not returned'} · ${data.grade_label || ''} · ${data.artwork_title || ''} · ${data.artist_name || ''}.`);
-    } catch (err) { setError(err.message); } finally { setBusy(''); }
+      if (data.test_coa_contract !== 'exact-photo-coa-v2' || !data.coa_pdf_base64 || !data.coa_pdf_sha256 || !data.coa_attachment_filename) {
+        throw new Error('The deployed server did not return the verified selected-artwork COA PDF. No sample or generic COA is accepted. Deploy the exact-photo COA test route before sending another test email.');
+      }
+      if (String(data.selected_artwork_id) !== String(testArtworkId) || String(data.selected_artist_id) !== String(data.artist_id)) {
+        throw new Error('The server response does not match the exact selected photograph and its linked Artist. No certificate preview or email confirmation is accepted.');
+      }
+      const binary = window.atob(data.coa_pdf_base64);
+      const bytes = new Uint8Array(binary.length);
+      for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
+      if (bytes.length < 8 || String.fromCharCode(...bytes.slice(0, 5)) !== '%PDF-') {
+        throw new Error('The generated exact-artwork attachment is not a valid PDF. No sample certificate will be substituted.');
+      }
+      const digest = await window.crypto.subtle.digest('SHA-256', bytes);
+      const actualHash = Array.from(new Uint8Array(digest)).map((value) => value.toString(16).padStart(2, '0')).join('');
+      if (actualHash !== String(data.coa_pdf_sha256).toLowerCase()) {
+        throw new Error('The selected-artwork PDF failed its SHA-256 integrity check. It will not be presented as the email attachment.');
+      }
+      if (data.artist_signature_verified !== true || String(data.artist_signature_owner_id) !== String(data.artist_id)) {
+        throw new Error('The PDF response does not prove that the selected Artist’s own saved signature was verified. No sample signature is accepted.');
+      }
+      const blob = new Blob([bytes], { type: 'application/pdf' });
+      const blobUrl = URL.createObjectURL(blob);
+      setTestCoaResult({ ...data, blobUrl, client_sha256_verified: true });
+      const summary = `${data.artwork_title} · ${data.artist_name} · ${data.grade_label} · ${data.exact_selected_dimension} · ${data.capture_year}`;
+      if (!response.ok || !data.ok) {
+        throw new Error(`The exact COA PDF was generated and is shown below, but the email was not sent. ${data.email?.reason || data.error || data.message || 'Check SMTP configuration and retry.'}`);
+      }
+      setNotice(`Verified exact-artwork COA attached to the test email. ${summary}. Filename: ${data.coa_attachment_filename}. SHA-256: ${data.coa_pdf_sha256}.`);
+    } catch (err) { setError(err.message || 'Could not complete the exact-photo COA test.'); } finally { setBusy(''); }
   }
 
   function saveOccasion() {
@@ -696,17 +728,33 @@ export default function OwnerCommerceSettings({ paintings = [], initialView = 'p
         </div>
         <div className="mt-4 rounded-2xl border border-[#B88746]/55 bg-[#F7F2E7] p-4">
           <p className="text-[10px] font-bold uppercase tracking-[.16em] text-[#72583D]">Exact artwork & material test</p>
-          <p className="mt-1 text-[11px] leading-5 text-muted">The test email and attached TEST-ONLY COA are generated from this exact photograph and its linked Artist signature. No other Artist, artwork preview, edition counter, order or pickup is substituted or created.</p>
+          <p className="mt-1 text-[11px] leading-5 text-muted">The test email and attached TEST-ONLY COA are generated from this exact photograph, its saved capture year, linked Artist record and that Artist's verified signature. The exact PDF is previewed below and is byte-for-byte the same attachment sent by email. No customer collector or edition is reserved.</p>
           <div className="mt-3 grid gap-3 md:grid-cols-2">
-            <label className="label">Photograph<select className="field mt-1" value={testArtworkId} onChange={(event) => setTestArtworkId(event.target.value)}><option value="">Choose an approved photograph</option>{snapshot.artworks.filter((item) => item.category === 'Photography' && item.is_approved).map((item) => <option key={item.id} value={item.id}>{item.title} · {item.artist_name}</option>)}</select></label>
-            <label className="label">Material / Grade<select className="field mt-1" value={testSubstrateKey} onChange={(event) => { const key = event.target.value; setTestSubstrateKey(key); setTestSizeKey('8x12'); setTestExactSizeLabel('8 × 12 in'); setTestPresentationFormat(key === 'grade_2_canvas' ? 'gallery_wrap' : 'only_print'); setTestFrameFinishId(''); }}>{testSubstrateRows.map((row) => <option key={row.key} value={row.key} disabled={row.active === false}>{row.label} · {row.name}</option>)}</select></label>
-            <label className="label">Price size tier<select className="field mt-1" value={testSizeKey} onChange={(event) => { const next = MASTER_SIZE_GROUPS.find((row) => row.key === event.target.value) || MASTER_SIZE_GROUPS[0]; setTestSizeKey(next.key); setTestExactSizeLabel(next.variants[0]); }} >{MASTER_SIZE_GROUPS.map((row) => <option key={row.key} value={row.key}>{row.label}</option>)}</select></label>
-            <label className="label">Exact dimension<select className="field mt-1" value={testExactSizeLabel} onChange={(event) => setTestExactSizeLabel(event.target.value)}>{testSizeGroup.variants.map((variant) => <option key={variant} value={variant}>{variant}</option>)}</select></label>
-            <label className="label">Presentation<select className="field mt-1" value={testPresentationFormat} onChange={(event) => { setTestPresentationFormat(event.target.value); setTestFrameFinishId(''); }}>{testFormats.map((format) => <option key={format.key} value={format.key}>{format.label}</option>)}</select></label>
-            {testFormats.find((format) => format.key === testPresentationFormat)?.requiresFrame && <label className="label">Host-approved frame finish<select className="field mt-1" value={testFrameFinishId} onChange={(event) => setTestFrameFinishId(event.target.value)}><option value="">Choose frame finish</option>{testFrameOptions.map((finish) => <option key={finish.id} value={finish.id}>{finish.name} · {finish.color || 'Reference photo saved'}</option>)}</select></label>}
+            <label className="label">Photograph<select className="field mt-1" value={testArtworkId} onChange={(event) => { setTestArtworkId(event.target.value); setTestCoaResult(null); }}><option value="">Choose an approved photograph</option>{snapshot.artworks.filter((item) => item.category === 'Photography' && item.is_approved).map((item) => <option key={item.id} value={item.id}>{item.title} · {item.artist_name} · {item.capture_year || 'Capture year missing'}</option>)}</select></label>
+            <label className="label">Material / Grade<select className="field mt-1" value={testSubstrateKey} onChange={(event) => { const key = event.target.value; setTestSubstrateKey(key); setTestCoaResult(null); setTestSizeKey('8x12'); setTestExactSizeLabel('8 × 12 in'); setTestPresentationFormat(key === 'grade_2_canvas' ? 'gallery_wrap' : 'only_print'); setTestFrameFinishId(''); }}>{testSubstrateRows.map((row) => <option key={row.key} value={row.key} disabled={row.active === false}>{row.label} · {row.name}</option>)}</select></label>
+            <label className="label">Price size tier<select className="field mt-1" value={testSizeKey} onChange={(event) => { const next = MASTER_SIZE_GROUPS.find((row) => row.key === event.target.value) || MASTER_SIZE_GROUPS[0]; setTestSizeKey(next.key); setTestCoaResult(null); setTestExactSizeLabel(next.variants[0]); }} >{MASTER_SIZE_GROUPS.map((row) => <option key={row.key} value={row.key}>{row.label}</option>)}</select></label>
+            <label className="label">Exact dimension<select className="field mt-1" value={testExactSizeLabel} onChange={(event) => { setTestExactSizeLabel(event.target.value); setTestCoaResult(null); }}>{testSizeGroup.variants.map((variant) => <option key={variant} value={variant}>{variant}</option>)}</select></label>
+            <label className="label">Presentation<select className="field mt-1" value={testPresentationFormat} onChange={(event) => { setTestPresentationFormat(event.target.value); setTestCoaResult(null); setTestFrameFinishId(''); }}>{testFormats.map((format) => <option key={format.key} value={format.key}>{format.label}</option>)}</select></label>
+            {testFormats.find((format) => format.key === testPresentationFormat)?.requiresFrame && <label className="label">Host-approved frame finish<select className="field mt-1" value={testFrameFinishId} onChange={(event) => { setTestFrameFinishId(event.target.value); setTestCoaResult(null); }}><option value="">Choose frame finish</option>{testFrameOptions.map((finish) => <option key={finish.id} value={finish.id}>{finish.name} · {finish.color || 'Reference photo saved'}</option>)}</select></label>}
           </div>
           <div className="mt-3 flex flex-wrap items-center justify-between gap-3"><p className="text-[10px] text-muted">Selected grade: {testSubstrate?.label || 'Not selected'} · Selected material: {testSubstrate?.name || 'Not selected'}</p><button type="button" className="btn-secondary" disabled={Boolean(busy) || !testArtworkId || !testSubstrate} onClick={() => sendTestHoneycomb()} aria-busy={busy === 'test-email'}>{busy === 'test-email' ? 'Sending test…' : 'TEST SELECTED PHOTO & COA'}</button></div>
         </div>
+        {testCoaResult && <div className="mt-4 overflow-hidden rounded-2xl border border-[#B88746]/65 bg-[#F7F2E7] p-4">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div><p className="text-[10px] font-bold uppercase tracking-[.16em] text-[#2F4239]">Exact COA attached to the test email</p><p className="mt-1 text-xs leading-5 text-muted">This preview is the same PDF byte-for-byte as the email attachment. It is tied to the selected artwork and linked Artist; no sample Artist, collector or edition is substituted.</p></div>
+            <span className="rounded-full border border-[#2F4239]/30 bg-white px-3 py-1 text-[9px] font-bold uppercase tracking-wider text-[#2F4239]">Signature verified</span>
+          </div>
+          <div className="mt-3 grid gap-2 text-xs sm:grid-cols-2">
+            <p><strong>Artwork:</strong> {testCoaResult.artwork_title}</p><p><strong>Artist:</strong> {testCoaResult.artist_name}</p>
+            <p><strong>Capture year:</strong> {testCoaResult.capture_year}</p><p><strong>Grade / material:</strong> {testCoaResult.grade_label} · {testCoaResult.photography_material || ''}</p>
+            <p><strong>Size tier:</strong> {testCoaResult.selected_size_tier}</p><p><strong>Exact medium:</strong> {testCoaResult.exact_selected_dimension}</p>
+            <p><strong>Presentation:</strong> {testCoaResult.presentation_format}</p><p><strong>Edition cap:</strong> {testCoaResult.edition_cap} · No edition reserved</p>
+            <p className="sm:col-span-2 break-all"><strong>Attached filename:</strong> {testCoaResult.coa_attachment_filename}</p>
+            <p className="sm:col-span-2 break-all"><strong>PDF SHA-256:</strong> {testCoaResult.coa_pdf_sha256}</p>
+          </div>
+          <div className="mt-3 flex flex-wrap gap-2"><a className="btn-secondary" href={testCoaResult.blobUrl} target="_blank" rel="noopener noreferrer">OPEN EXACT ATTACHED PDF</a><a className="btn-primary" href={testCoaResult.blobUrl} download={testCoaResult.coa_attachment_filename}>DOWNLOAD EXACT ATTACHMENT</a></div>
+          <iframe title="Exact selected-artwork test COA PDF" src={testCoaResult.blobUrl} className="mt-4 h-[680px] w-full rounded-xl border border-[#D5C5AA] bg-white" />
+        </div>}
         <div className="mt-4 flex flex-wrap justify-end gap-2"><button type="button" className="btn-primary" disabled={Boolean(busy)} onClick={savePhotoStop} aria-busy={busy === 'photoStop'}>{spin('photoStop')} {busy === 'photoStop' ? 'Saving…' : 'SAVE & LOCK PHOTOSTOP DETAILS'}</button></div>
       </>}
     </section>

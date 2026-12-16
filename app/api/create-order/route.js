@@ -82,7 +82,7 @@ export async function POST(request) {
     const [{ data: profile, error: profileError }, { data: paintings, error: paintingError }] = await Promise.all([
       supabase.from('profiles').select('*').eq('id', user.id).maybeSingle(),
       supabase.from('paintings')
-        .select('id,title,medium,dimensions,artwork_width_in,artwork_height_in,artwork_width_cm,artwork_height_cm,price,weight_kg,length_cm,breadth_cm,height_cm,image_url,is_sold,is_approved,stock_quantity,artist_id,artist_name,category,edition_details,print_details,description,framed_status,certificate_id,photo_aspect_ratio,gallery_images,high_res_storage_path,master_storage_paths,delivery_format,delivery_format_other,packing_mode,ganesh_packing_waived,artist_fee_grade_1,grade_1_artist_fee,print_lab_managed,host_profit_markup_pct,presentation_options')
+        .select('id,title,medium,dimensions,artwork_width_in,artwork_height_in,artwork_width_cm,artwork_height_cm,price,weight_kg,length_cm,breadth_cm,height_cm,image_url,is_sold,is_approved,stock_quantity,artist_id,artist_name,category,edition_details,print_details,description,framed_status,certificate_id,photo_aspect_ratio,capture_year,gallery_images,high_res_storage_path,master_storage_paths,delivery_format,delivery_format_other,packing_mode,ganesh_packing_waived,artist_fee_grade_1,grade_1_artist_fee,print_lab_managed,host_profit_markup_pct,presentation_options')
         .in('id', ids).eq('is_sold', false).gt('stock_quantity', 0).eq('is_approved', true),
     ]);
     if (profileError) throw profileError;
@@ -130,8 +130,8 @@ export async function POST(request) {
     const payoutMap = new Map((payoutAccounts || []).map((account) => [account.artist_id, account]));
     const originMap = new Map((legacyOrigins || []).map((origin) => [origin.painting_id, origin]));
     const hasGaneshPartnerItems = paintings.some((painting) => painting.packing_mode === 'partner' && painting.category !== 'Photography' && painting.print_lab_managed !== true);
-    const ganeshHubContact = hasGaneshPartnerItems ? await getGaneshPartnerContact(supabase) : null;
-    const ganeshPackingBuffer = Number(ganeshHubContact?.partner_packing_buffer_rupees ?? 1500);
+    const ganeshPartnerContact = hasGaneshPartnerItems ? await getGaneshPartnerContact(supabase) : null;
+    const ganeshPackingBuffer = Number(ganeshPartnerContact?.partner_packing_buffer_rupees ?? 1500);
 
     const enrichedPaintings = await Promise.all(paintings.map(async (painting) => {
       if (painting.artist_id) {
@@ -140,6 +140,10 @@ export async function POST(request) {
         const payout = payoutMap.get(painting.artist_id) || null;
         const isPhotographer = artist.creator_role === 'Photographer' && painting.category === 'Photography';
         if (isPhotographer) {
+          const captureYear = Number(painting.capture_year);
+          if (!Number.isInteger(captureYear) || captureYear < 1800 || captureYear > 3000) {
+            throw new Error(`The photograph “${painting.title}” has no valid Year Captured saved in its Artist record. Please ask the Artist to complete the capture year before purchasing; Artiste™ will not issue a certificate with an invented year.`);
+          }
           if (!payout?.verified_at) throw new Error(`The Photographer “${artist.artist_name}” must complete verified payout details before checkout.`);
           const grade = photographyGrade(photographyGradeById.get(String(painting.id)));
           const gradeOneFee = validateGradeOneArtistFee(artist.grade_1_artist_fee ?? painting.grade_1_artist_fee ?? painting.artist_fee_grade_1 ?? 1000, Boolean(artist.experience_years_15_plus));
@@ -244,7 +248,7 @@ export async function POST(request) {
             },
           };
         }
-        if (!(process.env.GANESH_STUDIO_HUB && painting.packing_mode === 'partner') && !/^\d{6}$/.test(String(artist.pickup_pincode || ''))) throw new Error(`The Artist “${artist.artist_name}” has not completed a valid pickup PIN code.`);
+        if (!/^\d{6}$/.test(String(artist.pickup_pincode || ''))) throw new Error(`The Artist “${artist.artist_name}” has not completed a valid studio / home pickup PIN code. Ganesh attends this Painter address to pack on-site; a Ganesh office address is not used.`);
         const commissionRate = Number(artist.commission_rate ?? (artist.is_founding_artist ? 0.20 : 0.25));
         let selectedPresentation = null;
         let baseArtworkPrice = Number(painting.price);
@@ -256,10 +260,6 @@ export async function POST(request) {
         }
         const discountSettings = effectivePaintingDiscountSettings(globalCommerce || {}, paintingDiscountMap.get(String(painting.id)) || {});
         const paintingPricing = painting.category === 'Photography' ? null : calculatePaintingDiscountedPrice(baseArtworkPrice, commissionRate, discountSettings, new Date(), painting.host_profit_markup_pct);
-        const useGaneshHub = Boolean(process.env.GANESH_STUDIO_HUB && painting.packing_mode === 'partner' && painting.category !== 'Photography' && painting.print_lab_managed !== true);
-        if (useGaneshHub && (!/^\d{6}$/.test(String(ganeshHubContact?.partner_pincode || '')) || !ganeshHubContact?.partner_address || !ganeshHubContact?.partner_city || !ganeshHubContact?.partner_state)) {
-          throw new Error('Complete Ganesh Studio Hub address, city, state and PIN code in Host Vault ledger 2020 before enabling GANESH_STUDIO_HUB.');
-        }
         return {
           ...painting,
           ...(selectedPresentation ? { framed_status: selectedPresentation.framed_status, delivery_format: selectedPresentation.delivery_format, delivery_format_other: selectedPresentation.delivery_format_other, presentation_key: selectedPresentation.key, presentation_label: selectedPresentation.label } : {}),
@@ -270,10 +270,10 @@ export async function POST(request) {
           } : {}),
           artist_name: artist.artist_name, creator_role: artist.creator_role || 'Painter',
           is_founding_artist: Boolean(artist.is_founding_artist), commission_rate: commissionRate,
-          pickup_pincode: useGaneshHub ? String(ganeshHubContact.partner_pincode) : artist.pickup_pincode,
-          pickup_location: useGaneshHub ? process.env.GANESH_STUDIO_HUB : (artist.pickup_location || process.env.SHIPROCKET_PICKUP_LOCATION || 'Primary'),
-          pickup_city: useGaneshHub ? ganeshHubContact.partner_city : (artist.city || ''),
-          pickup_state: useGaneshHub ? ganeshHubContact.partner_state : (artist.state || ''),
+          pickup_pincode: artist.pickup_pincode,
+          pickup_location: artist.pickup_location || process.env.SHIPROCKET_PICKUP_LOCATION || 'Primary',
+          pickup_city: artist.city || '',
+          pickup_state: artist.state || '',
           dispatchSnapshot: {
             artist_id: artist.id, artist_name: artist.artist_name, creator_role: artist.creator_role || 'Painter',
             is_founding_artist: Boolean(artist.is_founding_artist), commission_rate: commissionRate,
@@ -281,15 +281,6 @@ export async function POST(request) {
             pickup_address: artist.pickup_address, pickup_landmark: artist.pickup_landmark,
             pickup_locality: artist.pickup_locality, pickup_city: artist.city, pickup_state: artist.state,
             pickup_pincode: artist.pickup_pincode, pickup_location: artist.pickup_location || process.env.SHIPROCKET_PICKUP_LOCATION || 'Primary',
-            shiprocket_pickup_contact_name: useGaneshHub ? (ganeshHubContact.partner_contact_name || 'Ganesh Packers and Movers') : '',
-            shiprocket_pickup_phone: useGaneshHub ? ganeshHubContact.partner_phone : '',
-            shiprocket_pickup_address: useGaneshHub ? ganeshHubContact.partner_address : '',
-            shiprocket_pickup_landmark: useGaneshHub ? ganeshHubContact.partner_landmark : '',
-            shiprocket_pickup_locality: useGaneshHub ? ganeshHubContact.partner_locality : '',
-            shiprocket_pickup_city: useGaneshHub ? ganeshHubContact.partner_city : '',
-            shiprocket_pickup_state: useGaneshHub ? ganeshHubContact.partner_state : '',
-            shiprocket_pickup_pincode: useGaneshHub ? ganeshHubContact.partner_pincode : '',
-            shiprocket_pickup_location: useGaneshHub ? process.env.GANESH_STUDIO_HUB : '',
             payout_info: payout?.verified_at ? {
               account_holder_name: payout.account_holder_name, bank_account_number_encrypted: payout.bank_account_number_encrypted,
               bank_account_number_masked: payout.bank_account_number_masked, ifsc_code: payout.ifsc_code, bank_name: payout.bank_name,
@@ -357,7 +348,7 @@ export async function POST(request) {
         pickup_instructions: group.print_lab_managed ? 'Print partner dispatch. Customer collection from the Artist studio is not available for photography.' : 'Please contact the Artist / studio using the details below to agree a private collection appointment. Bring your order reference and handle the artwork with care.',
         payout_info: snapshot.payout_info || {},
         items: group.items.map((item) => ({
-          id: item.id, title: item.title, category: item.category || 'Painting',
+          id: item.id, title: item.title, category: item.category || 'Painting', capture_year: item.capture_year ?? null,
           artist_id: item.artist_id || null, artist_name: item.artist_name || 'Artiste™ Studio',
           creator_role: item.creator_role || 'Painter', image_url: item.image_url || '',
           high_res_image_url: (Array.isArray(item.gallery_images) && item.gallery_images[0]) || item.image_url || '',
@@ -440,6 +431,7 @@ export async function POST(request) {
         photography_discount_percent: isPhotographerPrint ? money(painting.photographyPricing.discount_percent) : null,
         photography_lab_cost_is_estimate: isPhotographerPrint ? Boolean(painting.photographyPricing.lab_cost_is_estimate) : false,
         photography_pricing_mode: isPhotographerPrint ? painting.photographyPricing.pricing_mode : null,
+        capture_year: isPhotographerPrint ? Number(painting.capture_year) : null,
         edition_grade: isPhotographerPrint ? painting.selectedPhotographyGrade.grade : null,
         edition_grade_name: isPhotographerPrint ? (painting.selectedPhotographyGrade.label || painting.selectedPhotographyGrade.name) : '',
         photography_substrate_label: isPhotographerPrint ? (painting.selectedPhotographyGrade.label || '') : '',

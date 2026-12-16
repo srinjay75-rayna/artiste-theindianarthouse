@@ -103,7 +103,7 @@ export async function GET(request) {
     const supabase = requireServiceRole();
     const [globalResult, paintingsResult, artistsResult, settingsResult, paintingSettingsResult, bundleResult] = await Promise.all([
       supabase.from('photography_global_settings').select('*').eq('id', 1).maybeSingle(),
-      supabase.from('paintings').select('id,title,artist_id,category,is_approved,price,host_profit_markup_pct').order('created_at', { ascending: false }),
+      supabase.from('paintings').select('id,title,artist_id,category,is_approved,price,host_profit_markup_pct,capture_year').order('created_at', { ascending: false }),
       supabase.from('artists').select('id,artist_name,creator_role,experience_years_15_plus,grade_1_artist_fee,commission_rate,is_founding_artist'),
       supabase.from('photography_artwork_settings').select('*'),
       supabase.from('painting_discount_settings').select('*'),
@@ -206,6 +206,7 @@ export async function GET(request) {
         id: painting.id,
         artist_id: painting.artist_id,
         title: painting.title,
+        capture_year: painting.capture_year ?? null,
         category: 'Photography',
         host_profit_markup_pct: painting.host_profit_markup_pct ?? null,
         artist_name: artist?.artist_name || 'Photographer',
