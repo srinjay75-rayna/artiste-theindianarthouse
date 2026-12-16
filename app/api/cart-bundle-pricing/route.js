@@ -134,11 +134,22 @@ export async function POST(request) {
     const result = {};
     let subtotal = 0;
     for (const item of priced) {
-      const finalPrice = money(item.price);
-      const basePrice = money(item.photographyPricing?.collector_price + Number(item.bundleDiscountAmount || 0) || item.paintingPricing?.collector_price + Number(item.bundleDiscountAmount || 0) || item.price);
+      const isPainting = item.category !== 'Photography' && item.creator_role !== 'Photographer';
+      const artworkPrice = money(item.price);
+      const packingCharge = isPainting ? money(item.presentation_options?.self_packing_cost || 0) : 0;
+      const finalPrice = money(artworkPrice + packingCharge);
+      const originalArtworkPrice = isPainting
+        ? Number(item.paintingPricing?.original_price ?? item.paintingPricing?.collector_price ?? item.price)
+        : Number(item.photographyPricing?.original_collector_price ?? item.photographyPricing?.collector_price ?? item.price);
+      const basePrice = money(Number(originalArtworkPrice || 0) + packingCharge);
       result[String(item.id)] = {
         price: finalPrice,
         base_price: basePrice,
+        artwork_price: artworkPrice,
+        artwork_original_price: money(originalArtworkPrice),
+        packing_charge: packingCharge,
+        total_mrp: finalPrice,
+        self_packing_cost: packingCharge,
         bundle_discount_amount: money(item.bundleDiscountAmount || 0),
         bundle_discount_percent: money(item.bundleDiscountPercent || 0),
         bundle_discount_name: item.bundleDiscountName || '',

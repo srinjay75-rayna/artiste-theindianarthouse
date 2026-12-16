@@ -2,11 +2,11 @@ import { NextResponse } from 'next/server';
 import crypto from 'node:crypto';
 import { requireServiceRole } from '@/lib/supabase';
 import { ensureShiprocketPickupLocation, getCourierRatesByPickup, groupPaintingsByPickup } from '@/lib/shiprocket';
-import { getGaneshPartnerContact } from '@/lib/packer-dispatch';
 import { photographyPartnerForGrade, validatePhotographyPartner } from '@/lib/photography-partners';
 import { getUserFromRequest } from '@/lib/auth-server';
 import { normaliseIndianPhone } from '@/lib/india-address';
-import { calculatePartnerPackingCharge, resolvePartnerParcelDimensions } from '@/lib/packing';
+import { resolvePartnerParcelDimensions } from '@/lib/packing';
+import { calculatePainterParcel, getDefaultPainterPackagingDepth, getDefaultPainterPackagingMethod } from '@/lib/painter-packaging';
 import { GRADE_II_FRAME_FINISHES, GRADE_IV_FRAME_FINISHES, PHOTOGRAPHY_SIZE_OPTIONS, photographyGrade } from '@/lib/photography-pricing';
 import { calculatePhotographySizePricing, calculateSovereignPhotographyPricing, validateGradeOneArtistFee } from '@/lib/pricingEngine';
 import { applyConfiguredPhotographyRetail, configuredPhotographyGrade, effectiveDiscountSettings, effectiveHostProfitOverrides, isDiscountCurrentlyActive, isPhotographyGradePurchasable } from '@/lib/photography-commerce';
@@ -82,7 +82,7 @@ export async function POST(request) {
     const [{ data: profile, error: profileError }, { data: paintings, error: paintingError }] = await Promise.all([
       supabase.from('profiles').select('*').eq('id', user.id).maybeSingle(),
       supabase.from('paintings')
-        .select('id,title,medium,dimensions,artwork_width_in,artwork_height_in,artwork_width_cm,artwork_height_cm,price,weight_kg,length_cm,breadth_cm,height_cm,image_url,is_sold,is_approved,stock_quantity,artist_id,artist_name,category,edition_details,print_details,description,framed_status,certificate_id,photo_aspect_ratio,capture_year,gallery_images,high_res_storage_path,master_storage_paths,delivery_format,delivery_format_other,packing_mode,ganesh_packing_waived,artist_fee_grade_1,grade_1_artist_fee,print_lab_managed,host_profit_markup_pct,presentation_options')
+        .select('id,title,medium,dimensions,artwork_width_in,artwork_height_in,artwork_width_cm,artwork_height_cm,price,weight_kg,length_cm,breadth_cm,height_cm,image_url,is_sold,is_approved,stock_quantity,artist_id,artist_name,category,edition_details,print_details,description,framed_status,certificate_id,photo_aspect_ratio,capture_year,gallery_images,high_res_storage_path,master_storage_paths,delivery_format,delivery_format_other,artist_fee_grade_1,grade_1_artist_fee,print_lab_managed,host_profit_markup_pct,presentation_options')
         .in('id', ids).eq('is_sold', false).gt('stock_quantity', 0).eq('is_approved', true),
     ]);
     if (profileError) throw profileError;
@@ -129,9 +129,6 @@ export async function POST(request) {
     const artistMap = new Map((artists || []).map((artist) => [artist.id, artist]));
     const payoutMap = new Map((payoutAccounts || []).map((account) => [account.artist_id, account]));
     const originMap = new Map((legacyOrigins || []).map((origin) => [origin.painting_id, origin]));
-    const hasGaneshPartnerItems = paintings.some((painting) => painting.packing_mode === 'partner' && painting.category !== 'Photography' && painting.print_lab_managed !== true);
-    const ganeshPartnerContact = hasGaneshPartnerItems ? await getGaneshPartnerContact(supabase) : null;
-    const ganeshPackingBuffer = Number(ganeshPartnerContact?.partner_packing_buffer_rupees ?? 1500);
 
     const enrichedPaintings = await Promise.all(paintings.map(async (painting) => {
       if (painting.artist_id) {
@@ -248,7 +245,7 @@ export async function POST(request) {
             },
           };
         }
-        if (!/^\d{6}$/.test(String(artist.pickup_pincode || ''))) throw new Error(`The Artist “${artist.artist_name}” has not completed a valid studio / home pickup PIN code. Ganesh attends this Painter address to pack on-site; a Ganesh office address is not used.`);
+        if (!/^\d{6}$/.test(String(artist.pickup_pincode || ''))) throw new Error(`The Artist “${artist.artist_name}” has not completed a valid studio / home pickup PIN code. The courier collects the self-packed artwork from this address.`);
         const commissionRate = Number(artist.commission_rate ?? (artist.is_founding_artist ? 0.20 : 0.25));
         let selectedPresentation = null;
         let baseArtworkPrice = Number(painting.price);
@@ -264,8 +261,11 @@ export async function POST(request) {
           ...painting,
           ...(selectedPresentation ? { framed_status: selectedPresentation.framed_status, delivery_format: selectedPresentation.delivery_format, delivery_format_other: selectedPresentation.delivery_format_other, presentation_key: selectedPresentation.key, presentation_label: selectedPresentation.label } : {}),
           ...(paintingPricing ? {
-            price: money(paintingPricing.collector_price + (painting.packing_mode === 'self' ? Number(painting.presentation_options?.self_packing_cost || 0) : 0)),
-            self_packing_cost: painting.packing_mode === 'self' ? money(painting.presentation_options?.self_packing_cost || 0) : 0,
+            // Discounts and Artist/Platform shares apply only to the base artwork.
+            // Artist protective packaging is added after all discounts below.
+            price: money(paintingPricing.collector_price),
+            self_packing_cost: money(painting.presentation_options?.self_packing_cost || 0),
+            packing_mode: 'self',
             paintingPricing,
           } : {}),
           artist_name: artist.artist_name, creator_role: artist.creator_role || 'Painter',
@@ -308,8 +308,35 @@ export async function POST(request) {
       couponDiscountTotal = money(applied.discount);
     }
     for (const painting of enrichedPaintings) {
-      Object.assign(painting, resolvePartnerParcelDimensions(painting));
-      painting.partner_packing_amount = painting.print_lab_managed ? 0 : calculatePartnerPackingCharge(painting, ganeshPackingBuffer);
+      if (painting.print_lab_managed || painting.category === 'Photography') {
+        // Photography parcel and weight calculation remain exactly on the existing print-lab path.
+        Object.assign(painting, resolvePartnerParcelDimensions(painting));
+        painting.partner_packing_amount = 0;
+        painting.packing_mode = 'print_lab';
+        continue;
+      }
+      const savedPackaging = painting.presentation_options || {};
+      const framedStatus = painting.framed_status || 'Unframed';
+      const inferredMethod = getDefaultPainterPackagingMethod({ framedStatus, deliveryFormat: painting.delivery_format });
+      const savedMethod = String(savedPackaging.packaging_method || inferredMethod);
+      const packagingMethod = framedStatus === 'Framed' ? 'reinforced_framed_box' : (savedMethod === 'reinforced_framed_box' ? inferredMethod : savedMethod);
+      const packagingDepth = packagingMethod === savedMethod
+        ? (savedPackaging.packaging_depth_in ?? getDefaultPainterPackagingDepth(packagingMethod))
+        : getDefaultPainterPackagingDepth(packagingMethod);
+      const parcel = calculatePainterParcel({
+        artworkWidthIn: painting.artwork_width_in ?? (Number(painting.artwork_width_cm) / 2.54),
+        artworkHeightIn: painting.artwork_height_in ?? (Number(painting.artwork_height_cm) / 2.54),
+        packagingMethod,
+        packagingDepthIn: packagingDepth,
+        manualPackedWeightKg: savedPackaging.manual_packed_weight_kg ?? null,
+      });
+      Object.assign(painting, parcel, {
+        packing_mode: 'self',
+        partner_packing_amount: 0,
+        self_packing_cost: money(savedPackaging.self_packing_cost ?? painting.self_packing_cost ?? 0),
+      });
+      // Add Artist-protective packaging only after individual, bundle and coupon discounts.
+      painting.price = money(painting.price + painting.self_packing_cost);
     }
 
     const groups = groupPaintingsByPickup(enrichedPaintings);
@@ -364,8 +391,11 @@ export async function POST(request) {
           photography_artist_fee: item.photographyPricing?.artist_payout || null,
           print_lab_managed: Boolean(item.print_lab_managed),
           delivery_format: item.delivery_format || '', delivery_format_other: item.delivery_format_other || '', presentation_key: item.presentation_key || '', presentation_label: item.presentation_label || '',
-          packing_mode: item.print_lab_managed ? 'print_lab' : (item.packing_mode || 'self'),
-          partner_packing_amount: money(item.partner_packing_amount), price: money(item.price),
+          packing_mode: item.print_lab_managed ? 'print_lab' : 'self',
+          packaging_method: item.print_lab_managed ? '' : (item.packaging_method || ''),
+          packaging_method_label: item.print_lab_managed ? '' : (item.packaging_method_label || ''),
+          packaging_depth_in: item.print_lab_managed ? null : (item.packaging_depth_in || null),
+          partner_packing_amount: 0, price: money(item.price),
           bundle_discount_amount: money(item.bundleDiscountAmount), bundle_discount_percent: money(item.bundleDiscountPercent), bundle_discount_rule_id: item.bundleDiscountRuleId || null, bundle_discount_name: item.bundleDiscountName || '', coupon_discount_amount: money(item.couponDiscountAmount || 0), coupon_code: item.couponCode || '',
         })),
         partner_packing_amount: money(group.items.reduce((sum, item) => sum + Number(item.partner_packing_amount || 0), 0)),
@@ -405,8 +435,8 @@ export async function POST(request) {
         delivery_format_other: painting.delivery_format_other || '',
         presentation_key: painting.presentation_key || '',
         presentation_label: painting.presentation_label || '',
-        packing_mode: isPhotographerPrint ? 'print_lab' : (painting.packing_mode || 'self'),
-        partner_packing_amount: money(painting.partner_packing_amount),
+        packing_mode: isPhotographerPrint ? 'print_lab' : 'self',
+        partner_packing_amount: 0,
         pickup_snapshot: { pickup_contact_name: painting.dispatchSnapshot?.pickup_contact_name || painting.artist_name || 'Artiste™ Studio', artist_name: painting.artist_name || 'Artiste™ Studio', pickup_phone: painting.dispatchSnapshot?.pickup_phone || '', pickup_address: painting.dispatchSnapshot?.pickup_address || '', pickup_landmark: painting.dispatchSnapshot?.pickup_landmark || '', pickup_locality: painting.dispatchSnapshot?.pickup_locality || '', pickup_city: painting.dispatchSnapshot?.pickup_city || '', pickup_state: painting.dispatchSnapshot?.pickup_state || '', pickup_pincode: painting.pickup_pincode, pickup_location: painting.pickup_location || '', partner_type: painting.dispatchSnapshot?.partner_type || '' },
         certificate_id: isPhotographerPrint ? (painting.certificate_id || '') : '',
         price,
@@ -475,7 +505,7 @@ export async function POST(request) {
     const platformFee = money(orderItems.reduce((sum, item) => sum + item.platform_fee, 0));
     const artistPayout = money(orderItems.reduce((sum, item) => sum + item.artist_payout, 0));
     const insuredPackingAmount = money(orderItems.reduce((sum, item) => sum + Number(item.partner_packing_amount || 0), 0));
-    // Self-packing is part of the painting line price and is paid 100% to its Artist. Courier and insured partner packing remain separate.
+    // Painter self-packing is included in the MRP and paid 100% to its Artist. Only live courier shipping is added separately.
     const totalAmount = money(artworkPrice + shippingAmount + insuredPackingAmount);
     const expectedTotals = body.expectedTotals && typeof body.expectedTotals === 'object' ? body.expectedTotals : null;
     if (!expectedTotals) {
@@ -571,7 +601,6 @@ export async function POST(request) {
       keyId,
       artworkPrice,
       shippingAmount,
-      insuredPackingAmount,
       totalAmount,
       shipmentCount: shipmentRows.length,
     });

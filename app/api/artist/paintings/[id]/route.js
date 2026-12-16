@@ -5,6 +5,7 @@ import { getUserFromRequest } from '@/lib/auth-server';
 import { isArtistFoundingApproved } from '@/lib/artist-approval';
 import { PAINTING_DELIVERY_FORMATS, validateArtistVideoUrls, validatePaintingPresentationOptions } from '@/lib/artist-presentation';
 import { validateGradeOneArtistFee } from '@/lib/pricingEngine';
+import { calculatePainterParcel, getDefaultPainterPackagingDepth, getDefaultPainterPackagingMethod } from '@/lib/painter-packaging';
 
 export const runtime = 'nodejs';
 const IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/avif']);
@@ -76,7 +77,7 @@ export async function PATCH(request, { params }) {
     if (artist.creator_role === 'Photographer' && body.price !== undefined) {
       return NextResponse.json({ error: 'Photography edition retail prices are calculated from your Grade I Artist Fee and cannot be edited directly.' }, { status: 400 });
     }
-    const allowed = ['title', 'medium', 'dimensions', 'description', 'framed_status', 'video_urls', ...(artist.creator_role === 'Photographer' ? ['photo_aspect_ratio', 'series_collection', 'capture_location', 'capture_year', 'camera_capture_notes', 'photo_orientation', 'edition_cap'] : ['price', 'artwork_width_in', 'artwork_height_in', 'artwork_width_cm', 'artwork_height_cm', 'presentation_options', 'self_packing_cost']), 'weight_kg', 'length_cm', 'breadth_cm', 'height_cm', 'category', 'edition_details', 'print_details', 'delivery_format', 'delivery_format_other', 'packing_mode'];
+    const allowed = ['title', 'medium', 'dimensions', 'description', 'framed_status', 'video_urls', ...(artist.creator_role === 'Photographer' ? ['photo_aspect_ratio', 'series_collection', 'capture_location', 'capture_year', 'camera_capture_notes', 'photo_orientation', 'edition_cap'] : ['price', 'artwork_width_in', 'artwork_height_in', 'artwork_width_cm', 'artwork_height_cm', 'presentation_options', 'self_packing_cost', 'packaging_method', 'packaging_depth_in', 'manual_packed_weight_kg']), 'weight_kg', 'length_cm', 'breadth_cm', 'height_cm', 'category', 'edition_details', 'print_details', 'delivery_format', 'delivery_format_other'];
     const update = {};
     for (const key of allowed) if (body[key] !== undefined) update[key] = body[key];
     if (update.photo_aspect_ratio !== undefined) {
@@ -104,12 +105,9 @@ export async function PATCH(request, { params }) {
         if (update.edition_cap !== null && (!Number.isInteger(update.edition_cap) || update.edition_cap < 1 || update.edition_cap > 10000)) return NextResponse.json({ error: 'Edition cap must be a whole number from 1 to 10,000.' }, { status: 400 });
       }
     }
-    if (artist.creator_role !== 'Photographer' && (update.presentation_options !== undefined || update.self_packing_cost !== undefined)) {
-      const currentPresentation = update.presentation_options ?? existing.presentation_options;
-      const requestedPackingMode = String(body.packing_mode ?? existing.packing_mode ?? 'self');
-      const requestedSelfPackingCost = requestedPackingMode === 'self'
-        ? (body.self_packing_cost ?? currentPresentation?.self_packing_cost ?? 0)
-        : 0;
+    if (artist.creator_role !== 'Photographer') {
+      const currentPresentation = update.presentation_options ?? existing.presentation_options ?? {};
+      const requestedSelfPackingCost = body.self_packing_cost ?? currentPresentation.self_packing_cost ?? 0;
       try {
         update.presentation_options = validatePaintingPresentationOptions(currentPresentation, {
           framed_status: body.framed_status || existing.framed_status,
@@ -125,27 +123,14 @@ export async function PATCH(request, { params }) {
       update.framed_status = selected.framed_status;
       update.delivery_format = selected.delivery_format;
       update.delivery_format_other = selected.delivery_format_other;
+      // Painter listings are always self-packed; ignore legacy/client partner flags.
+      update.packing_mode = 'self';
     }
     if (update.framed_status !== undefined && !['Framed', 'Unframed'].includes(update.framed_status)) return NextResponse.json({ error: 'Choose Framed or Unframed.' }, { status: 400 });
     if (update.delivery_format !== undefined && !PAINTING_DELIVERY_FORMATS.includes(update.delivery_format)) return NextResponse.json({ error: 'Choose a supported artwork presentation format.' }, { status: 400 });
     if (update.delivery_format_other !== undefined) update.delivery_format_other = String(update.delivery_format_other).trim().slice(0, 160);
     if (update.delivery_format === 'Other (Specify exact format)' && !String(update.delivery_format_other ?? existing.delivery_format_other ?? '').trim()) return NextResponse.json({ error: 'Specify the exact presentation and packing format.' }, { status: 400 });
-    if (update.packing_mode !== undefined && !['self', 'partner'].includes(update.packing_mode)) return NextResponse.json({ error: 'Choose self-packing or Ganesh partner packing.' }, { status: 400 });
-    const nextPackingMode = String(update.packing_mode ?? existing.packing_mode ?? 'self');
-    if (artist.creator_role !== 'Photographer' && nextPackingMode === 'partner') {
-      for (const [key, maximum] of [['length_cm', 300], ['breadth_cm', 300], ['height_cm', 300]]) {
-        const value = Number(update[key] ?? existing[key]);
-        if (!Number.isFinite(value) || value <= 0 || value > maximum) {
-          return NextResponse.json({ error: 'Enter the final outside parcel length, width and depth in inches (maximum 118.11 inches per side) before enabling Ganesh partner packing.' }, { status: 400 });
-        }
-        if (update[key] !== undefined) update[key] = Math.round(value * 10) / 10;
-      }
-      const packedWeight = Number(update.weight_kg ?? existing.weight_kg);
-      if (!Number.isFinite(packedWeight) || packedWeight < 0.2 || packedWeight > 200) {
-        return NextResponse.json({ error: 'Enter a packed parcel weight between 0.2 kg and 200 kg before enabling Ganesh partner packing.' }, { status: 400 });
-      }
-      if (update.weight_kg !== undefined) update.weight_kg = Math.round(packedWeight * 1000) / 1000;
-    }
+    if (artist.creator_role !== 'Photographer') update.packing_mode = 'self';
 
     if (body.stock_quantity !== undefined) {
       const quantity = Number(body.stock_quantity);
@@ -173,6 +158,8 @@ export async function PATCH(request, { params }) {
       if (!Number.isFinite(widthIn) || widthIn <= 0 || !Number.isFinite(heightIn) || heightIn <= 0) return NextResponse.json({ error: 'Enter both painting dimensions in inches.' }, { status: 400 });
       update.artwork_width_in = Math.round(widthIn * 100) / 100;
       update.artwork_height_in = Math.round(heightIn * 100) / 100;
+      update.artwork_width_cm = Math.round(widthIn * 2.54 * 100) / 100;
+      update.artwork_height_cm = Math.round(heightIn * 2.54 * 100) / 100;
       update.dimensions = `${update.artwork_width_in} × ${update.artwork_height_in} in`;
     } else if (artist.creator_role !== 'Photographer' && (update.artwork_width_cm !== undefined || update.artwork_height_cm !== undefined)) {
       const widthIn = Number(update.artwork_width_cm ?? existing.artwork_width_cm) / 2.54;
@@ -180,11 +167,39 @@ export async function PATCH(request, { params }) {
       if (!Number.isFinite(widthIn) || widthIn <= 0 || !Number.isFinite(heightIn) || heightIn <= 0) return NextResponse.json({ error: 'Enter both painting dimensions in inches.' }, { status: 400 });
       update.artwork_width_in = Math.round(widthIn * 100) / 100;
       update.artwork_height_in = Math.round(heightIn * 100) / 100;
+      update.artwork_width_cm = Math.round(widthIn * 2.54 * 100) / 100;
+      update.artwork_height_cm = Math.round(heightIn * 2.54 * 100) / 100;
       update.dimensions = `${update.artwork_width_in} × ${update.artwork_height_in} in`;
     }
-    delete update.artwork_width_cm;
-    delete update.artwork_height_cm;
     delete update.self_packing_cost;
+    if (artist.creator_role !== 'Photographer') {
+      const savedOptions = update.presentation_options || existing.presentation_options || {};
+      const packagingMethod = String(body.packaging_method || savedOptions.packaging_method || getDefaultPainterPackagingMethod({ framedStatus: update.framed_status || existing.framed_status, deliveryFormat: update.delivery_format || existing.delivery_format }));
+      const packagingDepth = body.packaging_depth_in ?? savedOptions.packaging_depth_in ?? getDefaultPainterPackagingDepth(packagingMethod);
+      const manualPackedWeight = body.manual_packed_weight_kg !== undefined ? body.manual_packed_weight_kg : (savedOptions.manual_packed_weight_kg ?? null);
+      const artworkWidth = update.artwork_width_in ?? existing.artwork_width_in ?? (existing.artwork_width_cm ? Number(existing.artwork_width_cm) / 2.54 : null);
+      const artworkHeight = update.artwork_height_in ?? existing.artwork_height_in ?? (existing.artwork_height_cm ? Number(existing.artwork_height_cm) / 2.54 : null);
+      try {
+        const parcel = calculatePainterParcel({ artworkWidthIn: artworkWidth, artworkHeightIn: artworkHeight, packagingMethod, packagingDepthIn: packagingDepth, manualPackedWeightKg: manualPackedWeight });
+        update.weight_kg = parcel.weight_kg;
+        update.length_cm = parcel.length_cm;
+        update.breadth_cm = parcel.breadth_cm;
+        update.height_cm = parcel.height_cm;
+        update.presentation_options = {
+          ...(update.presentation_options || savedOptions),
+          packaging_method: parcel.packaging_method,
+          packaging_method_label: parcel.packaging_method_label,
+          packaging_depth_in: parcel.packaging_depth_in,
+          manual_packed_weight_kg: parcel.manual_packed_weight_kg,
+          volumetric_weight_kg: parcel.volumetric_weight_kg,
+          weight_basis: parcel.weight_basis,
+          self_packing_cost: Number((update.presentation_options || savedOptions).self_packing_cost || 0),
+        };
+        delete update.packaging_method;
+        delete update.packaging_depth_in;
+        delete update.manual_packed_weight_kg;
+      } catch (packagingError) { return NextResponse.json({ error: packagingError.message }, { status: 400 }); }
+    }
     if (update.category !== undefined && !['Painting', 'Photography'].includes(update.category)) return NextResponse.json({ error: 'Choose Painting or Photography as the art form.' }, { status: 400 });
     if (['title', 'medium', 'dimensions'].some((key) => update[key] !== undefined && !String(update[key]).trim())) return NextResponse.json({ error: 'Title, medium and dimensions cannot be blank.' }, { status: 400 });
 

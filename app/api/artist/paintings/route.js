@@ -5,6 +5,7 @@ import { getUserFromRequest } from '@/lib/auth-server';
 import { isArtistFoundingApproved } from '@/lib/artist-approval';
 import { calculatePhotographyGrade, validateGradeOneArtistFee } from '@/lib/pricingEngine';
 import { PAINTING_DELIVERY_FORMATS, validateArtistVideoUrls, validatePaintingPresentationOptions } from '@/lib/artist-presentation';
+import { calculatePainterParcel, getDefaultPainterPackagingDepth, getDefaultPainterPackagingMethod } from '@/lib/painter-packaging';
 
 export const runtime = 'nodejs';
 const IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/avif', 'image/tiff']);
@@ -122,8 +123,7 @@ export async function POST(request) {
     let deliveryFormatOther = String(body.delivery_format_other || '').trim().slice(0, 160);
     if (!photographerStudio) {
       try {
-        const requestedPackingMode = String(body.packing_mode || 'self').trim();
-        const requestedSelfPackingCost = requestedPackingMode === 'self' ? body.self_packing_cost : 0;
+        const requestedSelfPackingCost = body.self_packing_cost ?? body.presentation_options?.self_packing_cost ?? 0;
         presentationOptions = validatePaintingPresentationOptions(body.presentation_options, {
           framed_status: framedStatus,
           delivery_format: deliveryFormat,
@@ -138,10 +138,10 @@ export async function POST(request) {
       deliveryFormatOther = defaultPresentation.delivery_format_other;
       body.price = String(defaultPresentation.price);
     }
-    const packingMode = photographerStudio ? 'self' : String(body.packing_mode || 'self').trim();
+    const packingMode = 'self';
     if (!deliveryFormats.includes(deliveryFormat)) return NextResponse.json({ error: 'Choose a supported artwork presentation format.' }, { status: 400 });
     if (deliveryFormat === 'Other (Specify exact format)' && !deliveryFormatOther) return NextResponse.json({ error: 'Specify the exact presentation and packing format.' }, { status: 400 });
-    if (!['self', 'partner'].includes(packingMode)) return NextResponse.json({ error: 'Choose self-packing or Ganesh partner packing.' }, { status: 400 });
+    // All new Painter listings use Artist Self-Packing; legacy partner settings are not accepted for new work.
 
     let videoUrls = [];
     let seriesCollection = '';
@@ -202,20 +202,36 @@ export async function POST(request) {
       if (!Number.isFinite(artworkWidthIn) || artworkWidthIn <= 0 || artworkWidthIn > 1000 || !Number.isFinite(artworkHeightIn) || artworkHeightIn <= 0 || artworkHeightIn > 1000) {
         return NextResponse.json({ error: 'Enter the actual artwork width and height in inches.' }, { status: 400 });
       }
-      for (const field of ['price', 'length_cm', 'breadth_cm', 'height_cm', 'weight_kg']) {
-        numeric[field] = Number(body[field]);
-        if (!Number.isFinite(numeric[field]) || numeric[field] <= 0) return NextResponse.json({ error: `${field.replaceAll('_', ' ')} must be a positive number.` }, { status: 400 });
-      }
-      if (numeric.weight_kg < 0.2 || numeric.weight_kg > 200) return NextResponse.json({ error: 'Packed weight must be between 0.2 kg and 200 kg.' }, { status: 400 });
-      for (const field of ['length_cm', 'breadth_cm', 'height_cm']) {
-        if (numeric[field] > 300) return NextResponse.json({ error: 'Packed parcel dimensions cannot exceed 118.11 inches per side. Large or custom parcels require a separate packing quotation.' }, { status: 400 });
-      }
+      numeric.artwork_width_cm = Number((artworkWidthIn * 2.54).toFixed(2));
+      numeric.artwork_height_cm = Number((artworkHeightIn * 2.54).toFixed(2));
+      numeric.price = Number(body.price);
+      if (!Number.isFinite(numeric.price) || numeric.price <= 0 || numeric.price > 100000000) return NextResponse.json({ error: 'Artwork price must be a positive number.' }, { status: 400 });
+      const packagingMethod = String(body.packaging_method || body.presentation_options?.packaging_method || getDefaultPainterPackagingMethod({ framedStatus, deliveryFormat }));
+      const packagingDepth = body.packaging_depth_in ?? body.presentation_options?.packaging_depth_in ?? getDefaultPainterPackagingDepth(packagingMethod);
+      const manualPackedWeight = body.manual_packed_weight_kg ?? body.presentation_options?.manual_packed_weight_kg ?? null;
+      try {
+        const parcel = calculatePainterParcel({ artworkWidthIn, artworkHeightIn, packagingMethod, packagingDepthIn: packagingDepth, manualPackedWeightKg: manualPackedWeight });
+        numeric.weight_kg = parcel.weight_kg;
+        numeric.length_cm = parcel.length_cm;
+        numeric.breadth_cm = parcel.breadth_cm;
+        numeric.height_cm = parcel.height_cm;
+        presentationOptions = {
+          ...presentationOptions,
+          self_packing_cost: Number(presentationOptions.self_packing_cost || 0),
+          packaging_method: parcel.packaging_method,
+          packaging_method_label: parcel.packaging_method_label,
+          packaging_depth_in: parcel.packaging_depth_in,
+          manual_packed_weight_kg: parcel.manual_packed_weight_kg,
+          volumetric_weight_kg: parcel.volumetric_weight_kg,
+          weight_basis: parcel.weight_basis,
+        };
+      } catch (packagingError) { return NextResponse.json({ error: packagingError.message }, { status: 400 }); }
       dimensions = `${Number(artworkWidthIn.toFixed(2))} × ${Number(artworkHeightIn.toFixed(2))} in`;
     }
     if (!title || title.length > 120 || (!photographerStudio && (!medium || medium.length > 120))) return NextResponse.json({ error: 'Enter a valid artwork title and medium.' }, { status: 400 });
 
     const { data, error } = await supabase.from('paintings').insert({
-      title, medium, dimensions, artwork_width_in: artworkWidthIn, artwork_height_in: artworkHeightIn, description, framed_status: framedStatus, delivery_format: deliveryFormat, delivery_format_other: deliveryFormatOther,
+      title, medium, dimensions, ...(!photographerStudio ? { artwork_width_in: artworkWidthIn, artwork_height_in: artworkHeightIn } : {}), description, framed_status: framedStatus, delivery_format: deliveryFormat, delivery_format_other: deliveryFormatOther,
       packing_mode: packingMode, gallery_images: galleryImages,
       presentation_options: photographerStudio ? {} : presentationOptions,
       video_urls: videoUrls,

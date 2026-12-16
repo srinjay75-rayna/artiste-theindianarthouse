@@ -162,11 +162,16 @@ test('photography checkout does not display internal estimated weight or a zero 
   assert.doesNotMatch(gallery, /system weight input/i);
   assert.match(gallery, /Shiprocket billable weight/);
   assert.match(gallery, /Fine-Art Photography MRP includes print preparation, selected presentation and protective packing/);
-  assert.match(gallery, /hasSeparatePaintingPacking\s*&&\s*<div[^>]*>\s*<span>Painting partner packing<\/span>/);
-  assert.doesNotMatch(gallery, /Partner packing \(eligible paintings only\)/);
-  assert.match(shipping, /if \(group\.print_lab_managed \|\| group\.dispatchType === 'photography'\) return \{ \.\.\.group, hasPartnerPacking: false \}/);
-  assert.match(shipping, /\.\.\.\(separatePaintingPackingTotal > 0 \? \{ packingTotal: separatePaintingPackingTotal \} : \{\}\)/);
-  assert.match(createOrder, /painting\.partner_packing_amount = painting\.print_lab_managed \? 0 : calculatePartnerPackingCharge/);
+  assert.doesNotMatch(gallery, /hasSeparatePaintingPacking|Painting partner packing|Partner packing \(eligible paintings only\)/);
+  assert.match(gallery, /Artist Protective Packaging/);
+  assert.match(gallery, /Total MRP/);
+  assert.doesNotMatch(gallery, /commission_rate|platform_fee|artist_payout|80\s*\/\s*20|75\s*\/\s*25/i);
+  assert.match(shipping, /calculatePainterParcel/);
+  assert.match(shipping, /packing_mode: 'self'/);
+  assert.match(shipping, /painting\.print_lab_managed \|\| painting\.category === 'Photography'/);
+  assert.match(createOrder, /self_packing_cost: money\(savedPackaging\.self_packing_cost/);
+  assert.match(createOrder, /paintingPricing\.artist_payout \+ selfPackingCost/);
+  assert.match(createOrder, /money\(\(price - selfPackingCost\) \* commissionRate\)/);
   assert.match(createOrder, /const insuredPackingAmount = money\(orderItems\.reduce/);
 });
 

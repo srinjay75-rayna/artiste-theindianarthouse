@@ -57,9 +57,7 @@ export async function GET(request) {
       effectivePaintingDiscountSettings(global || {}, artwork || {}),
       new Date(), painting.host_profit_markup_pct,
     );
-    const selfPackingCost = painting.packing_mode === 'self'
-      ? Math.max(0, Number(painting.presentation_options?.self_packing_cost || 0))
-      : 0;
+    const selfPackingCost = Math.max(0, Number(painting.presentation_options?.self_packing_cost || 0));
     const totalOriginalPrice = Math.round((pricing.original_price + selfPackingCost) * 100) / 100;
     const totalCollectorPrice = Math.round((pricing.collector_price + selfPackingCost) * 100) / 100;
     return NextResponse.json({
@@ -76,7 +74,17 @@ export async function GET(request) {
       framed_status: cleanPublicArtworkCopy(presentation?.framed_status || painting.framed_status || 'Unframed'),
       delivery_format: cleanPublicArtworkCopy(presentation?.delivery_format || painting.delivery_format || ''),
       delivery_format_other: cleanPublicArtworkCopy(presentation?.delivery_format_other || ''),
-      presentation_options: cleanPublicValue(painting.presentation_options || null),
+      presentation_options: painting.presentation_options ? {
+        default_key: String(painting.presentation_options.default_key || ''),
+        options: (Array.isArray(painting.presentation_options.options) ? painting.presentation_options.options : []).map((option) => ({
+          key: String(option.key || ''), label: cleanPublicArtworkCopy(option.label || ''),
+          framed_status: cleanPublicArtworkCopy(option.framed_status || ''),
+          delivery_format: cleanPublicArtworkCopy(option.delivery_format || ''),
+          delivery_format_other: cleanPublicArtworkCopy(option.delivery_format_other || ''),
+          price: Number(option.price || 0),
+        })),
+        self_packing_cost: selfPackingCost,
+      } : null,
     }, { headers: { 'Cache-Control': 'no-store, max-age=0' } });
   } catch (error) {
     console.error('Painting retail price calculation failed:', error?.message || error);
