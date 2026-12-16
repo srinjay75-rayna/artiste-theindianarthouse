@@ -92,6 +92,19 @@ function InlineActionFeedback({ feedback }) {
   );
 }
 
+function achievementPhotoStoragePath(value) {
+  const raw = String(value || '').trim();
+  if (!raw) return '';
+  try {
+    const url = new URL(raw);
+    const match = url.pathname.match(/\/storage\/v1\/object\/(?:public|sign|authenticated)\/artist-achievements\/(.+)$/i);
+    if (!match) return '';
+    return decodeURIComponent(match[1]).replace(/^\/+/, '');
+  } catch {
+    return '';
+  }
+}
+
 const artworkBlank = {
   category: 'Painting',
   title: '',
@@ -211,6 +224,8 @@ export default function ArtistPage() {
   const [achievements, setAchievements] = useState([]);
   const [achievementForm, setAchievementForm] = useState({ title: '', year: String(new Date().getFullYear()), description: '' });
   const [achievementPhotos, setAchievementPhotos] = useState([]);
+  const [editingAchievementId, setEditingAchievementId] = useState(null);
+  const [achievementExistingPhotos, setAchievementExistingPhotos] = useState([]);
   const [achievementBusy, setAchievementBusy] = useState(false);
   const [signatureFile, setSignatureFile] = useState(null);
   const [signatureCropSource, setSignatureCropSource] = useState(null);
@@ -708,33 +723,96 @@ export default function ArtistPage() {
     }
   }
 
+  function beginEditAchievement(award) {
+    if (!award || achievementBusy) return;
+    const photos = (Array.isArray(award.photo_urls) ? award.photo_urls : []).map((url) => ({
+      url: String(url || ''),
+      path: achievementPhotoStoragePath(url),
+    }));
+    if (photos.some((photo) => !photo.path)) {
+      setActionResult('achievement', 'error', 'One or more saved achievement photos have an unsupported storage URL. Please contact Artiste™ support before editing this achievement.');
+      return;
+    }
+    setEditingAchievementId(award.id);
+    setAchievementForm({
+      title: award.title || '',
+      year: String(award.achievement_year || new Date().getFullYear()),
+      description: award.description || '',
+    });
+    setAchievementExistingPhotos(photos);
+    setAchievementPhotos([]);
+    setActionResult('achievement', 'success', 'Editing this achievement. Update its details and manage its photos below.');
+    document.getElementById('artist-achievement-editor')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }
+
+  function cancelEditAchievement() {
+    if (achievementBusy) return;
+    setEditingAchievementId(null);
+    setAchievementForm({ title: '', year: String(new Date().getFullYear()), description: '' });
+    setAchievementExistingPhotos([]);
+    setAchievementPhotos([]);
+    setActionResult('achievement', 'success', 'Achievement editing cancelled.');
+  }
+
+  function removeExistingAchievementPhoto(path) {
+    if (achievementBusy) return;
+    setAchievementExistingPhotos((current) => current.filter((photo) => photo.path !== path));
+  }
+
   async function addAchievement(event) {
     event.preventDefault();
-    if (achievementPhotos.length < 1 || achievementPhotos.length > 3) { setActionResult('achievement', 'error', 'Upload 1–3 award or exhibition photos.'); return; }
+    const isEditing = Boolean(editingAchievementId);
+    const finalPhotoCount = achievementExistingPhotos.length + achievementPhotos.length;
+    if ((!isEditing && achievementPhotos.length < 1) || finalPhotoCount > 3) {
+      setActionResult('achievement', 'error', isEditing ? 'Keep up to 3 achievement photos. You may remove existing photos or add replacements.' : 'Upload 1–3 award or exhibition photos.');
+      return;
+    }
+    if (isEditing && achievementExistingPhotos.some((photo) => !photo.path)) {
+      setActionResult('achievement', 'error', 'A saved achievement photo could not be identified. Please contact Artiste™ support before saving.');
+      return;
+    }
     if (achievementPhotos.some((file) => file.size > 10 * 1024 * 1024)) { setActionResult('achievement', 'error', 'Each achievement photo must be 10 MB or smaller.'); return; }
-    setActionResult('achievement', 'loading', 'Saving achievement…');
+    setActionResult('achievement', 'loading', isEditing ? 'Updating achievement…' : 'Saving achievement…');
     setAchievementBusy(true);
     const uploadedPaths = [];
     try {
-      const preparedFiles = await Promise.all(achievementPhotos.map((file) => compressImageForUpload(file)));
-      const prepared = await api('/api/artist/media-upload-url', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ kind: 'achievement', files: preparedFiles.map((file) => ({ name: file.name, type: file.type, size: file.size })) }) });
-      const uploads = prepared.uploads || [];
-      if (uploads.length !== preparedFiles.length) throw new Error('Could not prepare every achievement photo.');
-      const storage = getBrowserSupabase().storage.from('artist-achievements');
-      for (let index = 0; index < preparedFiles.length; index += 1) {
-        const upload = uploads[index]; uploadedPaths.push(upload.path);
-        const { error: uploadError } = await storage.uploadToSignedUrl(upload.path, upload.token, preparedFiles[index], { contentType: preparedFiles[index].type, cacheControl: '31536000' });
-        if (uploadError) throw new Error(uploadError.message || 'Could not upload an achievement photo.');
+      if (achievementPhotos.length) {
+        const preparedFiles = await Promise.all(achievementPhotos.map((file) => compressImageForUpload(file)));
+        const prepared = await api('/api/artist/media-upload-url', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ kind: 'achievement', files: preparedFiles.map((file) => ({ name: file.name, type: file.type, size: file.size })) }) });
+        const uploads = prepared.uploads || [];
+        if (uploads.length !== preparedFiles.length) throw new Error('Could not prepare every achievement photo.');
+        const storage = getBrowserSupabase().storage.from('artist-achievements');
+        for (let index = 0; index < preparedFiles.length; index += 1) {
+          const upload = uploads[index]; uploadedPaths.push(upload.path);
+          const { error: uploadError } = await storage.uploadToSignedUrl(upload.path, upload.token, preparedFiles[index], { contentType: preparedFiles[index].type, cacheControl: '31536000' });
+          if (uploadError) throw new Error(uploadError.message || 'Could not upload an achievement photo.');
+        }
       }
-      const result = await api('/api/artist/achievements', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title: achievementForm.title, year: achievementForm.year, description: achievementForm.description, photo_paths: uploadedPaths }) });
-      setAchievements((current) => [result.achievement, ...current]);
+      const retainedPaths = isEditing ? achievementExistingPhotos.map((photo) => photo.path) : [];
+      const payload = {
+        title: achievementForm.title,
+        year: achievementForm.year,
+        description: achievementForm.description,
+        photo_paths: [...retainedPaths, ...uploadedPaths],
+      };
+      const result = await api('/api/artist/achievements', {
+        method: isEditing ? 'PUT' : 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(isEditing ? { ...payload, id: editingAchievementId } : payload),
+      });
+      if (isEditing) {
+        setAchievements((current) => current.map((item) => item.id === editingAchievementId ? result.achievement : item));
+      } else {
+        setAchievements((current) => [result.achievement, ...current]);
+      }
+      setEditingAchievementId(null);
       setAchievementForm({ title: '', year: String(new Date().getFullYear()), description: '' });
+      setAchievementExistingPhotos([]);
       setAchievementPhotos([]);
-      setActionResult('achievement', 'success', result.message || 'Achievement added.');
+      setActionResult('achievement', 'success', result.message || (isEditing ? 'Achievement updated.' : 'Achievement added.'));
     } catch (err) {
       if (uploadedPaths.length) { try { await api('/api/artist/media-upload-url', { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ kind: 'achievement', paths: uploadedPaths }) }); } catch {} }
-      setActionResult('achievement', 'error', err.message || 'Could not save this achievement.');
-
+      setActionResult('achievement', 'error', err.message || (isEditing ? 'Could not update this achievement.' : 'Could not save this achievement.'));
     } finally { setAchievementBusy(false); }
   }
 
@@ -744,6 +822,12 @@ export default function ArtistPage() {
     try {
       await api(`/api/artist/achievements?id=${encodeURIComponent(id)}`, { method: 'DELETE' });
       setAchievements((current) => current.filter((item) => item.id !== id));
+      if (editingAchievementId === id) {
+        setEditingAchievementId(null);
+        setAchievementForm({ title: '', year: String(new Date().getFullYear()), description: '' });
+        setAchievementExistingPhotos([]);
+        setAchievementPhotos([]);
+      }
     } catch (err) { setError(err.message || 'Could not remove this achievement.'); }
     finally { setAchievementBusy(false); }
   }
@@ -1806,14 +1890,16 @@ export default function ArtistPage() {
                           <p className="eyebrow flex items-center gap-2"><BadgeCheck size={14} /> Artist Recognition</p>
                           <h2 className="mt-2 font-display text-3xl">Achievements, Awards &amp; Exhibitions</h2>
                           <p className="mt-2 text-xs leading-5 text-muted">Show collectors the recognition, prizes and exhibitions behind your creative practice. Available to both Painters and Photographers.</p>
-                          <form onSubmit={addAchievement} className="mt-4 grid gap-3">
+                          <form id="artist-achievement-editor" onSubmit={addAchievement} className="mt-4 grid gap-3">
                             <label className="label">Award / Exhibition Title<input className="field mt-1" required maxLength={180} value={achievementForm.title} onChange={(e) => setAchievementForm((current) => ({ ...current, title: e.target.value }))} placeholder="e.g. State Akademi Award 2025" /></label>
-                            <div className="grid gap-3 sm:grid-cols-2"><label className="label">Year<input className="field mt-1" type="number" min="1900" max={new Date().getFullYear() + 1} required value={achievementForm.year} onChange={(e) => setAchievementForm((current) => ({ ...current, year: e.target.value }))} /></label><label className="label">Award / Exhibition Photos (1–3)<input className="mt-2 block w-full text-xs" type="file" accept="image/jpeg,image/png,image/webp,image/avif,image/tiff" multiple required onChange={(e) => setAchievementPhotos(Array.from(e.target.files || []).slice(0, 3))} /><small className="text-muted">{achievementPhotos.length} selected · JPG, PNG, WEBP or AVIF · 10 MB max each</small></label></div>
+                            <div className="grid gap-3 sm:grid-cols-2"><label className="label">Year<input className="field mt-1" type="number" min="1900" max={new Date().getFullYear() + 1} required value={achievementForm.year} onChange={(e) => setAchievementForm((current) => ({ ...current, year: e.target.value }))} /></label><label className="label">{`Award / Exhibition Photos (${editingAchievementId ? 'up to 3' : '1–3'})`}<input key={editingAchievementId || 'new-achievement'} className="mt-2 block w-full text-xs" type="file" accept="image/jpeg,image/png,image/webp,image/avif,image/tiff" multiple disabled={achievementBusy || (editingAchievementId && achievementExistingPhotos.length >= 3)} required={!editingAchievementId && achievementPhotos.length === 0} onChange={(e) => { const remaining = editingAchievementId ? Math.max(0, 3 - achievementExistingPhotos.length) : 3; setAchievementPhotos(Array.from(e.target.files || []).slice(0, remaining)); }} /><small className="text-muted">{editingAchievementId ? `${achievementExistingPhotos.length} saved + ${achievementPhotos.length} new · maximum 3` : `${achievementPhotos.length} selected · 1–3 photos`} · JPG, PNG, WEBP or AVIF · 10 MB max each</small></label></div>
+                            {editingAchievementId && achievementExistingPhotos.length > 0 && <div className="rounded-xl border border-[#D5C5AA] bg-white/70 p-3"><p className="mb-2 text-[10px] font-bold uppercase tracking-wider text-muted">Currently saved achievement photos · remove any you no longer want</p><div className="flex flex-wrap gap-3">{achievementExistingPhotos.map((photo, index) => <div key={photo.path} className="relative"><img src={photo.url} alt={`Saved achievement photo ${index + 1}`} className="h-16 w-16 rounded-lg border border-[#D5C5AA] object-cover"/><button type="button" disabled={achievementBusy} onClick={() => removeExistingAchievementPhoto(photo.path)} className="mt-1 block text-[9px] font-bold uppercase text-red-700 underline">Remove photo</button></div>)}</div></div>}
+                            {editingAchievementId && achievementPhotos.length > 0 && <div className="rounded-xl border border-[#D5C5AA] bg-white/70 p-3"><p className="text-[10px] font-bold uppercase tracking-wider text-muted">New photos to add</p><div className="mt-2 flex flex-wrap gap-2">{achievementPhotos.map((file, index) => <span key={`${file.name}-${index}`} className="rounded-lg bg-[#ECE2D0] px-2 py-1 text-xs">{file.name}</span>)}</div></div>}
                             <label className="label">Short Description<textarea className="field mt-1 min-h-20" maxLength={1600} value={achievementForm.description} onChange={(e) => setAchievementForm((current) => ({ ...current, description: e.target.value }))} placeholder="A few lines about the award, recognition or exhibition." /></label>
-                            <button disabled={achievementBusy || isSuspended} aria-busy={achievementBusy} className="btn-primary">{achievementBusy ? <><span className="inline-spinner"/> SAVING ACHIEVEMENT...</> : 'Add Achievement'}</button>
+                            <div className="flex flex-wrap gap-2"><button disabled={achievementBusy || isSuspended} aria-busy={achievementBusy} className="btn-primary">{achievementBusy ? <><span className="inline-spinner"/> {editingAchievementId ? 'UPDATING ACHIEVEMENT...' : 'SAVING ACHIEVEMENT...'}</> : (editingAchievementId ? 'Save Achievement Changes' : 'Add Achievement')}</button>{editingAchievementId && <button type="button" disabled={achievementBusy} onClick={cancelEditAchievement} className="rounded-full border border-[#B88746]/60 px-5 py-3 text-[10px] font-bold uppercase tracking-wider text-[#6D5B42]">Cancel Editing</button>}</div>
                             <InlineActionFeedback feedback={actionFeedback.achievement}/>
                           </form>
-                          {achievements.length > 0 && <div className="mt-5 grid gap-3">{achievements.map((award) => <article key={award.id} className="rounded-xl border border-[#D5C5AA] bg-white/70 p-3"><div className="flex flex-wrap items-start justify-between gap-2"><div><p className="text-sm font-semibold">{award.title}</p><p className="text-[10px] uppercase tracking-widest text-clay">{award.achievement_year}</p><p className="mt-1 text-xs leading-5 text-muted">{award.description}</p></div><button type="button" disabled={achievementBusy} onClick={() => removeAchievement(award.id)} className="text-[10px] font-bold uppercase text-red-700 underline">Remove</button></div><div className="mt-2 flex gap-2">{(award.photo_urls || []).map((url, index) => <img key={index} src={url} alt={`${award.title} photo ${index + 1}`} className="h-14 w-14 rounded-lg object-cover" />)}</div></article>)}</div>}
+                          {achievements.length > 0 && <div className="mt-5 grid gap-3">{achievements.map((award) => <article key={award.id} className="rounded-xl border border-[#D5C5AA] bg-white/70 p-3"><div className="flex flex-wrap items-start justify-between gap-2"><div><p className="text-sm font-semibold">{award.title}</p><p className="text-[10px] uppercase tracking-widest text-clay">{award.achievement_year}</p><p className="mt-1 text-xs leading-5 text-muted">{award.description}</p></div><div className="flex items-center gap-3"><button type="button" disabled={achievementBusy || isSuspended} onClick={() => beginEditAchievement(award)} className="text-[10px] font-bold uppercase text-[#8A682F] underline">Edit</button><button type="button" disabled={achievementBusy} onClick={() => removeAchievement(award.id)} className="text-[10px] font-bold uppercase text-red-700 underline">Remove</button></div></div><div className="mt-2 flex gap-2">{(award.photo_urls || []).map((url, index) => <img key={index} src={url} alt={`${award.title} photo ${index + 1}`} className="h-14 w-14 rounded-lg object-cover" />)}</div></article>)}</div>}
                         </section>
                         <div className="rounded-3xl border border-[#D5C5AA] bg-[#F9F4EA] p-6 shadow-soft md:p-7">
 

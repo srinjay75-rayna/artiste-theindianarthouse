@@ -18,6 +18,19 @@ async function currentArtist(supabase, user) {
   }
   return data;
 }
+
+function achievementPhotoPathFromUrl(value) {
+  const raw = String(value || '').trim();
+  if (!raw) return '';
+  try {
+    const url = new URL(raw);
+    const match = url.pathname.match(/\/storage\/v1\/object\/(?:public|sign|authenticated)\/artist-achievements\/(.+)$/i);
+    return match ? decodeURIComponent(match[1]).replace(/^\/+/, '') : '';
+  } catch {
+    return '';
+  }
+}
+
 export async function GET(request) {
   try {
     const user = await getUserFromRequest(request, { accountType: 'artist' });
@@ -76,6 +89,66 @@ export async function POST(request) {
     return NextResponse.json({ error: error.message || 'Could not save achievement.' }, { status: 400 });
   }
 }
+export async function PUT(request) {
+  try {
+    const user = await getUserFromRequest(request, { accountType: 'artist' });
+    const supabase = requireServiceRole();
+    const artist = await currentArtist(supabase, user);
+    if (!artist) return NextResponse.json({ error: 'Artist profile not found.' }, { status: 404 });
+    if (artist.is_suspended || !(await isArtistFoundingApproved(supabase, artist))) {
+      return NextResponse.json({ error: 'Achievements are available after Artist Studio approval.' }, { status: 403 });
+    }
+
+    const payload = await request.json();
+    const id = String(payload.id || '');
+    if (!/^[0-9a-f-]{20,40}$/i.test(id)) return NextResponse.json({ error: 'A valid achievement ID is required.' }, { status: 400 });
+
+    const { data: existing, error: readError } = await supabase.from('artist_achievements')
+      .select('*').eq('id', id).eq('artist_id', artist.id).maybeSingle();
+    if (readError) throw readError;
+    if (!existing) return NextResponse.json({ error: 'Achievement not found.' }, { status: 404 });
+
+    const title = String(payload.title || '').trim().slice(0, 180);
+    const year = Number(payload.year);
+    const description = String(payload.description || '').trim().slice(0, 1600);
+    const photoPaths = Array.isArray(payload.photo_paths) ? payload.photo_paths.map((path) => String(path || '').trim()) : null;
+    if (title.length < 2 || !Number.isInteger(year) || year < 1900 || year > new Date().getFullYear() + 1) {
+      return NextResponse.json({ error: 'Enter a valid achievement title and year.' }, { status: 400 });
+    }
+    if (!photoPaths || photoPaths.length > 3 || new Set(photoPaths).size !== photoPaths.length || photoPaths.some((path) => !new RegExp(`^${artist.id}/[a-f0-9-]{36}\\.(jpg|png|webp|avif)$`, 'i').test(path))) {
+      return NextResponse.json({ error: 'Keep no more than 3 valid achievement photos. Remove or re-upload any unsupported image.' }, { status: 400 });
+    }
+
+    const currentPaths = (Array.isArray(existing.photo_urls) ? existing.photo_urls : [])
+      .map(achievementPhotoPathFromUrl).filter((path) => path.startsWith(`${artist.id}/`));
+    const currentPathSet = new Set(currentPaths);
+    const newlyUploadedPaths = photoPaths.filter((path) => !currentPathSet.has(path));
+    if (newlyUploadedPaths.length) {
+      const { data: storedFiles, error: listError } = await supabase.storage.from('artist-achievements').list(artist.id, { limit: 1000 });
+      if (listError) throw listError;
+      const storedNames = new Set((storedFiles || []).map((file) => file.name));
+      const missing = newlyUploadedPaths.find((path) => !storedNames.has(path.split('/').pop()));
+      if (missing) return NextResponse.json({ error: 'One or more newly selected achievement photos have not finished uploading.' }, { status: 400 });
+    }
+
+    const photoUrls = photoPaths.map((path) => supabase.storage.from('artist-achievements').getPublicUrl(path).data.publicUrl);
+    const { data: updated, error: updateError } = await supabase.from('artist_achievements')
+      .update({ title, achievement_year: year, description, photo_urls: photoUrls })
+      .eq('id', id).eq('artist_id', artist.id).select('*').single();
+    if (updateError) throw updateError;
+
+    const removedPaths = currentPaths.filter((path) => !photoPaths.includes(path));
+    if (removedPaths.length) {
+      const { error: cleanupError } = await supabase.storage.from('artist-achievements').remove(removedPaths);
+      if (cleanupError) console.warn('Removed achievement photos need storage cleanup:', cleanupError.message);
+    }
+
+    return NextResponse.json({ achievement: updated, message: 'Achievement details and photographs updated.' });
+  } catch (error) {
+    return NextResponse.json({ error: error.message || 'Could not update achievement.' }, { status: 400 });
+  }
+}
+
 export async function DELETE(request) {
   try {
     const user = await getUserFromRequest(request, { accountType: 'artist' });
