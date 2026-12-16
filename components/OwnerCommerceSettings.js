@@ -623,9 +623,8 @@ export default function OwnerCommerceSettings({ paintings = [], initialView = 'p
       if (actualHash !== String(data.coa_pdf_sha256).toLowerCase()) {
         throw new Error('The selected-artwork PDF failed its SHA-256 integrity check. It will not be presented as the email attachment.');
       }
-      const selectedArtistSignatureIsExplicit = data.artist_signature_verified === true || data.artist_signature_fallback === true;
-      if (!selectedArtistSignatureIsExplicit || String(data.artist_signature_owner_id) !== String(data.artist_id)) {
-        throw new Error('The PDF response does not identify either the selected Artist’s own uploaded signature or the approved calligraphic fallback for that same Artist. No other Artist signature is accepted.');
+      if (data.artist_signature_verified !== true || String(data.artist_signature_owner_id) !== String(data.artist_id)) {
+        throw new Error('The PDF response does not prove that the selected Artist’s own saved signature was verified. No sample signature is accepted.');
       }
       const blob = new Blob([bytes], { type: 'application/pdf' });
       const blobUrl = URL.createObjectURL(blob);
@@ -634,9 +633,7 @@ export default function OwnerCommerceSettings({ paintings = [], initialView = 'p
       if (!response.ok || !data.ok) {
         throw new Error(`The exact COA PDF was generated and is shown below, but the email was not sent. ${data.email?.reason || data.error || data.message || 'Check SMTP configuration and retry.'}`);
       }
-      const masterNote = data.master_attachment_fallback_used ? ` WARNING: ${data.master_fallback_notice || 'A TEST-ONLY fallback master was attached; it is not a production print file.'}` : ' The original artist master was attached.';
-      const signatureNote = data.artist_signature_verified ? ' The selected Artist’s own uploaded signature was embedded.' : ' The selected Artist has no uploaded signature image; a calligraphic fallback bearing that same Artist’s name was used.';
-      setNotice(`Exact-artwork COA generated and SHA-256 verified. SMTP accepted the test email for ${data.email?.recipient || data.recipient || 'the saved partner email'}${data.email?.host_copy_recipient ? `, with a Host copy to ${data.email.host_copy_recipient}` : ''}. Message ID: ${data.email?.message_id || 'not returned'}. Check Inbox, Spam and Promotions; SMTP acceptance confirms relay acceptance, not final inbox delivery.${masterNote}${signatureNote} ${summary}.`);
+      setNotice(`Exact-artwork COA generated and SHA-256 verified. SMTP accepted the test email for ${data.email?.recipient || data.recipient || 'the saved partner email'}${data.email?.host_copy_recipient ? `, with a Host copy to ${data.email.host_copy_recipient}` : ''}. Message ID: ${data.email?.message_id || 'not returned'}. Check Inbox, Spam and Promotions; SMTP acceptance confirms relay acceptance, not final inbox delivery. ${summary}.`);
     } catch (err) { setError(err.message || 'Could not complete the exact-photo COA test.'); } finally { setBusy(''); }
   }
 
@@ -686,7 +683,7 @@ export default function OwnerCommerceSettings({ paintings = [], initialView = 'p
         <label className="label">End date &amp; time<input className="field mt-1" type="datetime-local" value={discount.ends} onChange={(event) => setDiscount((current) => ({ ...current, ends: event.target.value }))}/></label>
       </div>
       <div className="mt-4 flex flex-wrap items-center justify-between gap-3"><label className="inline-flex items-center gap-3 text-xs font-semibold"><input type="checkbox" checked={discount.enabled} onChange={(event) => setDiscount((current) => ({ ...current, enabled: event.target.checked }))} className="h-4 w-4 accent-[#C69249]"/> {discountScope === 'global' ? 'CATEGORY MASTER ON' : 'ARTWORK OVERRIDE ON'}</label><div className="flex gap-2"><button type="button" className="btn-secondary" disabled={Boolean(busy) || (discountScope === 'artwork' && !selectedDiscountArtwork)} onClick={resetDiscount}>Reset / Remove</button><button type="button" className="btn-primary" disabled={Boolean(busy) || (discountScope === 'artwork' && !selectedDiscountArtwork)} onClick={saveDiscount} aria-busy={busy === 'discount'}>{spin('discount')} {busy === 'discount' ? 'Saving…' : 'SAVE & LOCK DISCOUNT'}</button></div></div>
-      <p className="mt-3 text-[10px] leading-5 text-muted">Painting discounts are capped at the platform commission margin; the Painter's original guaranteed payout remains unchanged. Photography discounts do not reduce the Photographer's fixed payout. Only active date windows are advertised or charged. A 0% setting never produces a discount badge or crossed-out price.</p>
+      <p className="mt-3 text-[10px] leading-5 text-muted">Painting discounts reduce the artwork price first; the remaining artwork amount is then split using the Painter's approved 80/20 or 75/25 Artist / Platform agreement. Packing is calculated separately and is excluded from that split. Photography discounts do not reduce the Photographer's fixed payout. Only active date windows are advertised or charged. A 0% setting never produces a discount badge or crossed-out price.</p>
       <p className="mt-5 rounded-xl border border-[#D5C5AA] bg-white/60 p-3 text-xs leading-5 text-muted">The Global Default applies to artworks without an individual override. An Individual Artwork override marked ON with a percentage above 0% runs independently, even when the Global Default is OFF. An individual override marked OFF or set to 0% never creates a discount; stored percentages with their ON control disabled are ignored.</p>
 
       </>}
@@ -740,7 +737,7 @@ export default function OwnerCommerceSettings({ paintings = [], initialView = 'p
         </div>
         <div className="mt-4 rounded-2xl border border-[#B88746]/55 bg-[#F7F2E7] p-4">
           <p className="text-[10px] font-bold uppercase tracking-[.16em] text-[#72583D]">Exact artwork & material test</p>
-          <p className="mt-1 text-[11px] leading-5 text-muted">The test email and attached TEST-ONLY COA are generated from this exact photograph, its saved capture year, linked Artist record and that Artist’s own uploaded signature when available. If no image exists, the same Artist’s name-style fallback is used—never another Artist’s signature. The exact PDF preview is byte-for-byte the email attachment. No customer collector or edition is reserved.</p>
+          <p className="mt-1 text-[11px] leading-5 text-muted">The test email and attached TEST-ONLY COA are generated from this exact photograph, its saved capture year, linked Artist record and that Artist's verified signature. The exact PDF is previewed below and is byte-for-byte the same attachment sent by email. No customer collector or edition is reserved.</p>
           <p className="mt-2 rounded-lg border border-[#B88746]/35 bg-white/70 p-3 text-[11px] leading-5 text-[#51483D]">Email routing: the test goes to the saved Partner Email / Gmail above and a copy goes to the Host test mailbox configured by <strong>SMTP_TEST_COPY_TO</strong> (or <strong>SMTP_USER</strong> if no separate copy address is configured). Save &amp; Lock partner details before testing. The result below shows which addresses the SMTP server actually accepted.</p>
           <div className="mt-3 grid gap-3 md:grid-cols-2">
             <label className="label">Photograph<select className="field mt-1" value={testArtworkId} onChange={(event) => { setTestArtworkId(event.target.value); setTestCoaResult(null); }}><option value="">Choose an approved photograph</option>{snapshot.artworks.filter((item) => item.category === 'Photography' && item.is_approved).map((item) => <option key={item.id} value={item.id}>{item.title} · {item.artist_name} · {item.capture_year || 'Capture year missing'}</option>)}</select></label>
@@ -755,7 +752,7 @@ export default function OwnerCommerceSettings({ paintings = [], initialView = 'p
         {testCoaResult && <div className="mt-4 overflow-hidden rounded-2xl border border-[#B88746]/65 bg-[#F7F2E7] p-4">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div><p className="text-[10px] font-bold uppercase tracking-[.16em] text-[#2F4239]">Exact selected-artwork COA test result</p><p className="mt-1 text-xs leading-5 text-muted">This preview is the exact PDF generated for the test. Email acceptance is reported separately below; an attached PDF preview does not mean an email was delivered.</p></div>
-            <span className="rounded-full border border-[#2F4239]/30 bg-white px-3 py-1 text-[9px] font-bold uppercase tracking-wider text-[#2F4239]">{testCoaResult.artist_signature_verified ? 'Artist PNG signature embedded' : 'Selected Artist calligraphic fallback'}</span>
+            <span className="rounded-full border border-[#2F4239]/30 bg-white px-3 py-1 text-[9px] font-bold uppercase tracking-wider text-[#2F4239]">Signature verified</span>
           </div>
           <div className={`mt-3 rounded-xl border p-3 text-xs ${testCoaResult.email?.sent ? 'border-[#2F4239]/25 bg-white/80' : 'border-red-300 bg-red-50'}`}>
             <p className="font-bold uppercase tracking-[.12em]">Email transmission: {testCoaResult.email?.sent ? 'Accepted by SMTP relay' : 'Not confirmed / not sent'}</p>
@@ -771,10 +768,7 @@ export default function OwnerCommerceSettings({ paintings = [], initialView = 'p
             <p><strong>Artwork:</strong> {testCoaResult.artwork_title}</p><p><strong>Artist:</strong> {testCoaResult.artist_name}</p>
             <p><strong>Capture year:</strong> {testCoaResult.capture_year}</p><p><strong>Grade / material:</strong> {testCoaResult.grade_label} · {testCoaResult.photography_material || ''}</p>
             <p><strong>Size tier:</strong> {testCoaResult.selected_size_tier}</p><p><strong>Exact medium:</strong> {testCoaResult.exact_selected_dimension}</p>
-            <p><strong>Presentation:</strong> {testCoaResult.presentation_format}</p><p><strong>Edition preview:</strong> {testCoaResult.edition_number_preview} OF {testCoaResult.edition_cap} · No edition reserved</p>
-            <p className="sm:col-span-2"><strong>Artist signature:</strong> {testCoaResult.artist_signature_verified ? 'This Artist’s own uploaded PNG was embedded.' : (testCoaResult.artist_signature_fallback_reason || 'No signature image was uploaded; the selected Artist’s name-style calligraphic fallback was used.')}</p>
-            <p className="sm:col-span-2"><strong>Artwork master attached:</strong> {testCoaResult.master_attachment_source || 'Not reported'}{testCoaResult.master_attachment_fallback_used ? ' · TEST-ONLY fallback' : ' · Original artist master'}</p>
-            {testCoaResult.master_fallback_notice && <p className="sm:col-span-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-amber-900">{testCoaResult.master_fallback_notice}</p>}
+            <p><strong>Presentation:</strong> {testCoaResult.presentation_format}</p><p><strong>Edition cap:</strong> {testCoaResult.edition_cap} · No edition reserved</p>
             <p className="sm:col-span-2 break-all"><strong>Attached filename:</strong> {testCoaResult.coa_attachment_filename}</p>
             <p className="sm:col-span-2 break-all"><strong>PDF SHA-256:</strong> {testCoaResult.coa_pdf_sha256}</p>
           </div>
