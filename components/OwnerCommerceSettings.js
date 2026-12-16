@@ -585,6 +585,12 @@ export default function OwnerCommerceSettings({ paintings = [], initialView = 'p
     if (!testArtworkId) { setError('Select the exact approved photograph for this test dispatch.'); return; }
     const grade = gradeOverride === 5 ? 5 : Number(testSubstrate?.grade || 0);
     if (!grade) { setError('Choose an active photography substrate before sending the test.'); return; }
+    const savedPartnerEmail = String(grade === 5 ? snapshot.global?.grade_5_bespoke_partner_email || '' : snapshot.global?.photo_stop_partner_email || '').trim().toLowerCase();
+    const currentPartnerEmail = String(grade === 5 ? grade5Vendor.email || '' : photoStop.email || '').trim().toLowerCase();
+    if (!savedPartnerEmail || currentPartnerEmail !== savedPartnerEmail) {
+      setError('The test email uses the SAVED partner email from Host Vault. Save & Lock the Photo Stop / Grade V vendor details first, then send the test again.');
+      return;
+    }
     const payload = { grade, artworkId: testArtworkId, test_contract_version: 2 };
     if (grade !== 5) {
       payload.substrateKey = testSubstrateKey;
@@ -597,6 +603,9 @@ export default function OwnerCommerceSettings({ paintings = [], initialView = 'p
     try {
       const response = await hostFetch('/api/owner/exact-photo-coa-test', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload), cache: 'no-store' });
       const data = await response.json().catch(() => ({}));
+      if (!response.ok && data.test_coa_contract !== 'exact-photo-coa-v2') {
+        throw new Error(data.error || `Test dispatch failed (HTTP ${response.status}). Check the saved partner email and Vercel SMTP environment variables.`);
+      }
       if (data.test_coa_contract !== 'exact-photo-coa-v2' || !data.coa_pdf_base64 || !data.coa_pdf_sha256 || !data.coa_attachment_filename) {
         throw new Error('The deployed server did not return the verified selected-artwork COA PDF. No sample or generic COA is accepted. Deploy the exact-photo COA test route before sending another test email.');
       }
@@ -624,7 +633,7 @@ export default function OwnerCommerceSettings({ paintings = [], initialView = 'p
       if (!response.ok || !data.ok) {
         throw new Error(`The exact COA PDF was generated and is shown below, but the email was not sent. ${data.email?.reason || data.error || data.message || 'Check SMTP configuration and retry.'}`);
       }
-      setNotice(`Verified exact-artwork COA attached to the test email. ${summary}. Filename: ${data.coa_attachment_filename}. SHA-256: ${data.coa_pdf_sha256}.`);
+      setNotice(`Exact-artwork COA generated and SHA-256 verified. SMTP accepted the test email for ${data.email?.recipient || data.recipient || 'the saved partner email'}${data.email?.host_copy_recipient ? `, with a Host copy to ${data.email.host_copy_recipient}` : ''}. Message ID: ${data.email?.message_id || 'not returned'}. Check Inbox, Spam and Promotions; SMTP acceptance confirms relay acceptance, not final inbox delivery. ${summary}.`);
     } catch (err) { setError(err.message || 'Could not complete the exact-photo COA test.'); } finally { setBusy(''); }
   }
 
@@ -729,6 +738,7 @@ export default function OwnerCommerceSettings({ paintings = [], initialView = 'p
         <div className="mt-4 rounded-2xl border border-[#B88746]/55 bg-[#F7F2E7] p-4">
           <p className="text-[10px] font-bold uppercase tracking-[.16em] text-[#72583D]">Exact artwork & material test</p>
           <p className="mt-1 text-[11px] leading-5 text-muted">The test email and attached TEST-ONLY COA are generated from this exact photograph, its saved capture year, linked Artist record and that Artist's verified signature. The exact PDF is previewed below and is byte-for-byte the same attachment sent by email. No customer collector or edition is reserved.</p>
+          <p className="mt-2 rounded-lg border border-[#B88746]/35 bg-white/70 p-3 text-[11px] leading-5 text-[#51483D]">Email routing: the test goes to the saved Partner Email / Gmail above and a copy goes to the Host test mailbox configured by <strong>SMTP_TEST_COPY_TO</strong> (or <strong>SMTP_USER</strong> if no separate copy address is configured). Save &amp; Lock partner details before testing. The result below shows which addresses the SMTP server actually accepted.</p>
           <div className="mt-3 grid gap-3 md:grid-cols-2">
             <label className="label">Photograph<select className="field mt-1" value={testArtworkId} onChange={(event) => { setTestArtworkId(event.target.value); setTestCoaResult(null); }}><option value="">Choose an approved photograph</option>{snapshot.artworks.filter((item) => item.category === 'Photography' && item.is_approved).map((item) => <option key={item.id} value={item.id}>{item.title} · {item.artist_name} · {item.capture_year || 'Capture year missing'}</option>)}</select></label>
             <label className="label">Material / Grade<select className="field mt-1" value={testSubstrateKey} onChange={(event) => { const key = event.target.value; setTestSubstrateKey(key); setTestCoaResult(null); setTestSizeKey('8x12'); setTestExactSizeLabel('8 × 12 in'); setTestPresentationFormat(key === 'grade_2_canvas' ? 'gallery_wrap' : 'only_print'); setTestFrameFinishId(''); }}>{testSubstrateRows.map((row) => <option key={row.key} value={row.key} disabled={row.active === false}>{row.label} · {row.name}</option>)}</select></label>
@@ -741,8 +751,18 @@ export default function OwnerCommerceSettings({ paintings = [], initialView = 'p
         </div>
         {testCoaResult && <div className="mt-4 overflow-hidden rounded-2xl border border-[#B88746]/65 bg-[#F7F2E7] p-4">
           <div className="flex flex-wrap items-start justify-between gap-3">
-            <div><p className="text-[10px] font-bold uppercase tracking-[.16em] text-[#2F4239]">Exact COA attached to the test email</p><p className="mt-1 text-xs leading-5 text-muted">This preview is the same PDF byte-for-byte as the email attachment. It is tied to the selected artwork and linked Artist; no sample Artist, collector or edition is substituted.</p></div>
+            <div><p className="text-[10px] font-bold uppercase tracking-[.16em] text-[#2F4239]">Exact selected-artwork COA test result</p><p className="mt-1 text-xs leading-5 text-muted">This preview is the exact PDF generated for the test. Email acceptance is reported separately below; an attached PDF preview does not mean an email was delivered.</p></div>
             <span className="rounded-full border border-[#2F4239]/30 bg-white px-3 py-1 text-[9px] font-bold uppercase tracking-wider text-[#2F4239]">Signature verified</span>
+          </div>
+          <div className={`mt-3 rounded-xl border p-3 text-xs ${testCoaResult.email?.sent ? 'border-[#2F4239]/25 bg-white/80' : 'border-red-300 bg-red-50'}`}>
+            <p className="font-bold uppercase tracking-[.12em]">Email transmission: {testCoaResult.email?.sent ? 'Accepted by SMTP relay' : 'Not confirmed / not sent'}</p>
+            <p className="mt-1 break-all"><strong>Partner recipient:</strong> {testCoaResult.email?.recipient || testCoaResult.recipient || 'Not returned'}</p>
+            <p className="mt-1 break-all"><strong>Host copy:</strong> {testCoaResult.email?.host_copy_recipient || 'No separate Host copy configured'}</p>
+            <p className="mt-1 break-all"><strong>SMTP accepted:</strong> {(testCoaResult.email?.accepted || []).join(', ') || 'None reported'}</p>
+            {(testCoaResult.email?.rejected?.length > 0 || testCoaResult.email?.reason) && <p className="mt-1 break-all text-red-800"><strong>SMTP issue:</strong> {testCoaResult.email?.reason || `Rejected: ${testCoaResult.email.rejected.join(', ')}`}</p>}
+            {testCoaResult.email?.message_id && <p className="mt-1 break-all"><strong>SMTP message ID:</strong> {testCoaResult.email.message_id}</p>}
+            {testCoaResult.email?.smtp_response && <p className="mt-1 break-all"><strong>SMTP server response:</strong> {testCoaResult.email.smtp_response}</p>}
+            <p className="mt-2 text-[10px] text-muted">SMTP acceptance means the mail server accepted the message for processing. It cannot guarantee Inbox placement; check Spam and Promotions too.</p>
           </div>
           <div className="mt-3 grid gap-2 text-xs sm:grid-cols-2">
             <p><strong>Artwork:</strong> {testCoaResult.artwork_title}</p><p><strong>Artist:</strong> {testCoaResult.artist_name}</p>

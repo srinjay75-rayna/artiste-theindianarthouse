@@ -8,6 +8,7 @@ import { photographyPartnerForGrade } from '@/lib/photography-partners';
 import { getMasterFormatsForSubstrate, resolveMasterSizeVariant, resolvePhotographyCoaMetadata, sanitiseMasterGradationMatrix, sanitisePhotographyFrameCatalogue } from '@/lib/photography-master-gradation';
 import { fitPhotographWithinSizeCap } from '@/lib/photography-ratio';
 import crypto from 'node:crypto';
+import { buildTestDispatchRecipients, evaluateSmtpDelivery, normalizeEmailAddress } from '@/lib/test-email-delivery.mjs';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -426,6 +427,7 @@ export async function POST(request) {
     const recipient = clean(partner.email);
     const partnerLabel = grade === 5 ? 'Grade V bespoke vendor' : 'Photo Stop Grades I–IV';
     if (!recipient) return NextResponse.json({ error: `Save the ${partnerLabel} email in the Host Vault before sending a test.` }, { status: 400 });
+    if (!normalizeEmailAddress(recipient)) return NextResponse.json({ error: `The saved ${partnerLabel} email is not a valid email address. Correct it in Host Vault, click SAVE & LOCK, and retry.` }, { status: 400 });
     if (!partner.address || !partner.city || !partner.state || !/^\d{6}$/.test(String(partner.pincode || '')) || !/^\d{10,12}$/.test(String(partner.phone || '').replace(/\D/g, ''))) {
       return NextResponse.json({ error: `Save the complete ${grade === 5 ? 'Grade V vendor' : 'Photo Stop'} pickup name, phone, address, city, state and six-digit pincode before sending a test.` }, { status: 400 });
     }
@@ -571,25 +573,55 @@ export async function POST(request) {
 
     if (artworkAttachment) attachments.push(artworkAttachment);
 
-    // Test the two existing channels independently. A failure in one must not
-    // suppress the other, and neither test creates an order or books pickup.
-    const emailResult = { sent: false, reason: '' };
+    // A test must reach the saved production partner and provide a copy to
+    // the Host mailbox. SMTP acceptance is checked per recipient; a resolved
+    // sendMail promise alone is not treated as proof of acceptance.
+    const copyCandidate = clean(process.env.SMTP_TEST_COPY_TO || process.env.SMTP_USER).toLowerCase();
+    const recipients = buildTestDispatchRecipients(recipient, copyCandidate);
+    const emailResult = {
+      sent: false,
+      attempted: true,
+      recipient: recipients.to,
+      host_copy_recipient: recipients.cc[0] || '',
+      accepted: [],
+      rejected: [],
+      message_id: '',
+      smtp_response: '',
+      reason: '',
+    };
+    let transport = null;
     try {
-      await smtpTransport().sendMail({
-        from: `"Artiste™ — The Indian Art House" <${process.env.SMTP_USER}>`,
+      transport = smtpTransport();
+      await transport.verify();
+      const info = await transport.sendMail({
+        from: process.env.SMTP_FROM || `"Artiste™ — The Indian Art House" <${process.env.SMTP_USER}>`,
         replyTo: process.env.SMTP_USER,
-        to: recipient,
+        to: recipients.to,
+        ...(recipients.cc.length ? { cc: recipients.cc } : {}),
+        envelope: { from: process.env.SMTP_USER, to: recipients.expected },
         subject: emailContent.subject,
         text: emailContent.text,
         attachments,
       });
-      emailResult.sent = true;
+      const delivery = evaluateSmtpDelivery(info, recipients.expected);
+      Object.assign(emailResult, delivery, {
+        recipient: recipients.to,
+        host_copy_recipient: recipients.cc[0] || '',
+        attempted: true,
+      });
+      if (!delivery.accepted_all_expected) {
+        emailResult.reason = `SMTP did not accept every expected recipient. Accepted: ${delivery.accepted.join(', ') || 'none'}. Rejected or not accepted: ${delivery.not_accepted.join(', ') || 'none reported'}.`;
+      }
     } catch (emailError) {
-      emailResult.reason = emailError.message || 'Email test failed.';
+      emailResult.reason = `${emailError.code ? `${emailError.code}: ` : ''}${emailError.message || 'Email test failed.'}`;
+      emailResult.failed_stage = transport ? 'smtp_verify_or_send' : 'smtp_configuration';
+    } finally {
+      try { transport?.close(); } catch { /* Do not mask the SMTP result. */ }
     }
+    emailResult.sent = emailResult.accepted_all_expected === true;
 
     const label = grade === 5 ? 'Grade V bespoke partner' : 'Photo Stop';
-    const message = `${label} Host Vault test — Email: ${emailResult.sent ? 'sent' : 'not sent'}. This test does not create an order or book a pickup.`;
+    const message = `${label} Host Vault test — SMTP relay ${emailResult.sent ? 'accepted the email for all configured recipients' : 'did not accept every configured recipient'}. This test does not create an order or book a pickup.`;
 
     return NextResponse.json({
       ok: emailResult.sent,
