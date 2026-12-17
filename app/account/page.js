@@ -39,6 +39,53 @@ const money = (v) => new Intl.NumberFormat('en-IN', {
   maximumFractionDigits: 0,
 }).format(Number(v || 0));
 
+function parseIstDateTime(value) {
+  const raw = String(value ?? '').trim();
+  if (!raw) return null;
+  const zoneFree = /^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?$/.test(raw);
+  const parsed = new Date(zoneFree ? `${raw.replace(' ', 'T')}+05:30` : raw);
+  return Number.isFinite(parsed.getTime()) ? parsed : null;
+}
+
+function formatIstDateTime(value) {
+  const parsed = parseIstDateTime(value);
+  return parsed ? parsed.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: true }) : '—';
+}
+
+function formatPickupDate(value) {
+  const raw = String(value ?? '').trim();
+  if (!raw) return 'Awaiting pickup confirmation';
+  const isoDate = raw.match(/^\d{4}-\d{2}-\d{2}$/);
+  const parsed = isoDate ? new Date(`${raw}T00:00:00Z`) : parseIstDateTime(raw);
+  return parsed && Number.isFinite(parsed.getTime())
+    ? parsed.toLocaleDateString('en-IN', { timeZone: isoDate ? 'UTC' : 'Asia/Kolkata', day: '2-digit', month: 'short', year: 'numeric' })
+    : raw;
+}
+
+function isLocalCollection(shipment = {}) {
+  return Number(shipment.courier_id) < 0 || /local delivery|studio pickup|studio collection/i.test(String(shipment.shipment_status || ''));
+}
+function expectedPickupWindow(shipment = {}) {
+  return isLocalCollection(shipment) ? 'Appointment-based' : '10:00 AM – 6:00 PM IST';
+}
+function expectedPickupDate(shipment = {}) {
+  return isLocalCollection(shipment) ? 'Not applicable — arranged by appointment' : formatPickupDate(shipment.pickup_scheduled_date);
+}
+
+function estimatedDeliveryLabel(shipment = {}) {
+  if (isLocalCollection(shipment)) return 'Not applicable — local collection / delivery';
+  const explicit = shipment.estimated_delivery_date || shipment.expected_delivery_date || shipment.edd || shipment.delivery_eta_date;
+  if (explicit) return formatPickupDate(explicit);
+  const days = Number(shipment.estimated_delivery_days ?? shipment.delivery_days);
+  const pickup = String(shipment.pickup_scheduled_date || '').trim();
+  const match = pickup.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (match && Number.isFinite(days) && days > 0) {
+    const date = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]) + Math.ceil(days)));
+    return date.toLocaleDateString('en-IN', { timeZone: 'UTC', day: '2-digit', month: 'short', year: 'numeric' });
+  }
+  return 'Awaiting courier estimate';
+}
+
 function customerShipmentStatus(shipment = {}) {
   const state = String(shipment.fulfillment_status || '').trim().toLowerCase();
   const raw = String(shipment.tracking_status || shipment.shipment_status || '').trim();
@@ -506,18 +553,20 @@ export default function AccountPage() {
                                       : 'Assigning upon packing')}
                                 </span>
                               </p>
-                              <p>Scheduled Pickup Date: <b>{shipment.pickup_scheduled_date ? new Date(`${shipment.pickup_scheduled_date}T00:00:00+05:30`).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : 'Awaiting packing confirmation'}</b></p>
+                              <p>Expected Pickup Date: <b>{expectedPickupDate(shipment)}</b></p>
+                              <p>Expected Pickup Window: <b>{expectedPickupWindow(shipment)}</b></p>
+                              <p>Estimated Delivery Date (EDD): <b>{estimatedDeliveryLabel(shipment)}</b></p>
                               <p>Latest Live Status: <b>{customerShipmentStatus(shipment)}</b></p>
                               {shipment.delivery_executive_name || shipment.delivery_executive_phone ? <p className="mt-1">Delivery executive: <b>{shipment.delivery_executive_name || 'Courier rider assigned'}</b>{shipment.delivery_executive_phone ? <> · <a className="underline" href={`tel:${shipment.delivery_executive_phone}`}>{shipment.delivery_executive_phone}</a></> : null}</p> : null}
                               {shipment.latest_scan_location && (
-                                <p className="mt-1">Latest scan location: {shipment.latest_scan_location}{shipment.latest_scan_at ? ` · ${new Date(shipment.latest_scan_at).toLocaleString('en-IN')}` : ''}</p>
+                                <p className="mt-1">Latest scan location: {shipment.latest_scan_location}{shipment.latest_scan_at ? ` · ${formatIstDateTime(shipment.latest_scan_at)}` : ''}</p>
                               )}
                               {Array.isArray(shipment.tracking_history) && shipment.tracking_history.length > 0 && (
                                 <div className="mt-2 rounded-lg border border-[#e8dece] bg-white/70 p-2">
                                   <b>Recent tracking scans</b>
                                   <ol className="mt-1 grid gap-1.5">{shipment.tracking_history.slice(-5).reverse().map((scan, scanIndex) => (
                                     <li key={`${scan?.timestamp || scan?.date || scanIndex}-${scan?.status || 'scan'}`} className="border-l-2 border-[#B88746]/50 pl-2">
-                                      <b>{scan?.status || scan?.activity || 'Tracking update'}</b>{scan?.location ? ` · ${scan.location}` : ''}{scan?.timestamp ? <span className="block text-[10px] text-muted">{new Date(scan.timestamp).toLocaleString('en-IN')}</span> : null}
+                                      <b>{scan?.status || scan?.activity || 'Tracking update'}</b>{scan?.location ? ` · ${scan.location}` : ''}{scan?.timestamp ? <span className="block text-[10px] text-muted">{formatIstDateTime(scan.timestamp)}</span> : null}
                                     </li>
                                   ))}</ol>
                                 </div>
@@ -565,12 +614,14 @@ export default function AccountPage() {
                         <h3 className="flex items-center gap-2 font-display text-xl"><PackageCheck size={18}/> Live Shipment &amp; Courier Tracking</h3>
                         <p className="mt-2">Courier Partner: <b>{order.courier_name || 'Courier being assigned'}</b></p>
                         <p>AWB Tracking Number: <b className="break-all">{order.awb_code || order.shiprocket_awb_code || order.shiprocket_shipment_id || 'Assigning upon packing'}</b></p>
-                        <p>Scheduled Pickup Date: <b>{order.pickup_scheduled_date ? new Date(`${order.pickup_scheduled_date}T00:00:00+05:30`).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : 'Awaiting packing confirmation'}</b></p>
+                        <p>Expected Pickup Date: <b>{expectedPickupDate(order)}</b></p>
+                        <p>Expected Pickup Window: <b>{expectedPickupWindow(order)}</b></p>
+                        <p>Estimated Delivery Date (EDD): <b>{estimatedDeliveryLabel(order)}</b></p>
                         <p>Latest Live Status: <b>{customerShipmentStatus(order)}</b></p>
-                        {order.latest_scan_location && <p>Latest scan location: {order.latest_scan_location}{order.latest_scan_at ? ` · ${new Date(order.latest_scan_at).toLocaleString('en-IN')}` : ''}</p>}
+                        {order.latest_scan_location && <p>Latest scan location: {order.latest_scan_location}{order.latest_scan_at ? ` · ${formatIstDateTime(order.latest_scan_at)}` : ''}</p>}
                         {(order.delivery_executive_name || order.delivery_executive_phone) && <p>Delivery executive: <b>{order.delivery_executive_name || 'Courier rider assigned'}</b>{order.delivery_executive_phone ? ` · ${order.delivery_executive_phone}` : ''}</p>}
                         {(order.dispatch_note || order.shipment_note) && <p className="mt-1 text-amber-900">{order.dispatch_note || order.shipment_note}</p>}
-                        {Array.isArray(order.tracking_history) && order.tracking_history.length > 0 && <ol className="mt-2 grid gap-1.5">{order.tracking_history.slice(-5).reverse().map((scan, scanIndex) => <li key={`${scan?.timestamp || scan?.date || scanIndex}-${scan?.status || 'scan'}`} className="border-l-2 border-[#B88746]/50 pl-2"><b>{scan?.status || scan?.activity || 'Tracking update'}</b>{scan?.location ? ` · ${scan.location}` : ''}{scan?.timestamp ? <span className="block text-[10px] text-muted">{new Date(scan.timestamp).toLocaleString('en-IN')}</span> : null}</li>)}</ol>}
+                        {Array.isArray(order.tracking_history) && order.tracking_history.length > 0 && <ol className="mt-2 grid gap-1.5">{order.tracking_history.slice(-5).reverse().map((scan, scanIndex) => <li key={`${scan?.timestamp || scan?.date || scanIndex}-${scan?.status || 'scan'}`} className="border-l-2 border-[#B88746]/50 pl-2"><b>{scan?.status || scan?.activity || 'Tracking update'}</b>{scan?.location ? ` · ${scan.location}` : ''}{scan?.timestamp ? <span className="block text-[10px] text-muted">{formatIstDateTime(scan.timestamp)}</span> : null}</li>)}</ol>}
                       </div>
                     )}
 
