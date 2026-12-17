@@ -9,9 +9,12 @@ import {
   getNextBusinessPickupAt,
   requestShiprocketPickup,
   shiprocketRequest,
+  isShiprocketAuthorizationFailure,
+  isValidShiprocketId,
 } from '@/lib/shiprocket';
 import { getGaneshPartnerContact, verifyReadyPickupToken } from '@/lib/packer-dispatch';
 import { photographyPartnerForGrade } from '@/lib/photography-partners';
+import { fulfilPaidOrder } from '@/lib/order-processing';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -227,12 +230,95 @@ export async function POST(request) {
       return NextResponse.json({ error: 'This signed dispatch link is not valid for this production shipment.' }, { status: 403 });
     }
 
-    const shiprocketShipmentId = Number(shipment.shiprocket_shipment_id);
-    if (!Number.isSafeInteger(shiprocketShipmentId) || shiprocketShipmentId <= 0) {
-      return NextResponse.json({ error: 'The Shiprocket shipment draft is missing. Host review is required before pickup can be scheduled.' }, { status: 409 });
-    }
+    // Local collection / delivery choices are not Shiprocket shipments and must
+    // never trigger a carrier draft as part of this recovery path.
     if (Number(shipment.courier_id) < 0) {
       return NextResponse.json({ error: 'This order uses a local collection / delivery option and does not have a Shiprocket courier pickup.' }, { status: 409 });
+    }
+
+    let shiprocketShipmentId = isValidShiprocketId(shipment.shiprocket_shipment_id)
+      ? Number(shipment.shiprocket_shipment_id)
+      : isValidShiprocketId(order.shiprocket_shipment_id)
+        ? Number(order.shiprocket_shipment_id)
+        : 0;
+    if (shiprocketShipmentId && !isValidShiprocketId(shipment.shiprocket_shipment_id)) {
+      const { error: shipmentSyncError } = await supabase.from('order_shipments')
+        .update({ shiprocket_shipment_id: String(shiprocketShipmentId) })
+        .eq('id', shipment.id);
+      if (shipmentSyncError) throw new Error(`Could not sync the previously saved Shiprocket shipment ID: ${shipmentSyncError.message}`);
+      shipment.shiprocket_shipment_id = String(shiprocketShipmentId);
+    }
+    if (!shiprocketShipmentId) {
+      const validOrderId = isValidShiprocketId(shipment.shiprocket_order_id) || isValidShiprocketId(order.shiprocket_order_id);
+      const oldAuthorizationNote = [
+        shipment.last_fulfillment_error, shipment.shipment_note, shipment.dispatch_note,
+        shipment.shiprocket_error, shipment.shipment_status,
+        order.dispatch_note, order.shiprocket_error, order.shipment_note,
+      ].filter(Boolean).join(' ');
+      const authRejected = isShiprocketAuthorizationFailure(oldAuthorizationNote);
+      const creationState = lower(shipment.shipment_creation_status);
+      const mayRecreate = !validOrderId && (
+        authRejected
+        || !creationState
+        || ['pending', 'failed'].includes(creationState)
+      );
+
+      // A Shiprocket order ID without a shipment ID may already exist remotely.
+      // Do not create another remote order; only Host verification can resolve it.
+      if (validOrderId) {
+        return NextResponse.json({
+          error: 'A Shiprocket order exists but its shipment ID is missing. Host verification is required; a duplicate draft will not be created.',
+        }, { status: 409 });
+      }
+
+      if (['submitting', 'uncertain'].includes(creationState) && !authRejected) {
+        return NextResponse.json({
+          error: 'The previous Shiprocket order-creation result is uncertain. Verify the order in Shiprocket before retrying to avoid a duplicate draft.',
+        }, { status: 409 });
+      }
+
+      if (mayRecreate) {
+        if (authRejected) {
+          const { error: releaseError } = await supabase.from('order_shipments').update({
+            shipment_creation_status: 'failed',
+            shipment_creation_started_at: null,
+            shipment_claimed_at: null,
+            shipment_status: 'Needs attention',
+            shipment_note: null,
+            last_fulfillment_error: null,
+            shiprocket_error: null,
+            dispatch_note: null,
+          }).eq('id', shipment.id).is('shiprocket_order_id', null).is('shiprocket_shipment_id', null);
+          if (releaseError) throw new Error(`Could not safely prepare the rejected Shiprocket draft for retry: ${releaseError.message}`);
+          const { error: orderClearError } = await supabase.from('orders').update({
+            shiprocket_error: null,
+            dispatch_note: null,
+            shipment_note: null,
+          }).eq('id', order.id);
+          if (orderClearError) throw new Error(`Could not clear the previous Shiprocket authorization note: ${orderClearError.message}`);
+        }
+
+        // fulfilPaidOrder obtains its own Supabase service-role client and calls
+        // Shiprocket server-to-server; no collector/artist session is forwarded.
+        const creation = await fulfilPaidOrder(order, { shipmentId: shipment.id });
+        const refreshed = await loadOrderAndShipment(supabase, orderId, shipmentId);
+        order = refreshed.order;
+        shipment = refreshed.shipment;
+        shiprocketShipmentId = isValidShiprocketId(shipment.shiprocket_shipment_id)
+          ? Number(shipment.shiprocket_shipment_id)
+          : 0;
+        if (!shiprocketShipmentId && creation?.message) {
+          const detail = [creation.message, shipment.shipment_note, shipment.last_fulfillment_error, shipment.dispatch_note, shipment.shiprocket_error]
+            .filter(Boolean).join(' ');
+          return NextResponse.json({ error: detail }, { status: 502 });
+        }
+      }
+
+      if (!shiprocketShipmentId) {
+        const detail = shipment.last_fulfillment_error || shipment.shiprocket_error || shipment.dispatch_note || shipment.shipment_note
+          || 'The Shiprocket shipment draft is missing. Host verification is required before pickup can be scheduled.';
+        return NextResponse.json({ error: detail }, { status: 409 });
+      }
     }
 
     let alreadyScheduled = Boolean(shipment.pickup_requested_at) || scheduledStates.has(lower(shipment.fulfillment_status)) || lower(shipment.pickup_operation_status) === 'pickup_scheduled';

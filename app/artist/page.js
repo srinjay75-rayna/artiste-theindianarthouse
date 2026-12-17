@@ -1365,6 +1365,14 @@ export default function ArtistPage() {
   const safeFulfilmentOrders = Array.isArray(fulfilmentOrders)
     ? fulfilmentOrders.filter((row) => row && typeof row === 'object' && !Array.isArray(row))
     : [];
+  const pendingPackingOrders = safeFulfilmentOrders.filter((shipment) => (
+    String(shipment?.fulfillment_status || '').trim().toLowerCase() === 'awaiting_packing'
+    && !shipment?.packed_at
+    && !shipment?.pickup_requested_at
+  ));
+  const pendingPackingOrderCount = new Set(
+    pendingPackingOrders.map((shipment) => String(shipment?.order_id || shipment?.id || '')).filter(Boolean)
+  ).size;
   const foundingAccessApproved = Boolean(
     artist?.is_founding_artist === true ||
     String(application?.status || application?.application_status || '').trim().toLowerCase() === 'approved'
@@ -1480,6 +1488,21 @@ export default function ArtistPage() {
           </p>
         )}
 
+        {session && pendingPackingOrderCount > 0 && (
+          <div className="mt-6 flex flex-col gap-3 rounded-2xl border-2 border-[#B88746] bg-[#F5EAD5] p-5 shadow-sm sm:flex-row sm:items-center sm:justify-between" role="status" aria-live="polite">
+            <div>
+              <p className="text-xs font-bold uppercase tracking-[0.16em] text-[#735021]">Action required</p>
+              <p className="mt-1 font-display text-xl text-[#2F4239]">
+                ACTION REQUIRED · {pendingPackingOrderCount} ORDER{pendingPackingOrderCount === 1 ? '' : 'S'} PENDING PACKING &amp; DISPATCH
+              </p>
+              <p className="mt-1 text-xs leading-5 text-[#53615A]">Review each paid painting order and confirm packing only when its parcel is fully ready for the selected courier.</p>
+            </div>
+            <a href="#packing-courier-pickup" className="inline-flex shrink-0 items-center justify-center rounded-full bg-[#2F4239] px-5 py-3 text-xs font-bold uppercase tracking-wider text-white hover:bg-[#26372f]">
+              Review pending orders ↓
+            </a>
+          </div>
+        )}
+
         {!session ? (
           <div className="mt-8 max-w-xl">
             <EmailOtpAuth accountType="artist" />
@@ -1488,9 +1511,12 @@ export default function ArtistPage() {
           <>
             <ArtistOrdersErrorBoundary key={sessionUserId}>
               {(artist?.creator_role || sessionCreatorRole) !== 'Photographer' && safeFulfilmentOrders.length > 0 && (
-                <section className="mt-7 rounded-2xl border border-[#D5C5AA] bg-[#F9F4EA] p-5">
+                <section id="packing-courier-pickup" className="mt-7 scroll-mt-6 rounded-2xl border border-[#D5C5AA] bg-[#F9F4EA] p-5">
                   <p className="eyebrow">Paid orders · Dispatch action</p>
-                  <h2 className="mt-1 font-display text-2xl">Packing &amp; courier pickup</h2>
+                  <div className="mt-1 flex flex-wrap items-center gap-3">
+                    <h2 className="font-display text-2xl">Packing &amp; courier pickup</h2>
+                    {pendingPackingOrderCount > 0 && <span className="rounded-full border border-[#B88746] bg-[#F5EAD5] px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-[#735021]">{pendingPackingOrderCount} Pending</span>}
+                  </div>
                   <p className="mt-1 text-xs leading-5 text-muted">When the painting is fully packed, confirm below. Artiste™ will assign the collector’s exact selected courier, schedule pickup and retain the printable label here.</p>
                   <div className="mt-4 grid gap-3">
                     {safeFulfilmentOrders.map((shipment, index) => {
