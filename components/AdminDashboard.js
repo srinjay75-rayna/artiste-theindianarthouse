@@ -122,6 +122,7 @@ export default function AdminDashboard() {
   const [payoutModalRow, setPayoutModalRow] = useState(null);
   const [packerBusyId, setPackerBusyId] = useState('');
   const [retryBusyId, setRetryBusyId] = useState('');
+  const [pickupBusyId, setPickupBusyId] = useState('');
   const [packerPartner, setPackerPartner] = useState({});
   const [payoutPayment, setPayoutPayment] = useState({ amount: '', utr: '', proof: null });
   const [ledgerForm, setLedgerForm] = useState({ ledger_code: '', ledger_name: '', ledger_type: 'asset', description: '' });
@@ -163,6 +164,29 @@ export default function AdminDashboard() {
     ].join('\n');
     window.open(`https://wa.me/${recipient}?text=${encodeURIComponent(message)}`, '_blank', 'noopener,noreferrer');
     setNotice('WhatsApp opened with the Ganesh dispatch message. Send it from your WhatsApp account.');
+  }
+
+  async function triggerPickupAndLabel(order, shipment) {
+    const key = `${order?.id || ''}:${shipment?.id || ''}`;
+    if (!order?.id || !shipment?.id || pickupBusyId) return;
+    setPickupBusyId(key);
+    setError('');
+    setNotice('');
+    try {
+      const result = await request('/api/shipping/schedule-pickup', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ orderId: order.id, shipmentId: shipment.id }),
+      });
+      setNotice(result.shipping_label_url
+        ? `Courier pickup is scheduled for ${result.courier_name || 'the assigned courier'} · AWB ${result.awb_code || 'recorded'}. The label is available in this order row.`
+        : `Courier pickup is scheduled for ${result.courier_name || 'the assigned courier'} · AWB ${result.awb_code || 'recorded'}. Shiprocket has not returned a printable label URL yet.`);
+      await load();
+    } catch (dispatchError) {
+      setError(dispatchError.message || 'Could not trigger the Shiprocket pickup / label.');
+    } finally {
+      setPickupBusyId('');
+    }
   }
 
   async function retryOrderEmailsAndAwb(order) {
@@ -564,16 +588,29 @@ export default function AdminDashboard() {
                 </div>
                 <div className="border-t border-[#eee6db] p-4">
                   <div className="mb-3 flex flex-wrap items-center justify-between gap-2"><h3 className="font-display text-xl">Artist dispatch &amp; courier details</h3><span className="pill">{(o.shipments || []).length} shipment group(s)</span></div>
-                  {(o.shipments || []).length ? <div className="grid gap-3 xl:grid-cols-2">{o.shipments.map((s) => <div key={s.id} className="rounded-xl bg-[#f8f4ed] p-4 text-xs leading-5">
-                    <div className="flex flex-wrap items-start justify-between gap-2"><div><b>{s.artist_dispatch?.artist_name || s.artist_name || 'Artist'}</b><p>{s.courier_name || 'Courier awaiting assignment'} · {s.shipment_status || 'Pending'}</p></div><span className="pill">{money(s.shipping_amount ?? s.shipping_price)}</span></div>
+                  {(o.shipments || []).length ? <div className="grid gap-3 xl:grid-cols-2">{o.shipments.map((s) => {
+                    const orderCancelled = String(o.status || '').toLowerCase() === 'cancelled' || String(o.fulfillment_status || '').toLowerCase() === 'cancelled';
+                    const shipmentState = String(s.fulfillment_status || '').toLowerCase();
+                    const shipmentScheduled = Boolean(s.pickup_requested_at) || ['pickup_scheduled','shipped','delivered'].includes(shipmentState) || String(s.pickup_operation_status || '').toLowerCase() === 'pickup_scheduled';
+                    const shipmentPacked = Boolean(s.packed_at) || shipmentState === 'packed';
+                    const shipmentInProduction = shipmentState === 'in_production';
+                    const pickupKey = `${o.id}:${s.id}`;
+                    const canHostDispatch = !orderCancelled && String(o.status || '').toLowerCase() === 'paid' && Number(s.shiprocket_shipment_id) > 0;
+                    return <div key={s.id} className="rounded-xl bg-[#f8f4ed] p-4 text-xs leading-5">
+                    <div className="flex flex-wrap items-start justify-between gap-2"><div><b>{s.artist_dispatch?.artist_name || s.artist_name || 'Artist'}</b><p>{s.courier_name || 'Courier awaiting assignment'} · {s.shipment_status || 'Pending'}</p><span className={`mt-2 inline-flex rounded-full px-3 py-1 text-[10px] font-bold ${orderCancelled ? 'bg-red-100 text-red-800' : shipmentScheduled ? 'bg-green-100 text-green-800' : 'bg-amber-100 text-amber-900'}`}>{orderCancelled ? 'Cancelled by Collector — Refund Due' : shipmentScheduled ? `Pickup Scheduled · ${s.courier_name || 'Courier'} · AWB: ${s.awb_code || 'Recorded'}` : shipmentInProduction ? 'In Production · Non-cancellable' : shipmentPacked ? 'Packed · Pickup pending' : 'Awaiting Packing'}</span></div><span className="pill">{money(s.shipping_amount ?? s.shipping_price)}</span></div>
                     <p className="mt-2">AWB / Tracking: <b>{s.awb_code || s.shiprocket_awb_code || s.shiprocket_shipment_id || 'Awaiting dispatch'}</b></p>
                     <p>Shiprocket order: {dash(s.shiprocket_order_id)} · Pickup PIN: {dash(s.pickup_pincode)}</p>
                     {s.pickup_not_before_at && <p className="mt-1">Packing completion deadline: <b>{new Date(s.pickup_not_before_at).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}</b></p>}
                     {s.pickup_scheduled_date && <p>Shiprocket pickup date requested: <b>{new Date(`${s.pickup_scheduled_date}T00:00:00+05:30`).toLocaleDateString('en-IN', { dateStyle: 'medium' })}</b>{s.pickup_requested_at ? ' · request sent' : ' · awaiting request'}</p>}
                     {s.shipment_note && <p className="mt-1 text-red-700">{s.shipment_note}</p>}
+                    <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-[#e6ddd1] pt-3">
+                      {s.shipping_label_url && <a href={s.shipping_label_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 rounded-full bg-[#2F4239] px-4 py-2 text-[10px] font-bold uppercase tracking-wider text-[#F7F1E3]"><Download size={12}/> Download AWB Label</a>}
+                      {canHostDispatch && <button type="button" onClick={() => triggerPickupAndLabel(o, s)} disabled={Boolean(pickupBusyId)} className="inline-flex items-center gap-2 rounded-full border border-[#B88746] px-4 py-2 text-[10px] font-bold uppercase tracking-wider text-[#815F2E] disabled:opacity-50">{pickupBusyId === pickupKey ? <><RefreshCw size={12} className="animate-spin"/> Scheduling…</> : 'Trigger Pickup & Label'}</button>}
+                    </div>
                     <div className="mt-3 border-t border-[#e6ddd1] pt-3"><b>Artist pickup location</b><p>{dash(s.artist_dispatch?.pickup_contact_name)} · {dash(s.artist_dispatch?.pickup_phone)}</p><p>{dash(s.artist_dispatch?.pickup_address)}, {dash(s.artist_dispatch?.pickup_landmark)}, {dash(s.artist_dispatch?.pickup_locality)}, {dash(s.artist_dispatch?.city)}, {dash(s.artist_dispatch?.state)} – {dash(s.artist_dispatch?.pickup_pincode)}</p><p>Shiprocket registered pickup: {dash(s.artist_dispatch?.pickup_location)}</p></div>
                     <div className="mt-3 border-t border-[#e6ddd1] pt-3"><b>Verified Artist bank / UPI details</b><p>{dash(s.payout_account?.account_holder_name)} · A/c {dash(s.payout_account?.bank_account_number || s.payout_account?.bank_account_number_masked)}</p><p>{dash(s.payout_account?.bank_name)} · {dash(s.payout_account?.branch_name)} · IFSC {dash(s.payout_account?.ifsc_code)}</p><p>UPI: {dash(s.payout_account?.upi_id)} · {s.payout_account?.verified_at ? 'IFSC verified' : 'Not verified'}</p></div>
-                  </div>)}</div> : <p className="rounded-xl border border-dashed p-4 text-xs text-muted">No shipment records are attached to this order yet. Check the payment / fulfilment event log before dispatch.</p>}
+                  </div>;
+                  })}</div> : <p className="rounded-xl border border-dashed p-4 text-xs text-muted">No shipment records are attached to this order yet. Check the payment / fulfilment event log before dispatch.</p>}
                 </div>
                 {orderPayouts.length > 0 && <div className="border-t border-[#eee6db] p-4"><h3 className="mb-3 font-display text-xl">Payout actions for this order</h3><div className="grid gap-2 md:grid-cols-2">{orderPayouts.map((row) => <div key={row.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#eee6db] p-3 text-xs"><div><b>{row.artist_name} · {roleName(row.creator_role)}</b><p>{money(row.gross_amount)} sale · {row.creator_role === 'Photographer' ? 'Fixed photography artist payout' : `${money(row.platform_fee)} platform fee (${Math.round(Number(row.commission_rate ?? 0.25) * 100)}%)`} · {money(row.artist_payout)} net</p><p><span className={payoutRemaining(row) <= 0 ? 'inline-flex rounded-full bg-green-100 px-2.5 py-1 font-semibold text-green-800' : payoutAlreadyPaid(row) > 0 ? 'inline-flex rounded-full bg-amber-100 px-2.5 py-1 font-semibold text-amber-900' : 'inline-flex rounded-full bg-[#eee6db] px-2.5 py-1 text-muted'}>{payoutStatusLabel(row)}</span></p><p className="text-[10px] text-muted">Paid: {money(payoutAlreadyPaid(row))} · Remaining: {money(payoutRemaining(row))}</p><p className="text-[10px] text-muted">{row.payout_available_at ? `Standard 72-hour cycle ends ${new Date(row.payout_available_at).toLocaleString('en-IN')}` : 'Awaiting Delivered + 72 hours'}</p>{row.payout_proof_signed_url && <a className="text-xs font-semibold text-clay underline" href={row.payout_proof_signed_url} target="_blank" rel="noreferrer">View Payment Proof</a>}</div><button disabled={busy || payoutRemaining(row) <= 0 || !payoutIsEligible(row)} title={!payoutIsEligible(row) ? 'Available 72 hours after delivery is marked Delivered.' : undefined} className="action-btn" onClick={() => openPayoutModal(row)}>Mark Payout Paid</button></div>)}</div></div>}
               </article>;

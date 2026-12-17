@@ -14,9 +14,9 @@ export async function GET(request) {
     const emailPattern = email.replace(/[\\%_]/g, '\\$&');
     const [{ data: profile, error: profileError }, { data: byUser, error: userOrdersError }, { data: byCustomerEmail, error: customerEmailError }, { data: byLegacyEmail, error: legacyEmailError }] = await Promise.all([
       supabase.from('profiles').select('id,full_name,phone,address,landmark,locality,city,state,pincode,created_at,updated_at').eq('id', user.id).maybeSingle(),
-      supabase.from('orders').select('id,merchant_order_ref,bill_number,painting_title,items,artwork_price,shipping_amount,total_amount,amount_paise,courier_name,shiprocket_awb_code,shiprocket_order_id,shiprocket_shipment_id,status,shipment_status,shipment_note,created_at,paid_at').eq('user_id', user.id).order('created_at', { ascending: false }),
-      email ? supabase.from('orders').select('id,merchant_order_ref,bill_number,painting_title,items,artwork_price,shipping_amount,total_amount,amount_paise,courier_name,shiprocket_awb_code,shiprocket_order_id,shiprocket_shipment_id,status,shipment_status,shipment_note,created_at,paid_at').ilike('customer_email', emailPattern).order('created_at', { ascending: false }) : Promise.resolve({ data: [], error: null }),
-      email ? supabase.from('orders').select('id,merchant_order_ref,bill_number,painting_title,items,artwork_price,shipping_amount,total_amount,amount_paise,courier_name,shiprocket_awb_code,shiprocket_order_id,shiprocket_shipment_id,status,shipment_status,shipment_note,created_at,paid_at').ilike('buyer_email', emailPattern).order('created_at', { ascending: false }) : Promise.resolve({ data: [], error: null }),
+      supabase.from('orders').select('id,merchant_order_ref,bill_number,painting_title,items,artwork_price,shipping_amount,total_amount,amount_paise,courier_name,shiprocket_awb_code,shiprocket_order_id,shiprocket_shipment_id,status,shipment_status,shipment_note,created_at,paid_at,fulfillment_status,packed_at,pickup_scheduled_date,shipping_label_url,awb_code,cancelled_at').eq('user_id', user.id).order('created_at', { ascending: false }),
+      email ? supabase.from('orders').select('id,merchant_order_ref,bill_number,painting_title,items,artwork_price,shipping_amount,total_amount,amount_paise,courier_name,shiprocket_awb_code,shiprocket_order_id,shiprocket_shipment_id,status,shipment_status,shipment_note,created_at,paid_at,fulfillment_status,packed_at,pickup_scheduled_date,shipping_label_url,awb_code,cancelled_at').ilike('customer_email', emailPattern).order('created_at', { ascending: false }) : Promise.resolve({ data: [], error: null }),
+      email ? supabase.from('orders').select('id,merchant_order_ref,bill_number,painting_title,items,artwork_price,shipping_amount,total_amount,amount_paise,courier_name,shiprocket_awb_code,shiprocket_order_id,shiprocket_shipment_id,status,shipment_status,shipment_note,created_at,paid_at,fulfillment_status,packed_at,pickup_scheduled_date,shipping_label_url,awb_code,cancelled_at').ilike('buyer_email', emailPattern).order('created_at', { ascending: false }) : Promise.resolve({ data: [], error: null }),
     ]);
     if (profileError) throw profileError;
     if (userOrdersError) throw userOrdersError;
@@ -30,7 +30,7 @@ export async function GET(request) {
     const shipmentsByOrder = new Map();
     if (orderIds.length) {
       const { data: shipments, error: shipmentError } = await supabase.from('order_shipments')
-        .select('id,order_id,artist_name,courier_id,courier_name,shiprocket_order_id,shiprocket_shipment_id,awb_code,shipment_status,shipment_note,pickup_contact_name,pickup_phone,pickup_address,pickup_landmark,pickup_locality,pickup_city,pickup_state,pickup_pincode,pickup_location,pickup_instructions,customer_picked_up_at,host_handed_over_at,created_at')
+        .select('id,order_id,artist_name,courier_id,courier_name,shiprocket_order_id,shiprocket_shipment_id,awb_code,shipment_status,shipment_note,pickup_contact_name,pickup_phone,pickup_address,pickup_landmark,pickup_locality,pickup_city,pickup_state,pickup_pincode,pickup_location,pickup_instructions,customer_picked_up_at,host_handed_over_at,created_at,fulfillment_status,packed_at,pickup_scheduled_date,shipping_label_url,pickup_requested_at')
         .in('order_id', orderIds).order('group_index', { ascending: true });
       if (shipmentError) throw shipmentError;
       const paidOrderIds = new Set(orders.filter((row) => String(row.status || '').toLowerCase() === 'paid').map((row) => row.id));
@@ -45,6 +45,11 @@ export async function GET(request) {
           shiprocket_order_id: shipment.shiprocket_order_id,
           shiprocket_shipment_id: shipment.shiprocket_shipment_id,
           awb_code: shipment.awb_code,
+          fulfillment_status: shipment.fulfillment_status,
+          packed_at: shipment.packed_at,
+          pickup_scheduled_date: shipment.pickup_scheduled_date,
+          shipping_label_url: shipment.shipping_label_url,
+          pickup_requested_at: shipment.pickup_requested_at,
           shipment_status: shipment.shipment_status,
           shipment_note: shipment.shipment_note,
           pickup_contact_name: showCollectionDetails ? shipment.pickup_contact_name : null,
