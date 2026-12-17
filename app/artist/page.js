@@ -219,6 +219,7 @@ export default function ArtistPage() {
   const [authLoading, setAuthLoading] = useState(true);
   const [profileChecking, setProfileChecking] = useState(false);
   const [artist, setArtist] = useState(null);
+  const photographerStudio = artist?.creator_role === 'Photographer';
   const [application, setApplication] = useState(null);
 
   useEffect(() => {
@@ -1022,7 +1023,6 @@ export default function ArtistPage() {
 
   async function uploadArtwork(event) {
     event.preventDefault();
-    const photographerStudio = artist?.creator_role === 'Photographer';
     const photoLimit = photographerStudio ? 1 : 4;
     const minimumPhotos = 1;
     if (photographerStudio) {
