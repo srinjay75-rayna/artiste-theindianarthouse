@@ -12,8 +12,13 @@ const types = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/avif']);
 const ext = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/avif': 'avif' };
 
 export async function GET(request) {
+  let user;
   try {
-    const user = await getUserFromRequest(request, { accountType: 'artist' });
+    user = await getUserFromRequest(request, { accountType: 'artist' });
+  } catch (authError) {
+    return NextResponse.json({ error: authError?.message || 'Please verify your email and sign in.' }, { status: 401 });
+  }
+  try {
     const supabase = requireServiceRole();
     const creatorRole = user.user_metadata?.creator_role === 'Photographer' ? 'Photographer' : 'Painter';
     let { data: foundArtist, error } = await supabase.from('artists').select('*').eq('user_id', user.id).eq('creator_role', creatorRole).maybeSingle();
@@ -71,12 +76,21 @@ export async function GET(request) {
             if (relatedOrdersError) throw relatedOrdersError;
             const orderById = new Map((relatedOrders || []).map((row) => [String(row.id), row]));
             fulfilmentOrders = (artistShipments || []).filter((shipment) => {
-              const related = orderById.get(String(shipment.order_id));
+              if (!shipment || typeof shipment !== 'object') return false;
+              const related = orderById.get(String(shipment.order_id || ''));
+              const courierId = shipment.courier_id === null || shipment.courier_id === undefined || shipment.courier_id === ''
+                ? null : Number(shipment.courier_id);
+              const isLocalCollection = courierId !== null && Number.isFinite(courierId) && courierId < 0;
+              const items = Array.isArray(shipment.items) ? shipment.items.filter((item) => item && typeof item === 'object' && !Array.isArray(item)) : [];
+              // Painter-owned shipment rows remain visible even if the historical
+              // order item JSON is missing; the UI supplies safe display fallbacks.
+              const containsPainting = items.length
+                ? items.some((item) => item.category !== 'Photography' && item.print_lab_managed !== true && item.packing_mode !== 'partner')
+                : creatorRole === 'Painter' && String(shipment.artist_id || '') === String(artist.id || '');
               return related && String(related.status || '').toLowerCase() === 'paid'
-                && Number(shipment.courier_id) >= 0
-                && Array.isArray(shipment.items)
-                && shipment.items.some((item) => item?.category !== 'Photography' && item?.print_lab_managed !== true && item?.packing_mode !== 'partner');
-            }).map((shipment) => ({ ...shipment, order: orderById.get(String(shipment.order_id)) }));
+                && !isLocalCollection
+                && containsPainting;
+            }).map((shipment) => ({ ...shipment, items: Array.isArray(shipment.items) ? shipment.items.filter((item) => item && typeof item === 'object' && !Array.isArray(item)) : [], order: orderById.get(String(shipment.order_id || '')) }));
           }
         } catch (dispatchLoadError) {
           console.error('[Artist Portal] Optional dispatch-order load failed:', dispatchLoadError?.message || dispatchLoadError);
@@ -115,7 +129,10 @@ export async function GET(request) {
       }
     }
     return NextResponse.json({ artist, ledger, payoutAccount, application, fulfilmentOrders, user: { id: user.id, email: user.email } });
-  } catch (error) { return NextResponse.json({ error: error.message || 'Please verify your email and sign in.' }, { status: 401 }); }
+  } catch (error) {
+    console.error('[Artist Portal] Profile data load failed:', error?.message || error);
+    return NextResponse.json({ error: error.message || 'Artist profile data could not be loaded.' }, { status: 500 });
+  }
 }
 
 export async function POST(request) {

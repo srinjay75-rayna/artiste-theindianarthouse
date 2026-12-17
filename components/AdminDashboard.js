@@ -595,7 +595,8 @@ export default function AdminDashboard() {
                     const shipmentPacked = Boolean(s.packed_at) || shipmentState === 'packed';
                     const shipmentInProduction = shipmentState === 'in_production';
                     const pickupKey = `${o.id}:${s.id}`;
-                    const canHostDispatch = !orderCancelled && String(o.status || '').toLowerCase() === 'paid' && Number(s.shiprocket_shipment_id) > 0;
+                    const courierIdForDispatch = s.courier_id === null || s.courier_id === undefined || s.courier_id === '' ? null : Number(s.courier_id);
+                    const canHostDispatch = !orderCancelled && String(o.status || '').toLowerCase() === 'paid' && (courierIdForDispatch === null || (Number.isFinite(courierIdForDispatch) && courierIdForDispatch >= 0)) && !shipmentScheduled;
                     return <div key={s.id} className="rounded-xl bg-[#f8f4ed] p-4 text-xs leading-5">
                     <div className="flex flex-wrap items-start justify-between gap-2"><div><b>{s.artist_dispatch?.artist_name || s.artist_name || 'Artist'}</b><p>{s.courier_name || 'Courier awaiting assignment'} · {s.shipment_status || 'Pending'}</p><span className={`mt-2 inline-flex rounded-full px-3 py-1 text-[10px] font-bold ${orderCancelled ? 'bg-red-100 text-red-800' : shipmentScheduled ? 'bg-green-100 text-green-800' : 'bg-amber-100 text-amber-900'}`}>{orderCancelled ? 'Cancelled by Collector — Refund Due' : shipmentScheduled ? `Pickup Scheduled · ${s.courier_name || 'Courier'} · AWB: ${s.awb_code || 'Recorded'}` : shipmentInProduction ? 'In Production · Non-cancellable' : shipmentPacked ? 'Packed · Pickup pending' : 'Awaiting Packing'}</span></div><span className="pill">{money(s.shipping_amount ?? s.shipping_price)}</span></div>
                     <p className="mt-2">AWB / Tracking: <b>{s.awb_code || s.shiprocket_awb_code || s.shiprocket_shipment_id || 'Awaiting dispatch'}</b></p>
