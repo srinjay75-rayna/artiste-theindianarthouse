@@ -49,7 +49,7 @@ function parseIstDateTime(value) {
 
 function formatIstDateTime(value) {
   const parsed = parseIstDateTime(value);
-  return parsed ? parsed.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: true }) : '—';
+  return parsed ? parsed.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true }) : '—';
 }
 
 function formatPickupDate(value) {
@@ -82,6 +82,21 @@ function estimatedDeliveryLabel(shipment = {}) {
   if (match && Number.isFinite(days) && days > 0) {
     const date = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]) + Math.ceil(days)));
     return date.toLocaleDateString('en-IN', { timeZone: 'UTC', day: '2-digit', month: 'short', year: 'numeric' });
+  }
+  if (pickup) {
+    const pickupMatch = pickup.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (pickupMatch) {
+      const base = Date.UTC(Number(pickupMatch[1]), Number(pickupMatch[2]) - 1, Number(pickupMatch[3]));
+      const first = new Date(base + 86400000);
+      const second = new Date(base + 2 * 86400000);
+      const firstLabel = first.toLocaleDateString('en-IN', { timeZone: 'UTC', day: '2-digit', month: 'short' });
+      const secondLabel = second.toLocaleDateString('en-IN', { timeZone: 'UTC', day: '2-digit', month: 'short', year: 'numeric' });
+      const firstParts = firstLabel.split(' ');
+      const secondParts = secondLabel.split(' ');
+      return firstParts[1] === secondParts[1]
+        ? `${firstParts[0]}–${secondParts[0]} ${secondParts[1]} ${secondParts[2]}`
+        : `${firstLabel} – ${secondLabel}`;
+    }
   }
   return 'Awaiting courier estimate';
 }

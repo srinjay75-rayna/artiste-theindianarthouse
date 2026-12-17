@@ -45,7 +45,7 @@ export async function POST(request) {
 
     const awb = clean(shipment.awb_code);
     if (!awb) return NextResponse.json({ error: 'This shipment does not currently have an active AWB to sync.' }, { status: 409 });
-    const tracking = await getShiprocketTrackingByAwb(awb);
+    const tracking = await getShiprocketTrackingByAwb(awb, { shipment, shiprocketOrderId: shipment.shiprocket_order_id });
     const result = await applyShiprocketTrackingUpdate(supabase, shipment, tracking);
     return NextResponse.json({ ok: true, ...result });
   } catch (error) {
