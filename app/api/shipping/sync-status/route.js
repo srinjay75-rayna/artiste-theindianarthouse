@@ -14,16 +14,28 @@ export async function POST(request) {
     const body = await request.json();
     const orderId = clean(body.orderId || body.order_id);
     const shipmentId = clean(body.shipmentId || body.shipment_id);
-    if (!orderId || !shipmentId) return NextResponse.json({ error: 'Order ID and shipment ID are required.' }, { status: 400 });
+    if (!orderId) return NextResponse.json({ error: 'Order ID is required.' }, { status: 400 });
 
     const supabase = requireServiceRole();
-    const [{ data: order, error: orderError }, { data: shipment, error: shipmentError }] = await Promise.all([
-      supabase.from('orders').select('id,status,user_id,customer_email,buyer_email').eq('id', orderId).maybeSingle(),
-      supabase.from('order_shipments').select('*').eq('id', shipmentId).eq('order_id', orderId).maybeSingle(),
-    ]);
+    const { data: order, error: orderError } = await supabase.from('orders')
+      .select('id,status,user_id,customer_email,buyer_email,shiprocket_order_id,awb_code,shiprocket_awb_code,tracking_history,fulfillment_status,courier_name,pickup_scheduled_date,delivery_executive_name,delivery_executive_phone,shipping_label_url,packed_at,shipment_status,dispatch_note,latest_scan_location,latest_scan_at,delivered_at')
+      .eq('id', orderId)
+      .maybeSingle();
     if (orderError) throw orderError;
+    if (!order) return NextResponse.json({ error: 'The order could not be found.' }, { status: 404 });
+
+    let shipmentQuery = supabase.from('order_shipments').select('*').eq('order_id', orderId);
+    if (shipmentId) shipmentQuery = shipmentQuery.eq('id', shipmentId);
+    else shipmentQuery = shipmentQuery.order('created_at', { ascending: false }).limit(1);
+    const { data: shipmentRecord, error: shipmentError } = await shipmentQuery.maybeSingle();
     if (shipmentError) throw shipmentError;
-    if (!order || !shipment) return NextResponse.json({ error: 'The order or shipment could not be found.' }, { status: 404 });
+    const shipment = shipmentRecord || (!shipmentId ? {
+      ...order,
+      id: null,
+      order_id: order.id,
+      shiprocket_order_id: order.shiprocket_order_id || null,
+    } : null);
+    if (!shipment) return NextResponse.json({ error: 'A shipment record for this order could not be found.' }, { status: 404 });
 
     const isHost = await isAdminRequest(request);
     if (!isHost) {
@@ -43,9 +55,12 @@ export async function POST(request) {
       }
     }
 
-    const awb = clean(shipment.awb_code);
-    if (!awb) return NextResponse.json({ error: 'This shipment does not currently have an active AWB to sync.' }, { status: 409 });
-    const tracking = await getShiprocketTrackingByAwb(awb, { shipment, shiprocketOrderId: shipment.shiprocket_order_id });
+    const awb = clean(shipment.awb_code || order.awb_code || order.shiprocket_awb_code);
+    const shiprocketOrderId = clean(shipment.shiprocket_order_id || order.shiprocket_order_id);
+    if (!awb && !shiprocketOrderId) {
+      return NextResponse.json({ error: 'Shiprocket tracking will be available once an AWB or Shiprocket order ID has been assigned.' }, { status: 409 });
+    }
+    const tracking = await getShiprocketTrackingByAwb(awb, { shipment, shiprocketOrderId });
     const result = await applyShiprocketTrackingUpdate(supabase, shipment, tracking);
     return NextResponse.json({ ok: true, ...result });
   } catch (error) {

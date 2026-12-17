@@ -98,9 +98,23 @@ function parseIstDateTime(value) {
   return Number.isFinite(parsed.getTime()) ? parsed : null;
 }
 
+function parseIstScanDateTime(value) {
+  const raw = String(value ?? '').trim();
+  if (!raw) return null;
+
+  // Correct legacy tracking scans whose IST wall-clock value was shifted by
+  // +05:30 and then stored with +05:30 a second time.
+  if (/\+05:30$/i.test(raw)) {
+    const parsed = new Date(raw);
+    if (Number.isFinite(parsed.getTime())) return new Date(parsed.getTime() - (330 * 60 * 1000));
+  }
+
+  return parseIstDateTime(raw);
+}
+
 function formatIstDateTime(value) {
-  const parsed = parseIstDateTime(value);
-  return parsed ? parsed.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true }) : '—';
+  const parsed = parseIstScanDateTime(value);
+  return parsed ? new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true }).format(parsed) : '—';
 }
 
 function formatPickupDate(value) {
