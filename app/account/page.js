@@ -8,6 +8,7 @@ import {
   LogOut,
   MapPin,
   PackageCheck,
+  RefreshCw,
   ShieldCheck,
   UserRound,
 } from 'lucide-react';
@@ -38,6 +39,20 @@ const money = (v) => new Intl.NumberFormat('en-IN', {
   maximumFractionDigits: 0,
 }).format(Number(v || 0));
 
+function customerShipmentStatus(shipment = {}) {
+  const state = String(shipment.fulfillment_status || '').trim().toLowerCase();
+  const raw = String(shipment.tracking_status || shipment.shipment_status || '').trim();
+  const note = String(shipment.dispatch_note || shipment.shipment_note || '').trim();
+  if (/shipment cancelled in shiprocket/i.test(note) || /cancelled|canceled/i.test(raw)) return 'Shipment Cancelled — Rescheduling Pickup';
+  if (/pickup (exception|error|failed|rescheduled)|shipment not ready/i.test(raw) || /pickup update from shiprocket/i.test(note)) return 'Pickup Rescheduled — Next Attempt';
+  if (/out for delivery|\bofd\b/i.test(raw)) return 'Out for Delivery';
+  if (/delivered/i.test(raw) || state === 'delivered') return 'Delivered';
+  if (/in transit/i.test(raw) || state === 'in_transit') return 'In Transit';
+  if (/picked up|shipped/i.test(raw) || state === 'shipped') return 'In Transit';
+  if (state === 'pickup_scheduled' || shipment.pickup_requested_at) return 'Pickup Scheduled';
+  return 'Awaiting Packing';
+}
+
 export default function AccountPage() {
   const [session, setSession] = useState(null);
   const [authLoading, setAuthLoading] = useState(true);
@@ -48,6 +63,7 @@ export default function AccountPage() {
   const [orders, setOrders] = useState([]);
   const [busy, setBusy] = useState(false);
   const [collectionBusyId, setCollectionBusyId] = useState('');
+  const [trackingSyncBusyId, setTrackingSyncBusyId] = useState('');
   const [editingAddress, setEditingAddress] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -191,6 +207,31 @@ export default function AccountPage() {
     // The data refresh is keyed to the authenticated user ID.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [session?.user?.id, loadAccount]);
+
+  async function refreshLiveTracking(order, shipment) {
+    const shipmentId = String(shipment?.id || '').trim();
+    const orderId = String(order?.id || '').trim();
+    if (!shipmentId || !orderId || !shipment?.awb_code || trackingSyncBusyId) return;
+    const busyKey = shipmentId;
+    setTrackingSyncBusyId(busyKey);
+    setError('');
+    setNotice('');
+    try {
+      const response = await portalFetch('/api/shipping/sync-status', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ orderId, shipmentId }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || 'Could not refresh live courier tracking.');
+      setNotice('Live shipment tracking refreshed from Shiprocket.');
+      await loadAccount(session);
+    } catch (syncError) {
+      setError(syncError.message || 'Could not refresh live courier tracking.');
+    } finally {
+      setTrackingSyncBusyId('');
+    }
+  }
 
   async function confirmCollection(order, shipment) {
     const key = String(shipment.id || `${order.id}-${shipment.artist_name || 'studio'}`);
@@ -442,7 +483,7 @@ export default function AccountPage() {
                       <div className="mt-4 border-t border-[#eee6db] pt-4">
                         <h3 className="flex items-center gap-2 font-display text-xl">
                           <PackageCheck size={18} />
-                          Courier &amp; tracking
+                          Live Shipment &amp; Courier Tracking
                         </h3>
 
                         <div className="mt-3 grid gap-3 md:grid-cols-2">
@@ -456,22 +497,32 @@ export default function AccountPage() {
                               </b>
 
                               <p>
-                                Tracking / AWB:{' '}
+                                AWB Tracking Number:{' '}
                                 <span className="break-all font-semibold">
                                   {shipment.awb_code ||
                                     shipment.shiprocket_shipment_id ||
                                     (/Local delivery|Studio pickup/i.test(shipment.shipment_status || '')
                                       ? 'Not applicable — local delivery / studio collection'
-                                      : 'Awaiting dispatch')}
+                                      : 'Assigning upon packing')}
                                 </span>
                               </p>
-
-                              <p>
-                                Shipment status: {shipment.tracking_status || shipment.shipment_status || 'Processing'}
-                              </p>
+                              <p>Scheduled Pickup Date: <b>{shipment.pickup_scheduled_date ? new Date(`${shipment.pickup_scheduled_date}T00:00:00+05:30`).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : 'Awaiting packing confirmation'}</b></p>
+                              <p>Latest Live Status: <b>{customerShipmentStatus(shipment)}</b></p>
+                              {shipment.delivery_executive_name || shipment.delivery_executive_phone ? <p className="mt-1">Delivery executive: <b>{shipment.delivery_executive_name || 'Courier rider assigned'}</b>{shipment.delivery_executive_phone ? <> · <a className="underline" href={`tel:${shipment.delivery_executive_phone}`}>{shipment.delivery_executive_phone}</a></> : null}</p> : null}
                               {shipment.latest_scan_location && (
-                                <p className="mt-1">Latest scan: {shipment.latest_scan_location}{shipment.latest_scan_at ? ` · ${new Date(shipment.latest_scan_at).toLocaleString('en-IN')}` : ''}</p>
+                                <p className="mt-1">Latest scan location: {shipment.latest_scan_location}{shipment.latest_scan_at ? ` · ${new Date(shipment.latest_scan_at).toLocaleString('en-IN')}` : ''}</p>
                               )}
+                              {Array.isArray(shipment.tracking_history) && shipment.tracking_history.length > 0 && (
+                                <div className="mt-2 rounded-lg border border-[#e8dece] bg-white/70 p-2">
+                                  <b>Recent tracking scans</b>
+                                  <ol className="mt-1 grid gap-1.5">{shipment.tracking_history.slice(-5).reverse().map((scan, scanIndex) => (
+                                    <li key={`${scan?.timestamp || scan?.date || scanIndex}-${scan?.status || 'scan'}`} className="border-l-2 border-[#B88746]/50 pl-2">
+                                      <b>{scan?.status || scan?.activity || 'Tracking update'}</b>{scan?.location ? ` · ${scan.location}` : ''}{scan?.timestamp ? <span className="block text-[10px] text-muted">{new Date(scan.timestamp).toLocaleString('en-IN')}</span> : null}
+                                    </li>
+                                  ))}</ol>
+                                </div>
+                              )}
+                              {shipment.awb_code && <button type="button" onClick={() => refreshLiveTracking(order, shipment)} disabled={trackingSyncBusyId === String(shipment.id)} className="mt-2 inline-flex items-center gap-2 rounded-full border border-[#B88746] bg-white px-3 py-2 text-[10px] font-bold uppercase tracking-wider text-[#2F4239] disabled:opacity-50">{trackingSyncBusyId === String(shipment.id) ? <><RefreshCw size={12} className="animate-spin"/> Refreshing…</> : <><RefreshCw size={12}/> Refresh Live Tracking</>}</button>}
 
                               {Number(shipment.courier_id) === -102 && ['Studio pickup selected', 'Studio collection completed'].includes(shipment.shipment_status) && (
                                 <div className="mt-2 rounded-lg border border-[#D5C5AA] bg-white/70 p-2">
@@ -510,22 +561,16 @@ export default function AccountPage() {
                         </div>
                       </div>
                     ) : (
-                      <div className="mt-4 grid gap-3 border-t border-[#eee6db] pt-4 sm:grid-cols-2">
-                        <div>
-                          <small className="eyebrow">Courier</small>
-                          <p className="mt-1 font-semibold">
-                            {order.courier_name || 'Being assigned'}
-                          </p>
-                        </div>
-
-                        <div>
-                          <small className="eyebrow">Shiprocket tracking ID</small>
-                          <p className="mt-1 break-all font-semibold">
-                            {order.shiprocket_awb_code ||
-                              order.shiprocket_shipment_id ||
-                              'Awaiting dispatch'}
-                          </p>
-                        </div>
+                      <div className="mt-4 rounded-xl border border-[#D5C5AA] bg-[#F9F4EA] p-4 text-xs leading-5">
+                        <h3 className="flex items-center gap-2 font-display text-xl"><PackageCheck size={18}/> Live Shipment &amp; Courier Tracking</h3>
+                        <p className="mt-2">Courier Partner: <b>{order.courier_name || 'Courier being assigned'}</b></p>
+                        <p>AWB Tracking Number: <b className="break-all">{order.awb_code || order.shiprocket_awb_code || order.shiprocket_shipment_id || 'Assigning upon packing'}</b></p>
+                        <p>Scheduled Pickup Date: <b>{order.pickup_scheduled_date ? new Date(`${order.pickup_scheduled_date}T00:00:00+05:30`).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : 'Awaiting packing confirmation'}</b></p>
+                        <p>Latest Live Status: <b>{customerShipmentStatus(order)}</b></p>
+                        {order.latest_scan_location && <p>Latest scan location: {order.latest_scan_location}{order.latest_scan_at ? ` · ${new Date(order.latest_scan_at).toLocaleString('en-IN')}` : ''}</p>}
+                        {(order.delivery_executive_name || order.delivery_executive_phone) && <p>Delivery executive: <b>{order.delivery_executive_name || 'Courier rider assigned'}</b>{order.delivery_executive_phone ? ` · ${order.delivery_executive_phone}` : ''}</p>}
+                        {(order.dispatch_note || order.shipment_note) && <p className="mt-1 text-amber-900">{order.dispatch_note || order.shipment_note}</p>}
+                        {Array.isArray(order.tracking_history) && order.tracking_history.length > 0 && <ol className="mt-2 grid gap-1.5">{order.tracking_history.slice(-5).reverse().map((scan, scanIndex) => <li key={`${scan?.timestamp || scan?.date || scanIndex}-${scan?.status || 'scan'}`} className="border-l-2 border-[#B88746]/50 pl-2"><b>{scan?.status || scan?.activity || 'Tracking update'}</b>{scan?.location ? ` · ${scan.location}` : ''}{scan?.timestamp ? <span className="block text-[10px] text-muted">{new Date(scan.timestamp).toLocaleString('en-IN')}</span> : null}</li>)}</ol>}
                       </div>
                     )}
 

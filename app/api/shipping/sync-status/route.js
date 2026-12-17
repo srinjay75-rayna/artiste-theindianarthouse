@@ -18,7 +18,7 @@ export async function POST(request) {
 
     const supabase = requireServiceRole();
     const [{ data: order, error: orderError }, { data: shipment, error: shipmentError }] = await Promise.all([
-      supabase.from('orders').select('id,status').eq('id', orderId).maybeSingle(),
+      supabase.from('orders').select('id,status,user_id,customer_email,buyer_email').eq('id', orderId).maybeSingle(),
       supabase.from('order_shipments').select('*').eq('id', shipmentId).eq('order_id', orderId).maybeSingle(),
     ]);
     if (orderError) throw orderError;
@@ -28,8 +28,18 @@ export async function POST(request) {
     const isHost = await isAdminRequest(request);
     if (!isHost) {
       const artistUser = await getUserFromRequest(request, { accountType: 'artist', optional: true });
-      if (!artistUser || !artistUser.profileId || String(artistUser.profileId) !== String(shipment.artist_id)) {
-        return NextResponse.json({ error: 'You do not have permission to sync this shipment.' }, { status: 403 });
+      const isAssignedArtist = Boolean(artistUser?.profileId && String(artistUser.profileId) === String(shipment.artist_id));
+      if (!isAssignedArtist) {
+        const customerUser = await getUserFromRequest(request, { accountType: 'customer', optional: true });
+        const customerEmail = String(customerUser?.email || '').trim().toLowerCase();
+        const orderEmails = [order.customer_email, order.buyer_email].map((value) => String(value || '').trim().toLowerCase()).filter(Boolean);
+        const isOrderCustomer = Boolean(customerUser && (
+          String(order.user_id || '') === String(customerUser.id || '')
+          || (customerEmail && orderEmails.includes(customerEmail))
+        ));
+        if (!isOrderCustomer) {
+          return NextResponse.json({ error: 'You do not have permission to sync this shipment.' }, { status: 403 });
+        }
       }
     }
 
