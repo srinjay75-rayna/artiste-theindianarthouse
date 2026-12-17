@@ -12,6 +12,7 @@ import { calculatePhotographySizePricing, calculateSovereignPhotographyPricing, 
 import { applyConfiguredPhotographyRetail, configuredPhotographyGrade, effectiveDiscountSettings, effectiveHostProfitOverrides, isDiscountCurrentlyActive, isPhotographyGradePurchasable } from '@/lib/photography-commerce';
 import { calculateMasterGradationPrice, sanitiseMasterGradationMatrix, sanitisePhotographyFrameCatalogue, resolveMasterSizeVariant } from '@/lib/photography-master-gradation';
 import { calculatePaintingDiscountedPrice, effectivePaintingDiscountSettings } from '@/lib/painting-commerce';
+import { validatePaintingPresentationOptions } from '@/lib/artist-presentation';
 import { applyCuratedBundleDiscounts } from '@/lib/bundle-discounts';
 import { applyHostCoupon } from '@/lib/coupon-discounts';
 import { fitPhotographWithinSizeCap, formatPrintDimensions } from '@/lib/photography-ratio';
