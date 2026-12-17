@@ -1,28 +1,8 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
-
-function pickupDateChoices() {
-  const now = new Date();
-  const parts = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(now);
-  const fields = Object.fromEntries(parts.filter((part) => part.type !== 'literal').map((part) => [part.type, part.value]));
-  const base = Date.UTC(Number(fields.year), Number(fields.month) - 1, Number(fields.day));
-  return ['Today', 'Tomorrow', 'Day After'].map((label, index) => {
-    const value = new Date(base + index * 86400000).toISOString().slice(0, 10);
-    const dateLabel = new Intl.DateTimeFormat('en-IN', { timeZone: 'UTC', day: '2-digit', month: 'short', year: 'numeric' }).format(new Date(`${value}T00:00:00Z`));
-    return { value, label: `${label} — ${dateLabel}` };
-  });
-}
-
-function defaultPickupDate(choices) {
-  const parts = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', hourCycle: 'h23' }).formatToParts(new Date());
-  const hour = Number(parts.find((part) => part.type === 'hour')?.value || 0);
-  return choices[hour >= 14 ? 1 : 0]?.value || choices[0]?.value || '';
-}
+import { useEffect, useState } from 'react';
 
 export default function DispatchReadyClient({ orderId, shipmentId, token }) {
-  const choices = useMemo(() => pickupDateChoices(), []);
-  const [pickupDate, setPickupDate] = useState(() => defaultPickupDate(pickupDateChoices()));
   const [details, setDetails] = useState(null);
   const [result, setResult] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -41,7 +21,6 @@ export default function DispatchReadyClient({ orderId, shipmentId, token }) {
         if (!response.ok) throw new Error(data.error || 'This dispatch link could not be verified.');
         if (active) {
           setDetails(data);
-          if (data.pickup_scheduled_date) setPickupDate(data.pickup_scheduled_date);
           if (data.awb_code) setResult(data);
         }
       } catch (loadError) {
@@ -63,7 +42,7 @@ export default function DispatchReadyClient({ orderId, shipmentId, token }) {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         cache: 'no-store',
-        body: JSON.stringify({ orderId, shipmentId, token, pickup_date: pickupDate }),
+        body: JSON.stringify({ orderId, shipmentId, token }),
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error || 'Could not schedule the courier pickup.');
@@ -99,13 +78,9 @@ export default function DispatchReadyClient({ orderId, shipmentId, token }) {
 
         {!loading && details && !shipmentScheduled && !result && (
           <div className="mt-6 rounded-2xl border border-[#D5C5AA] p-4">
-            <label className="block text-xs font-bold uppercase tracking-wider text-[#6C5947]">Preferred Pickup Date
-              <select className="mt-2 w-full rounded-xl border border-[#CDBB9F] bg-white px-3 py-3 text-sm" value={pickupDate} onChange={(event) => setPickupDate(event.target.value)}>
-                {choices.map((choice) => <option key={choice.value} value={choice.value}>{choice.label}</option>)}
-              </select>
-            </label>
+            <p className="rounded-xl border border-[#D5C5AA] bg-[#F9F4EA] px-3 py-3 text-xs leading-5 text-[#5F4A34]"><b>Pack &amp; Seal First:</b> Clicking this button immediately books the courier for <b>same-day pickup (before 2:00 PM IST)</b> or <b>next-business-day pickup (after 2:00 PM IST)</b> based on Shiprocket&apos;s live slot engine. Click only when the box is sealed and ready for handover.</p>
             <button type="button" onClick={confirmPacked} disabled={busy} className="mt-4 w-full rounded-full bg-[#2F4239] px-5 py-4 text-xs font-bold uppercase tracking-wider text-white disabled:opacity-60">
-              {busy ? 'Scheduling courier pickup…' : 'Confirm Packed & Schedule Courier Pickup'}
+              {busy ? 'Scheduling courier pickup…' : 'Mark Packed & Schedule Courier Pickup'}
             </button>
           </div>
         )}
@@ -115,7 +90,7 @@ export default function DispatchReadyClient({ orderId, shipmentId, token }) {
             <p className="font-semibold text-[#2F4239]">{result ? 'Pickup request confirmed.' : 'This shipment already has an active pickup.'}</p>
             <p className="mt-2 text-sm">Courier: <b>{result?.courier_name || details.courier_name || 'Shiprocket Courier'}</b></p>
             <p className="mt-1 text-sm">AWB: <b className="break-all">{awb || 'Awaiting AWB confirmation'}</b></p>
-            <p className="mt-1 text-sm">Pickup date: <b>{result?.pickup_scheduled_date || details.pickup_scheduled_date || 'As recorded by Shiprocket'}</b></p>
+            <p className="mt-1 text-sm">Pickup date: <b>{result?.pickup_scheduled_date || details.pickup_scheduled_date || 'Awaiting real-time Shiprocket confirmation'}</b></p>
             {labelUrl && <a href={labelUrl} target="_blank" rel="noreferrer" className="mt-4 inline-flex w-full items-center justify-center rounded-full border border-[#B88746] bg-white px-5 py-3 text-xs font-bold uppercase tracking-wider text-[#2F4239]">Download / Print Shipping Label (PDF)</a>}
           </div>
         )}

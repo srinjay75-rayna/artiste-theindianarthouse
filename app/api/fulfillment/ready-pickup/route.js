@@ -24,7 +24,7 @@ export async function GET(request) {
     if (!order || String(order.status || '').toLowerCase() !== 'paid' || !order.paid_at) return htmlResponse('This order is not in a confirmed paid state.', 409);
     if (Date.now() > new Date(order.paid_at).getTime() + 72 * 60 * 60 * 1000) return htmlResponse('The 72-hour packing ceiling has elapsed. Please contact Artiste™ for dispatch coordination.', 410);
     if (!verifyReadyPickupToken(orderId, shipmentId, order.paid_at, token)) return htmlResponse('This pickup action link could not be authenticated.', 401);
-    let query = supabase.from('order_shipments').select('id,order_id,courier_id,items,shiprocket_shipment_id,awb_code,courier_name,early_pickup_requested_at,shipment_claimed_at').eq('order_id', orderId).gt('courier_id', 0).not('shiprocket_shipment_id', 'is', null).not('awb_code', 'is', null);
+    let query = supabase.from('order_shipments').select('id,order_id,courier_id,items,shiprocket_order_id,shiprocket_shipment_id,awb_code,courier_name,early_pickup_requested_at,shipment_claimed_at').eq('order_id', orderId).gt('courier_id', 0).not('shiprocket_shipment_id', 'is', null).not('awb_code', 'is', null);
     if (shipmentId) query = query.eq('id', shipmentId);
     const { data: rows, error: rowsError } = await query;
     if (rowsError) throw rowsError;
@@ -41,10 +41,11 @@ export async function GET(request) {
       if (claimError) throw claimError;
       if (!claim) return { alreadyRequested: true, courier: row.courier_name, awb: row.awb_code };
       try {
-        const pickup = await requestShiprocketEarlyPickup(row.shiprocket_shipment_id, order.paid_at);
+        const pickup = await requestShiprocketEarlyPickup(row.shiprocket_shipment_id, order.paid_at, row.shiprocket_order_id);
         const { error: updateError } = await supabase.from('order_shipments').update({
           early_pickup_requested_at: pickup.pickupRequestedAt,
-          early_pickup_scheduled_date: pickup.pickupScheduledDate,
+          early_pickup_scheduled_date: pickup.pickupScheduledDate || null,
+          edd: pickup.edd || null,
           shipment_status: 'Early pickup requested · awaiting courier confirmation',
           shipment_note: null,
           shipment_claimed_at: null,

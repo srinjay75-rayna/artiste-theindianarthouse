@@ -6,7 +6,6 @@ import { isAdminRequest } from '@/lib/admin-auth';
 import {
   assignShiprocketAwb,
   getLowestRateServiceableCourier,
-  getNextBusinessPickupAt,
   requestShiprocketPickup,
   shiprocketRequest,
   isShiprocketAuthorizationFailure,
@@ -221,6 +220,7 @@ export async function GET(request) {
       shipping_label_url: shipment.shipping_label_url || null,
       fulfillment_status: shipment.fulfillment_status || order.fulfillment_status || 'awaiting_packing',
       pickup_scheduled_date: shipment.pickup_scheduled_date || order.pickup_scheduled_date || null,
+      edd: shipment.edd || order.edd || null,
     });
   } catch (error) {
     console.error('Signed dispatch details could not be loaded:', error?.message || error);
@@ -235,8 +235,6 @@ export async function POST(request) {
     const orderId = clean(body.orderId);
     const shipmentId = clean(body.shipmentId);
     const token = clean(body.token);
-    const selectedPickupDate = clean(body.pickup_date || body.pickupDate);
-    if (selectedPickupDate && !/^\d{4}-\d{2}-\d{2}$/.test(selectedPickupDate)) return NextResponse.json({ error: 'Choose a valid pickup date.' }, { status: 400 });
     if (!orderId || !shipmentId) return NextResponse.json({ error: 'Order ID and shipment ID are required.' }, { status: 400 });
     const supabase = requireServiceRole();
     let { order, shipment } = await loadOrderAndShipment(supabase, orderId, shipmentId);
@@ -436,10 +434,9 @@ export async function POST(request) {
       if (pickupClaimError) throw pickupClaimError;
       if (!pickupClaim) return NextResponse.json({ error: 'The AWB is recorded, but another request may be booking the pickup. Refresh the order before continuing.' }, { status: 409 });
 
-      const pickupNotBeforeAt = getNextBusinessPickupAt(new Date().toISOString());
       let pickup;
       try {
-        pickup = await requestShiprocketPickup(shiprocketShipmentId, pickupNotBeforeAt, selectedPickupDate || null, order.paid_at || order.created_at);
+        pickup = await requestShiprocketPickup(shiprocketShipmentId, shipment.shiprocket_order_id || order.shiprocket_order_id || '');
       } catch (error) {
         const uncertain = !error?.status || error.status === 408 || error.status === 409 || error.status >= 500 || /timeout|network|fetch failed|socket|aborted/i.test(error.message);
         await supabase.from('order_shipments').update({ pickup_operation_status: uncertain ? 'uncertain' : 'awb_assigned', last_fulfillment_error: error.message.slice(0, 1800) }).eq('id', shipment.id);
@@ -448,13 +445,15 @@ export async function POST(request) {
       const bookedAt = new Date().toISOString();
       const { error: pickupSaveError } = await supabase.from('order_shipments').update({
         pickup_requested_at: pickup.pickupRequestedAt,
-        pickup_not_before_at: pickupNotBeforeAt,
-        pickup_scheduled_date: pickup.pickupScheduledDate,
+        pickup_scheduled_date: pickup.pickupScheduledDate || null,
+        edd: pickup.edd || null,
         packed_at: shipment.packed_at || bookedAt,
         fulfillment_status: 'pickup_scheduled',
         pickup_operation_status: 'pickup_scheduled',
-        shipment_status: 'AWB assigned · pickup scheduled',
+        tracking_status: 'Pickup Scheduled',
+        shipment_status: 'Pickup Scheduled',
         shipment_note: null,
+        dispatch_note: null,
       }).eq('id', shipment.id);
       if (pickupSaveError) {
         await supabase.from('order_shipments').update({ pickup_operation_status: 'uncertain', last_fulfillment_error: `Shiprocket pickup was accepted but local state could not be saved: ${pickupSaveError.message}`.slice(0, 1800) }).eq('id', shipment.id);
@@ -462,13 +461,18 @@ export async function POST(request) {
       }
       const { error: orderSaveError } = await supabase.from('orders').update({
         fulfillment_status: 'pickup_scheduled', packed_at: shipment.packed_at || bookedAt,
-        pickup_scheduled_date: pickup.pickupScheduledDate,
+        pickup_scheduled_date: pickup.pickupScheduledDate || null,
+        edd: pickup.edd || null,
         awb_code: shipment.awb_code,
         shiprocket_awb_code: shipment.awb_code,
         courier_name: resolveCourierName(shipment.courier_name, order),
+        tracking_status: 'Pickup Scheduled',
+        shipment_status: 'Pickup Scheduled',
+        dispatch_note: null,
+        shipment_note: null,
       }).eq('id', order.id);
       if (orderSaveError) console.error('Shipment is scheduled, but order-level fulfillment summary could not be updated:', orderSaveError.message);
-      shipment = { ...shipment, pickup_requested_at: pickup.pickupRequestedAt, pickup_scheduled_date: pickup.pickupScheduledDate, packed_at: shipment.packed_at || bookedAt, fulfillment_status: 'pickup_scheduled', pickup_operation_status: 'pickup_scheduled' };
+      shipment = { ...shipment, pickup_requested_at: pickup.pickupRequestedAt, pickup_scheduled_date: pickup.pickupScheduledDate || null, edd: pickup.edd || null, tracking_status: 'Pickup Scheduled', dispatch_note: null, shipment_note: null, packed_at: shipment.packed_at || bookedAt, fulfillment_status: 'pickup_scheduled', pickup_operation_status: 'pickup_scheduled' };
       }
     }
 
@@ -486,7 +490,8 @@ export async function POST(request) {
       shipment_id: shipment.id,
       courier_name: shipment.courier_name,
       awb_code: shipment.awb_code,
-      pickup_scheduled_date: shipment.pickup_scheduled_date,
+      pickup_scheduled_date: shipment.pickup_scheduled_date || null,
+      edd: shipment.edd || null,
       shipping_label_url: docs.shipping_label_url,
       manifest_url: docs.manifest_url,
       invoice_url: docs.invoice_url,

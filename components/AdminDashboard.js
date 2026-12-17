@@ -20,38 +20,36 @@ const workspaceTabs = {
 };
 const workspaceNames = Object.keys(workspaceTabs);
 const dash = (v) => v || '—';
-function pickupDateChoices() {
-  const now = new Date();
-  const parts = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(now);
-  const fields = Object.fromEntries(parts.filter((part) => part.type !== 'literal').map((part) => [part.type, part.value]));
-  const base = Date.UTC(Number(fields.year), Number(fields.month) - 1, Number(fields.day));
-  return ['Today', 'Tomorrow', 'Day After'].map((label, index) => {
-    const value = new Date(base + index * 86400000).toISOString().slice(0, 10);
-    const dateLabel = new Intl.DateTimeFormat('en-IN', { timeZone: 'UTC', day: '2-digit', month: 'short', year: 'numeric' }).format(new Date(`${value}T00:00:00Z`));
-    return { value, label: `${label} — ${dateLabel}` };
-  });
-}
-function defaultPickupDate() {
-  const parts = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', hourCycle: 'h23' }).formatToParts(new Date());
-  const hour = Number(parts.find((part) => part.type === 'hour')?.value || 0);
-  const choices = pickupDateChoices();
-  return choices[hour >= 14 ? 1 : 0]?.value || choices[0]?.value || '';
-}
-
 function parseIstDateTime(value) {
   const raw = String(value ?? '').trim();
   if (!raw) return null;
+
+  // Older portal versions appended +05:30 to values that were already UTC-shifted
+  // once. Such legacy strings are normalized back by one India offset. New server
+  // records are persisted as UTC ISO strings ending in Z and are not shifted here.
+  const legacyDoubleOffset = raw.match(/^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2}:\d{2}(?:\.\d+)?)\+05:30$/i);
+  if (legacyDoubleOffset) {
+    const legacyInstant = new Date(`${legacyDoubleOffset[1]}T${legacyDoubleOffset[2]}+05:30`);
+    const normalized = new Date(legacyInstant.getTime() - (5.5 * 60 * 60 * 1000));
+    return Number.isFinite(normalized.getTime()) ? normalized : null;
+  }
+
   const zoneFree = /^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?$/.test(raw);
   const parsed = new Date(zoneFree ? `${raw.replace(' ', 'T')}+05:30` : raw);
   return Number.isFinite(parsed.getTime()) ? parsed : null;
 }
+
 function formatIstDateTime(value) {
   const parsed = parseIstDateTime(value);
-  return parsed ? parsed.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true }) : '—';
+  return parsed ? parsed.toLocaleString('en-IN', {
+    timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', year: 'numeric',
+    hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true,
+  }) : '—';
 }
+
 function formatPickupDate(value) {
   const raw = String(value ?? '').trim();
-  if (!raw) return 'Awaiting pickup confirmation';
+  if (!raw) return 'Awaiting real-time Shiprocket confirmation';
   const isoDate = /^\d{4}-\d{2}-\d{2}$/.test(raw);
   const parsed = isoDate ? new Date(`${raw}T00:00:00Z`) : parseIstDateTime(raw);
   return parsed && Number.isFinite(parsed.getTime())
@@ -68,17 +66,7 @@ function expectedPickupDate(shipment = {}) {
   return isLocalCollection(shipment) ? 'Not applicable — arranged by appointment' : formatPickupDate(shipment.pickup_scheduled_date);
 }
 function estimatedDeliveryLabel(shipment = {}) {
-  if (isLocalCollection(shipment)) return 'Not applicable — local collection / delivery';
-  const explicit = shipment.estimated_delivery_date || shipment.expected_delivery_date || shipment.edd || shipment.delivery_eta_date;
-  if (explicit) return formatPickupDate(explicit);
-  const days = Number(shipment.estimated_delivery_days ?? shipment.delivery_days);
-  const pickup = String(shipment.pickup_scheduled_date || '').trim();
-  const match = pickup.match(/^(\d{4})-(\d{2})-(\d{2})$/);
-  if (match && Number.isFinite(days) && days > 0) {
-    const date = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]) + Math.ceil(days)));
-    return date.toLocaleDateString('en-IN', { timeZone: 'UTC', day: '2-digit', month: 'short', year: 'numeric' });
-  }
-  return 'Awaiting courier estimate';
+  return shipment.edd ? formatPickupDate(shipment.edd) : 'Awaiting real-time Shiprocket confirmation';
 }
 function isShiprocketCancelled(shipment = {}) {
   const status = `${shipment.tracking_status || ''} ${shipment.shipment_status || ''}`;
@@ -188,8 +176,6 @@ export default function AdminDashboard() {
   const [packerBusyId, setPackerBusyId] = useState('');
   const [retryBusyId, setRetryBusyId] = useState('');
   const [pickupBusyId, setPickupBusyId] = useState('');
-  const [pickupDateValues, setPickupDateValues] = useState({});
-  const [rescheduleOpenByShipment, setRescheduleOpenByShipment] = useState({});
   const [trackingSyncBusyId, setTrackingSyncBusyId] = useState('');
   const [packerPartner, setPackerPartner] = useState({});
   const [payoutPayment, setPayoutPayment] = useState({ amount: '', utr: '', proof: null });
@@ -244,7 +230,7 @@ export default function AdminDashboard() {
       const result = await request('/api/shipping/schedule-pickup', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ orderId: order.id, shipmentId: shipment.id, pickup_date: pickupDateValues[String(shipment.id)] || defaultPickupDate() }),
+        body: JSON.stringify({ orderId: order.id, shipmentId: shipment.id }),
       });
       setNotice(result.shipping_label_url
         ? `Courier pickup is scheduled for ${result.courier_name || 'the assigned courier'} · AWB ${result.awb_code || 'recorded'}. The label is available in this order row.`
@@ -257,48 +243,10 @@ export default function AdminDashboard() {
     }
   }
 
-  async function rescheduleHostShipment(order, shipment) {
-    const key = `${order?.id || ''}:${shipment?.id || ''}`;
-    if (!order?.id || !shipment?.id || pickupBusyId) return;
-    setPickupBusyId(key);
-    setError('');
-    setNotice('');
-    try {
-      if (shipment?.awb_code) {
-        const syncResult = await request('/api/shipping/sync-status', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ orderId: order.id, shipmentId: shipment.id }),
-        });
-        const cancellationConfirmed = syncResult?.event === 'cancelled'
-          || isShiprocketCancelled(syncResult)
-          || String(syncResult?.fulfillment_status || '').toLowerCase() === 'awaiting_packing';
-        if (!cancellationConfirmed) {
-          await load();
-          setNotice('Shiprocket still reports this AWB as active. A new pickup can be booked after Shiprocket confirms the previous shipment cancellation.');
-          return;
-        }
-      } else if (!isShiprocketCancelled(shipment) && String(shipment?.fulfillment_status || '').toLowerCase() !== 'awaiting_packing') {
-        setError('Shiprocket cancellation has not been confirmed for this shipment.');
-        return;
-      }
-      const result = await request('/api/shipping/schedule-pickup', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ orderId: order.id, shipmentId: shipment.id, pickup_date: pickupDateValues[String(shipment.id)] || defaultPickupDate(), forceReschedule: true }),
-      });
-      setNotice(`Pickup rescheduled for ${formatPickupDate(result.pickup_scheduled_date)} · ${result.courier_name || 'assigned courier'} · AWB ${result.awb_code || 'recorded'}.`);
-      await load();
-    } catch (dispatchError) {
-      setError(dispatchError.message || 'Could not reschedule the Shiprocket pickup.');
-    } finally {
-      setPickupBusyId('');
-    }
-  }
 
   async function syncHostShipment(order, shipment) {
     const shipmentId = String(shipment?.id || '').trim();
-    if (!order?.id || !shipmentId || !shipment?.awb_code || trackingSyncBusyId) return;
+    if (!order?.id || !shipmentId || (!shipment?.awb_code && !shipment?.shiprocket_order_id) || trackingSyncBusyId) return;
     setTrackingSyncBusyId(shipmentId);
     setError('');
     setNotice('');
@@ -720,7 +668,6 @@ export default function AdminDashboard() {
                     const orderCancelled = String(o.status || '').toLowerCase() === 'cancelled' || String(o.fulfillment_status || '').toLowerCase() === 'cancelled';
                     const shipmentState = String(s.fulfillment_status || '').toLowerCase();
                     const shipmentScheduled = Boolean(s.pickup_requested_at) || ['pickup_scheduled','shipped','in_transit','delivered'].includes(shipmentState) || String(s.pickup_operation_status || '').toLowerCase() === 'pickup_scheduled';
-                    const canRescheduleHostPickup = shipmentScheduled && !['shipped', 'in_transit', 'delivered'].includes(shipmentState);
                     const shipmentPacked = Boolean(s.packed_at) || shipmentState === 'packed';
                     const shipmentInProduction = shipmentState === 'in_production';
                     const shipmentCancelledByShiprocket = isShiprocketCancelled(s);
@@ -731,7 +678,6 @@ export default function AdminDashboard() {
                     <div className="flex flex-wrap items-start justify-between gap-2"><div><b>{s.artist_dispatch?.artist_name || s.artist_name || 'Artist'}</b><p>{s.courier_name || 'Courier awaiting assignment'} · {s.shipment_status || 'Pending'}</p><span className={`mt-2 inline-flex rounded-full px-3 py-1 text-[10px] font-bold ${orderCancelled ? 'bg-red-100 text-red-800' : shipmentScheduled ? 'bg-green-100 text-green-800' : shipmentCancelledByShiprocket ? 'bg-amber-100 text-amber-900' : 'bg-amber-100 text-amber-900'}`}>{orderCancelled ? 'Cancelled by Collector — Refund Due' : shipmentScheduled ? `Pickup Scheduled · ${s.courier_name || 'Courier'} · AWB: ${s.awb_code || 'Recorded'}` : shipmentCancelledByShiprocket ? 'Shipment Cancelled by Shiprocket · Ready to Reschedule' : shipmentInProduction ? 'In Production · Non-cancellable' : shipmentPacked ? 'Packed · Pickup pending' : 'Awaiting Packing'}</span></div><span className="pill">{money(s.shipping_amount ?? s.shipping_price)}</span></div>
                     <p className="mt-2">AWB / Tracking: <b>{s.awb_code || s.shiprocket_awb_code || s.shiprocket_shipment_id || 'Awaiting dispatch'}</b></p>
                     <p>Shiprocket order: {dash(s.shiprocket_order_id)} · Pickup PIN: {dash(s.pickup_pincode)}</p>
-                    {s.pickup_not_before_at && <p className="mt-1">Packing completion deadline: <b>{new Date(s.pickup_not_before_at).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}</b></p>}
                     <p>Expected Pickup Date: <b>{expectedPickupDate(s)}</b>{s.pickup_requested_at ? ' · request sent' : ''}</p>
                     <p>Expected Pickup Window: <b>{expectedPickupWindow(s)}</b></p>
                     <p>Estimated Delivery Date (EDD): <b>{estimatedDeliveryLabel(s)}</b></p>
@@ -741,9 +687,9 @@ export default function AdminDashboard() {
                     {Array.isArray(s.tracking_history) && s.tracking_history.length > 0 && <div className="mt-2 rounded-lg border border-[#e6ddd1] bg-white/70 p-2"><b>Recent live Shiprocket scans</b><ol className="mt-1 grid gap-1">{s.tracking_history.slice(-5).reverse().map((scan, scanIndex) => <li key={`${scan?.timestamp || scan?.date || scanIndex}-${scan?.status || 'scan'}`} className="border-l-2 border-[#B88746]/50 pl-2"><b>{scan?.status || scan?.activity || 'Tracking update'}</b>{scan?.location ? ` · ${scan.location}` : ''}{scan?.timestamp ? <span className="block text-[10px] text-muted">{formatIstDateTime(scan.timestamp)}</span> : null}</li>)}</ol></div>}
                     {(s.dispatch_note || s.shipment_note) && <p className="mt-1 text-red-700">{s.dispatch_note || s.shipment_note}</p>}
                     <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-[#e6ddd1] pt-3">
-                      {s.awb_code && <button type="button" onClick={() => syncHostShipment(o, s)} disabled={trackingSyncBusyId === String(s.id)} className="inline-flex items-center gap-2 rounded-full border border-[#B88746] px-4 py-2 text-[10px] font-bold uppercase tracking-wider text-[#815F2E] disabled:opacity-50">{trackingSyncBusyId === String(s.id) ? <><RefreshCw size={12} className="animate-spin"/> Syncing…</> : 'Sync Live Status'}</button>}{canRescheduleHostPickup && <button type="button" onClick={() => setRescheduleOpenByShipment((current) => ({ ...current, [String(s.id)]: !current[String(s.id)] }))} className="inline-flex items-center gap-2 rounded-full border border-[#B88746] bg-white px-4 py-2 text-[10px] font-bold uppercase tracking-wider text-[#815F2E]">Reschedule Pickup</button>}
+                      {(s.awb_code || s.shiprocket_order_id) && <button type="button" onClick={() => syncHostShipment(o, s)} disabled={trackingSyncBusyId === String(s.id)} className="inline-flex items-center gap-2 rounded-full border border-[#B88746] px-4 py-2 text-[10px] font-bold uppercase tracking-wider text-[#815F2E] disabled:opacity-50">{trackingSyncBusyId === String(s.id) ? <><RefreshCw size={12} className="animate-spin"/> Syncing…</> : 'Sync Live Status'}</button>}
                       {s.shipping_label_url && <a href={s.shipping_label_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 rounded-full bg-[#2F4239] px-4 py-2 text-[10px] font-bold uppercase tracking-wider text-[#F7F1E3]"><Download size={12}/> Download AWB Label</a>}
-                      {(canHostDispatch || (canRescheduleHostPickup && rescheduleOpenByShipment[String(s.id)])) && <><label className="label">PICKUP DATE<select className="field mt-1 min-w-48" value={pickupDateValues[String(s.id)] || defaultPickupDate()} onChange={(event) => setPickupDateValues((current) => ({ ...current, [String(s.id)]: event.target.value }))}>{pickupDateChoices().map((choice) => <option key={choice.value} value={choice.value}>{choice.label}</option>)}</select></label><button type="button" onClick={() => canRescheduleHostPickup ? rescheduleHostShipment(o, s) : triggerPickupAndLabel(o, s)} disabled={Boolean(pickupBusyId)} className="inline-flex items-center gap-2 rounded-full border border-[#B88746] px-4 py-2 text-[10px] font-bold uppercase tracking-wider text-[#815F2E] disabled:opacity-50">{pickupBusyId === pickupKey ? <><RefreshCw size={12} className="animate-spin"/> Checking / scheduling…</> : canRescheduleHostPickup || shipmentCancelledByShiprocket ? 'CONFIRM NEW PICKUP DATE' : 'Trigger Pickup & Label'}</button></>}
+                      {canHostDispatch && <><div className="basis-full rounded-xl border border-[#D5C5AA] bg-white/75 px-3 py-2 text-[11px] leading-5 text-[#5F4A34]"><b>Pack &amp; Seal First:</b> Clicking this button immediately books the courier for <b>same-day pickup (before 2:00 PM IST)</b> or <b>next-business-day pickup (after 2:00 PM IST)</b> based on Shiprocket&apos;s live slot engine. Click only when the box is sealed and ready for handover.</div><button type="button" onClick={() => triggerPickupAndLabel(o, s)} disabled={Boolean(pickupBusyId)} className="inline-flex items-center gap-2 rounded-full border border-[#B88746] px-4 py-2 text-[10px] font-bold uppercase tracking-wider text-[#815F2E] disabled:opacity-50">{pickupBusyId === pickupKey ? <><RefreshCw size={12} className="animate-spin"/> Booking pickup…</> : 'Mark Packed & Schedule Courier Pickup'}</button></>}
                     </div>
                     <div className="mt-3 border-t border-[#e6ddd1] pt-3"><b>Artist pickup location</b><p>{dash(s.artist_dispatch?.pickup_contact_name)} · {dash(s.artist_dispatch?.pickup_phone)}</p><p>{dash(s.artist_dispatch?.pickup_address)}, {dash(s.artist_dispatch?.pickup_landmark)}, {dash(s.artist_dispatch?.pickup_locality)}, {dash(s.artist_dispatch?.city)}, {dash(s.artist_dispatch?.state)} – {dash(s.artist_dispatch?.pickup_pincode)}</p><p>Shiprocket registered pickup: {dash(s.artist_dispatch?.pickup_location)}</p></div>
                     <div className="mt-3 border-t border-[#e6ddd1] pt-3"><b>Verified Artist bank / UPI details</b><p>{dash(s.payout_account?.account_holder_name)} · A/c {dash(s.payout_account?.bank_account_number || s.payout_account?.bank_account_number_masked)}</p><p>{dash(s.payout_account?.bank_name)} · {dash(s.payout_account?.branch_name)} · IFSC {dash(s.payout_account?.ifsc_code)}</p><p>UPI: {dash(s.payout_account?.upi_id)} · {s.payout_account?.verified_at ? 'IFSC verified' : 'Not verified'}</p></div>

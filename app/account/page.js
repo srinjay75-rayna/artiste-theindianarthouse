@@ -42,48 +42,32 @@ const money = (v) => new Intl.NumberFormat('en-IN', {
 function parseIstDateTime(value) {
   const raw = String(value ?? '').trim();
   if (!raw) return null;
+
+  // Legacy scans were parsed as UTC and then stored with +05:30. Remove that
+  // erroneous India offset before formatting the original scan wall-clock in IST.
+  const legacyDoubleOffset = raw.match(/^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2}:\d{2}(?:\.\d+)?)\+05:30$/i);
+  if (legacyDoubleOffset) {
+    const legacyInstant = new Date(`${legacyDoubleOffset[1]}T${legacyDoubleOffset[2]}+05:30`);
+    const normalized = new Date(legacyInstant.getTime() - (5.5 * 60 * 60 * 1000));
+    return Number.isFinite(normalized.getTime()) ? normalized : null;
+  }
+
   const zoneFree = /^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?$/.test(raw);
   const parsed = new Date(zoneFree ? `${raw.replace(' ', 'T')}+05:30` : raw);
   return Number.isFinite(parsed.getTime()) ? parsed : null;
 }
 
-function parseIstScanDateTime(value) {
-  const raw = String(value ?? '').trim();
-  if (!raw) return null;
-
-  // Some pre-fix scan rows were stored after the literal IST wall clock had
-  // already been shifted by +05:30 and then tagged with +05:30 again. Undo
-  // that extra offset only for these explicitly tagged legacy scan strings.
-  if (/\+05:30$/i.test(raw)) {
-    const parsed = new Date(raw);
-    if (Number.isFinite(parsed.getTime())) return new Date(parsed.getTime() - (330 * 60 * 1000));
-  }
-
-  return parseIstDateTime(raw);
-}
-
 function formatIstDateTime(value) {
-  const parsed = parseIstScanDateTime(value);
-  return parsed ? new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true }).format(parsed) : '—';
-}
-
-function isBuyerCancelledOrder(order = {}) {
-  const status = String(order.status || order.order_status || '').trim().toLowerCase();
-  const cancellationActor = String(order.cancellation_requested_by || order.cancelled_by || order.canceled_by || '').trim().toLowerCase();
-  return /cancelled|canceled/.test(status) || /buyer|customer|collector/.test(cancellationActor);
-}
-
-function customerFacingDispatchNote(value) {
-  const note = String(value || '').trim();
-  if (/previous shipment cancelled in shiprocket|shipment cancelled in shiprocket/i.test(note)) {
-    return 'Courier pickup is being rescheduled — updated AWB tracking and delivery date will appear shortly.';
-  }
-  return note;
+  const parsed = parseIstDateTime(value);
+  return parsed ? parsed.toLocaleString('en-IN', {
+    timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', year: 'numeric',
+    hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true,
+  }) : '—';
 }
 
 function formatPickupDate(value) {
   const raw = String(value ?? '').trim();
-  if (!raw) return 'Awaiting pickup confirmation';
+  if (!raw) return 'Awaiting real-time Shiprocket confirmation';
   const isoDate = raw.match(/^\d{4}-\d{2}-\d{2}$/);
   const parsed = isoDate ? new Date(`${raw}T00:00:00Z`) : parseIstDateTime(raw);
   return parsed && Number.isFinite(parsed.getTime())
@@ -103,31 +87,21 @@ function expectedPickupDate(shipment = {}) {
 
 function estimatedDeliveryLabel(shipment = {}) {
   if (isLocalCollection(shipment)) return 'Not applicable — local collection / delivery';
-  const explicit = shipment.estimated_delivery_date || shipment.expected_delivery_date || shipment.edd || shipment.delivery_eta_date;
-  if (explicit) return formatPickupDate(explicit);
-  const days = Number(shipment.estimated_delivery_days ?? shipment.delivery_days);
-  const pickup = String(shipment.pickup_scheduled_date || '').trim();
-  const match = pickup.match(/^(\d{4})-(\d{2})-(\d{2})$/);
-  if (match && Number.isFinite(days) && days > 0) {
-    const date = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]) + Math.ceil(days)));
-    return date.toLocaleDateString('en-IN', { timeZone: 'UTC', day: '2-digit', month: 'short', year: 'numeric' });
+  return shipment.edd ? formatPickupDate(shipment.edd) : 'Awaiting real-time Shiprocket confirmation';
+}
+
+function collectorDispatchNote(shipment = {}) {
+  const note = String(shipment.dispatch_note || shipment.shipment_note || '').trim();
+  if (/previous shipment cancelled in shiprocket|shipment cancelled in shiprocket|choose a new pickup date/i.test(note)) {
+    return 'Courier pickup is being rescheduled — updated AWB tracking and delivery date will appear shortly.';
   }
-  if (pickup) {
-    const pickupMatch = pickup.match(/^(\d{4})-(\d{2})-(\d{2})$/);
-    if (pickupMatch) {
-      const base = Date.UTC(Number(pickupMatch[1]), Number(pickupMatch[2]) - 1, Number(pickupMatch[3]));
-      const first = new Date(base + 86400000);
-      const second = new Date(base + 2 * 86400000);
-      const firstLabel = first.toLocaleDateString('en-IN', { timeZone: 'UTC', day: '2-digit', month: 'short' });
-      const secondLabel = second.toLocaleDateString('en-IN', { timeZone: 'UTC', day: '2-digit', month: 'short', year: 'numeric' });
-      const firstParts = firstLabel.split(' ');
-      const secondParts = secondLabel.split(' ');
-      return firstParts[1] === secondParts[1]
-        ? `${firstParts[0]}–${secondParts[0]} ${secondParts[1]} ${secondParts[2]}`
-        : `${firstLabel} – ${secondLabel}`;
-    }
-  }
-  return 'Awaiting courier estimate';
+  return note;
+}
+
+function isActivePaidOrder(order = {}) {
+  const status = String(order.status || '').trim().toLowerCase();
+  const fulfillment = String(order.fulfillment_status || '').trim().toLowerCase();
+  return status === 'paid' && !['cancelled', 'canceled'].includes(fulfillment);
 }
 
 function customerShipmentStatus(shipment = {}) {
@@ -300,16 +274,10 @@ export default function AccountPage() {
   }, [session?.user?.id, loadAccount]);
 
   async function refreshLiveTracking(order, shipment) {
-    const shipmentId = String(shipment && shipment !== order ? shipment?.id || '' : '').trim();
+    const shipmentId = String(shipment?.id || order?.id || '').trim();
     const orderId = String(order?.id || '').trim();
-    const shiprocketOrderId = String(shipment?.shiprocket_order_id || order?.shiprocket_order_id || '').trim();
-    const awb = String(shipment?.awb_code || order?.awb_code || order?.shiprocket_awb_code || '').trim();
-    if (!orderId || trackingSyncBusyId) return;
-    if (!shipmentId && !shiprocketOrderId && !awb) {
-      setError('Courier tracking will be available once an AWB or Shiprocket order ID has been assigned.');
-      return;
-    }
-    const busyKey = shipmentId || orderId;
+    if (!shipmentId || !orderId || trackingSyncBusyId) return;
+    const busyKey = shipmentId;
     setTrackingSyncBusyId(busyKey);
     setError('');
     setNotice('');
@@ -317,7 +285,7 @@ export default function AccountPage() {
       const response = await portalFetch('/api/shipping/sync-status', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ orderId, ...(shipmentId ? { shipmentId } : {}) }),
+        body: JSON.stringify({ orderId, shipmentId }),
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error || 'Could not refresh live courier tracking.');
@@ -594,7 +562,7 @@ export default function AccountPage() {
                               <p>
                                 AWB Tracking Number:{' '}
                                 <span className="break-all font-semibold">
-                                  {shipment.awb_code || order.awb_code || 'Assigning upon pickup'}
+                                  {shipment.awb_code || 'Assigning upon pickup'}
                                 </span>
                               </p>
                               <p>Expected Pickup Date: <b>{expectedPickupDate(shipment)}</b></p>
@@ -615,7 +583,7 @@ export default function AccountPage() {
                                   ))}</ol>
                                 </div>
                               )}
-                              {!isBuyerCancelledOrder(order) && <button type="button" onClick={() => refreshLiveTracking(order, shipment)} disabled={trackingSyncBusyId === String(shipment.id || order.id)} className="mt-2 inline-flex items-center gap-2 rounded-full border border-[#B88746] bg-white px-3 py-2 text-[10px] font-bold uppercase tracking-wider text-[#2F4239] disabled:opacity-50">{trackingSyncBusyId === String(shipment.id || order.id) ? <><RefreshCw size={12} className="animate-spin"/> Refreshing…</> : <><RefreshCw size={12}/> REFRESH LIVE TRACKING</>}</button>}
+                              {isActivePaidOrder(order) && !isLocalCollection(shipment) && <button type="button" onClick={() => refreshLiveTracking(order, shipment)} disabled={trackingSyncBusyId === String(shipment.id || order.id)} className="mt-2 inline-flex items-center gap-2 rounded-full border border-[#B88746] bg-white px-3 py-2 text-[10px] font-bold uppercase tracking-wider text-[#2F4239] disabled:opacity-50">{trackingSyncBusyId === String(shipment.id || order.id) ? <><RefreshCw size={12} className="animate-spin"/> Refreshing…</> : <><RefreshCw size={12}/> Refresh Live Tracking</>}</button>}
 
                               {Number(shipment.courier_id) === -102 && ['Studio pickup selected', 'Studio collection completed'].includes(shipment.shipment_status) && (
                                 <div className="mt-2 rounded-lg border border-[#D5C5AA] bg-white/70 p-2">
@@ -644,10 +612,8 @@ export default function AccountPage() {
                                 </div>
                               )}
 
-                              {(shipment.dispatch_note || shipment.shipment_note) && (
-                                <p className="mt-1 text-muted">
-                                  {customerFacingDispatchNote(shipment.dispatch_note || shipment.shipment_note)}
-                                </p>
+                              {collectorDispatchNote(shipment) && (
+                                <p className="mt-1 text-muted">{collectorDispatchNote(shipment)}</p>
                               )}
                             </div>
                           ))}
@@ -664,15 +630,15 @@ export default function AccountPage() {
                         <p>Latest Live Status: <b>{customerShipmentStatus(order)}</b></p>
                         {order.latest_scan_location && <p>Latest scan location: {order.latest_scan_location}{order.latest_scan_at ? ` · ${formatIstDateTime(order.latest_scan_at)}` : ''}</p>}
                         {(order.delivery_executive_name || order.delivery_executive_phone) && <p>Delivery executive: <b>{order.delivery_executive_name || 'Courier rider assigned'}</b>{order.delivery_executive_phone ? ` · ${order.delivery_executive_phone}` : ''}</p>}
-                        {(order.dispatch_note || order.shipment_note) && <p className="mt-1 text-amber-900">{customerFacingDispatchNote(order.dispatch_note || order.shipment_note)}</p>}
-                        {!isBuyerCancelledOrder(order) && <button type="button" onClick={() => refreshLiveTracking(order, order)} disabled={trackingSyncBusyId === String(order.id)} className="mt-2 inline-flex items-center gap-2 rounded-full border border-[#B88746] bg-white px-3 py-2 text-[10px] font-bold uppercase tracking-wider text-[#2F4239] disabled:opacity-50">{trackingSyncBusyId === String(order.id) ? <><RefreshCw size={12} className="animate-spin"/> Refreshing…</> : <><RefreshCw size={12}/> REFRESH LIVE TRACKING</>}</button>}
+                        {collectorDispatchNote(order) && <p className="mt-1 text-amber-900">{collectorDispatchNote(order)}</p>}
                         {Array.isArray(order.tracking_history) && order.tracking_history.length > 0 && <ol className="mt-2 grid gap-1.5">{order.tracking_history.slice(-5).reverse().map((scan, scanIndex) => <li key={`${scan?.timestamp || scan?.date || scanIndex}-${scan?.status || 'scan'}`} className="border-l-2 border-[#B88746]/50 pl-2"><b>{scan?.status || scan?.activity || 'Tracking update'}</b>{scan?.location ? ` · ${scan.location}` : ''}{scan?.timestamp ? <span className="block text-[10px] text-muted">{formatIstDateTime(scan.timestamp)}</span> : null}</li>)}</ol>}
+                        {isActivePaidOrder(order) && !isLocalCollection(order) && <button type="button" onClick={() => refreshLiveTracking(order, order)} disabled={trackingSyncBusyId === String(order.id)} className="mt-2 inline-flex items-center gap-2 rounded-full border border-[#B88746] bg-white px-3 py-2 text-[10px] font-bold uppercase tracking-wider text-[#2F4239] disabled:opacity-50">{trackingSyncBusyId === String(order.id) ? <><RefreshCw size={12} className="animate-spin"/> Refreshing…</> : <><RefreshCw size={12}/> Refresh Live Tracking</>}</button>}
                       </div>
                     )}
 
-                    {(order.dispatch_note || order.shipment_note) && (
+                    {collectorDispatchNote(order) && (
                       <p className="mt-3 text-xs text-muted">
-                        Shipping update: {customerFacingDispatchNote(order.dispatch_note || order.shipment_note)}
+                        Shipping update: {collectorDispatchNote(order)}
                       </p>
                     )}
                   </article>

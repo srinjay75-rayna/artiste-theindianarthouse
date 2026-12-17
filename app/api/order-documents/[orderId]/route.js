@@ -81,7 +81,7 @@ export async function GET(request, { params }) {
       }
     }
 
-    let shipmentQuery = supabase.from('order_shipments').select('id,artist_id,artist_name,pickup_contact_name,pickup_phone,pickup_address,pickup_landmark,pickup_locality,pickup_city,pickup_state,pickup_pincode,pickup_location,package_weight_kg,package_length_cm,package_breadth_cm,package_height_cm,courier_name,shipping_amount,shiprocket_order_id,shiprocket_shipment_id,awb_code,shipment_status,shipment_note,partner_packing_amount,pickup_not_before_at,pickup_scheduled_date,pickup_requested_at,items,group_index').eq('order_id', orderId).order('group_index', { ascending: true });
+    let shipmentQuery = supabase.from('order_shipments').select('id,artist_id,artist_name,pickup_contact_name,pickup_phone,pickup_address,pickup_landmark,pickup_locality,pickup_city,pickup_state,pickup_pincode,pickup_location,package_weight_kg,package_length_cm,package_breadth_cm,package_height_cm,courier_name,shipping_amount,shiprocket_order_id,shiprocket_shipment_id,awb_code,shipment_status,shipment_note,partner_packing_amount,pickup_scheduled_date,pickup_requested_at,items,group_index').eq('order_id', orderId).order('group_index', { ascending: true });
     if (role === 'artist') shipmentQuery = shipmentQuery.eq('artist_id', artistId);
     const { data: shipments, error: shipmentReadError } = await shipmentQuery;
     if (shipmentReadError) throw shipmentReadError;
@@ -223,7 +223,6 @@ export async function GET(request, { params }) {
         shipment_status: row.shipment_status,
         shipment_note: row.shipment_note,
         partner_packing_amount: Number(row.partner_packing_amount || 0),
-        pickup_not_before_at: row.pickup_not_before_at || null,
         pickup_scheduled_date: row.pickup_scheduled_date || null,
         items: Array.isArray(row.items) ? row.items : [],
       })),
