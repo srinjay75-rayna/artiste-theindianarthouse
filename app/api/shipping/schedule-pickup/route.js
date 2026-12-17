@@ -452,8 +452,12 @@ export async function POST(request) {
         pickup_operation_status: 'pickup_scheduled',
         tracking_status: 'Pickup Scheduled',
         shipment_status: 'Pickup Scheduled',
+        tracking_history: pickup.trackingHistory || [{ status: 'Pickup Scheduled', location: '', timestamp: pickup.latestScanAt || pickup.pickupRequestedAt, remarks: 'Pickup booking confirmed by Shiprocket.' }],
+        latest_scan_at: pickup.latestScanAt || pickup.pickupRequestedAt,
+        latest_scan_location: null,
         shipment_note: null,
         dispatch_note: null,
+        shiprocket_error: null,
       }).eq('id', shipment.id);
       if (pickupSaveError) {
         await supabase.from('order_shipments').update({ pickup_operation_status: 'uncertain', last_fulfillment_error: `Shiprocket pickup was accepted but local state could not be saved: ${pickupSaveError.message}`.slice(0, 1800) }).eq('id', shipment.id);
@@ -468,7 +472,11 @@ export async function POST(request) {
         courier_name: resolveCourierName(shipment.courier_name, order),
         tracking_status: 'Pickup Scheduled',
         shipment_status: 'Pickup Scheduled',
+        tracking_history: pickup.trackingHistory || [{ status: 'Pickup Scheduled', location: '', timestamp: pickup.latestScanAt || pickup.pickupRequestedAt, remarks: 'Pickup booking confirmed by Shiprocket.' }],
+        latest_scan_at: pickup.latestScanAt || pickup.pickupRequestedAt,
+        latest_scan_location: null,
         dispatch_note: null,
+        shiprocket_error: null,
         shipment_note: null,
       }).eq('id', order.id);
       if (orderSaveError) console.error('Shipment is scheduled, but order-level fulfillment summary could not be updated:', orderSaveError.message);
