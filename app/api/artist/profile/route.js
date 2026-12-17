@@ -55,24 +55,32 @@ export async function GET(request) {
       }
       payoutAccount = payout || null;
       if (creatorRole === 'Painter') {
-        const { data: artistShipments, error: artistShipmentsError } = await supabase.from('order_shipments')
-          .select('id,order_id,artist_id,artist_name,courier_id,courier_name,items,shiprocket_order_id,shiprocket_shipment_id,awb_code,tracking_url,shipment_status,shipment_note,pickup_scheduled_date,pickup_requested_at,packed_at,fulfillment_status,shipping_label_url,pickup_pincode,pickup_operation_status,last_fulfillment_error')
-          .eq('artist_id', artist.id).order('created_at', { ascending: false });
-        if (artistShipmentsError) throw artistShipmentsError;
-        const orderIds = [...new Set((artistShipments || []).map((row) => row.order_id).filter(Boolean))];
-        if (orderIds.length) {
-          const { data: relatedOrders, error: relatedOrdersError } = await supabase.from('orders')
-            .select('id,merchant_order_ref,status,paid_at,created_at,customer_name,buyer_name,painting_title')
-            .in('id', orderIds);
-          if (relatedOrdersError) throw relatedOrdersError;
-          const orderById = new Map((relatedOrders || []).map((row) => [String(row.id), row]));
-          fulfilmentOrders = (artistShipments || []).filter((shipment) => {
-            const related = orderById.get(String(shipment.order_id));
-            return related && String(related.status || '').toLowerCase() === 'paid'
-              && Number(shipment.courier_id) >= 0
-              && Array.isArray(shipment.items)
-              && shipment.items.some((item) => item?.category !== 'Photography' && item?.print_lab_managed !== true && item?.packing_mode !== 'partner');
-          }).map((shipment) => ({ ...shipment, order: orderById.get(String(shipment.order_id)) }));
+        // Dispatch cards are supplemental to the Artist Portal. A missing
+        // migration column, transient Supabase error, or malformed shipment
+        // must never turn an otherwise valid Artist login into a 401/logout.
+        try {
+          const { data: artistShipments, error: artistShipmentsError } = await supabase.from('order_shipments')
+            .select('id,order_id,artist_id,artist_name,courier_id,courier_name,items,shiprocket_order_id,shiprocket_shipment_id,awb_code,tracking_url,shipment_status,shipment_note,pickup_scheduled_date,pickup_requested_at,packed_at,fulfillment_status,shipping_label_url,pickup_pincode,pickup_operation_status,last_fulfillment_error')
+            .eq('artist_id', artist.id).order('created_at', { ascending: false });
+          if (artistShipmentsError) throw artistShipmentsError;
+          const orderIds = [...new Set((artistShipments || []).map((row) => row.order_id).filter(Boolean))];
+          if (orderIds.length) {
+            const { data: relatedOrders, error: relatedOrdersError } = await supabase.from('orders')
+              .select('id,merchant_order_ref,status,paid_at,created_at,customer_name,buyer_name,painting_title')
+              .in('id', orderIds);
+            if (relatedOrdersError) throw relatedOrdersError;
+            const orderById = new Map((relatedOrders || []).map((row) => [String(row.id), row]));
+            fulfilmentOrders = (artistShipments || []).filter((shipment) => {
+              const related = orderById.get(String(shipment.order_id));
+              return related && String(related.status || '').toLowerCase() === 'paid'
+                && Number(shipment.courier_id) >= 0
+                && Array.isArray(shipment.items)
+                && shipment.items.some((item) => item?.category !== 'Photography' && item?.print_lab_managed !== true && item?.packing_mode !== 'partner');
+            }).map((shipment) => ({ ...shipment, order: orderById.get(String(shipment.order_id)) }));
+          }
+        } catch (dispatchLoadError) {
+          console.error('[Artist Portal] Optional dispatch-order load failed:', dispatchLoadError?.message || dispatchLoadError);
+          fulfilmentOrders = [];
         }
       }
       application = await getLatestArtistApplication(supabase, artist.id);
