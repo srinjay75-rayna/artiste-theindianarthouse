@@ -1,0 +1,1 @@
+ALTER TABLE IF EXISTS public.orders ALTER COLUMN courier_name DROP NOT NULL;

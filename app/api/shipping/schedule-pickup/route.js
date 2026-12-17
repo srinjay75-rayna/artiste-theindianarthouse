@@ -23,6 +23,14 @@ const clean = (value) => String(value ?? '').trim();
 const scheduledStates = new Set(['pickup_scheduled', 'shipped', 'delivered']);
 const lower = (value) => clean(value).toLowerCase();
 
+function resolveCourierName(shiprocketAssignedCourierName, existingOrder) {
+  return clean(shiprocketAssignedCourierName)
+    || clean(existingOrder?.courier_name)
+    || clean(existingOrder?.selected_courier)
+    || clean(existingOrder?.shipping_courier)
+    || 'Shiprocket Courier';
+}
+
 function smtpTransport() {
   const host = process.env.SMTP_HOST;
   const port = Number(process.env.SMTP_PORT || 587);
@@ -196,6 +204,7 @@ export async function POST(request) {
     if (!orderId || !shipmentId) return NextResponse.json({ error: 'Order ID and shipment ID are required.' }, { status: 400 });
     const supabase = requireServiceRole();
     let { order, shipment } = await loadOrderAndShipment(supabase, orderId, shipmentId);
+    shipment = { ...shipment, courier_name: resolveCourierName(shipment.courier_name, order) };
     if (lower(order.status) === 'cancelled' || lower(order.fulfillment_status) === 'cancelled' || order.cancellation_claimed_at) {
       return NextResponse.json({ error: 'This order has been cancelled by the collector and must not be dispatched.' }, { status: 409 });
     }
@@ -368,9 +377,10 @@ export async function POST(request) {
             return NextResponse.json({ error: uncertain ? 'Shiprocket did not confirm the AWB request. Check Shiprocket before retrying to avoid a duplicate assignment.' : error.message }, { status: 502 });
           }
           const trackingUrl = `https://shiprocket.co/tracking/${encodeURIComponent(assigned.awbCode)}`;
+          const assignedCourierName = resolveCourierName(assigned?.courierName, order);
           const { error: awbSaveError } = await supabase.from('order_shipments').update({
             courier_id: selectedCourierId,
-            courier_name: assigned.courierName || shipment.courier_name,
+            courier_name: assignedCourierName,
             awb_code: assigned.awbCode,
             tracking_url: trackingUrl,
             pickup_operation_status: 'awb_assigned',
@@ -380,7 +390,7 @@ export async function POST(request) {
             await supabase.from('order_shipments').update({ pickup_operation_status: 'uncertain', last_fulfillment_error: `AWB ${assigned.awbCode} was assigned but could not be saved: ${awbSaveError.message}`.slice(0, 1800) }).eq('id', shipment.id);
             return NextResponse.json({ error: 'Shiprocket assigned an AWB, but the database did not confirm the save. Host verification is required before retrying.' }, { status: 503 });
           }
-          shipment = { ...shipment, courier_id: selectedCourierId, courier_name: assigned.courierName || shipment.courier_name, awb_code: assigned.awbCode, tracking_url: trackingUrl, pickup_operation_status: 'awb_assigned' };
+          shipment = { ...shipment, courier_id: selectedCourierId, courier_name: assignedCourierName, awb_code: assigned.awbCode, tracking_url: trackingUrl, pickup_operation_status: 'awb_assigned' };
       }
 
       if (!alreadyScheduled) {
@@ -419,7 +429,7 @@ export async function POST(request) {
         pickup_scheduled_date: pickup.pickupScheduledDate,
         awb_code: shipment.awb_code,
         shiprocket_awb_code: shipment.awb_code,
-        courier_name: shipment.courier_name,
+        courier_name: resolveCourierName(shipment.courier_name, order),
       }).eq('id', order.id);
       if (orderSaveError) console.error('Shipment is scheduled, but order-level fulfillment summary could not be updated:', orderSaveError.message);
       shipment = { ...shipment, pickup_requested_at: pickup.pickupRequestedAt, pickup_scheduled_date: pickup.pickupScheduledDate, packed_at: shipment.packed_at || bookedAt, fulfillment_status: 'pickup_scheduled', pickup_operation_status: 'pickup_scheduled' };
