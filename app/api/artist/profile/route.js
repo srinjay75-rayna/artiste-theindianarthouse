@@ -65,7 +65,7 @@ export async function GET(request) {
         // must never turn an otherwise valid Artist login into a 401/logout.
         try {
           const { data: artistShipments, error: artistShipmentsError } = await supabase.from('order_shipments')
-            .select('id,order_id,artist_id,artist_name,courier_id,courier_name,items,shiprocket_order_id,shiprocket_shipment_id,awb_code,tracking_url,shipment_status,shipment_note,pickup_scheduled_date,pickup_requested_at,packed_at,fulfillment_status,shipping_label_url,pickup_pincode,pickup_operation_status,last_fulfillment_error')
+            .select('id,order_id,artist_id,artist_name,courier_id,courier_name,items,shiprocket_order_id,shiprocket_shipment_id,awb_code,tracking_url,shipment_status,shipment_note,tracking_status,latest_scan_location,latest_scan_at,dispatch_note,pickup_scheduled_date,pickup_requested_at,packed_at,fulfillment_status,shipping_label_url,pickup_pincode,pickup_operation_status,last_fulfillment_error')
             .eq('artist_id', artist.id).order('created_at', { ascending: false });
           if (artistShipmentsError) throw artistShipmentsError;
           const orderIds = [...new Set((artistShipments || []).map((row) => row.order_id).filter(Boolean))];

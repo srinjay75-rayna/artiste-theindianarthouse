@@ -48,7 +48,6 @@ export default function AccountPage() {
   const [orders, setOrders] = useState([]);
   const [busy, setBusy] = useState(false);
   const [collectionBusyId, setCollectionBusyId] = useState('');
-  const [cancelBusyId, setCancelBusyId] = useState('');
   const [editingAddress, setEditingAddress] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -208,29 +207,6 @@ export default function AccountPage() {
       await loadAccount(session);
     } catch (confirmError) { setError(confirmError.message || 'Could not confirm your collection.'); }
     finally { setCollectionBusyId(''); }
-  }
-
-  async function cancelOrder(order) {
-    if (!order?.id || cancelBusyId) return;
-    const confirmed = window.confirm('Cancel this order before packing begins? Your full order amount will be refunded to your original payment method within 5–7 business days. Once packing or production begins, cancellation is no longer available.');
-    if (!confirmed) return;
-    setCancelBusyId(String(order.id));
-    setError('');
-    setNotice('');
-    try {
-      const response = await portalFetch('/api/orders/cancel', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ orderId: order.id }),
-      });
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(data.error || 'Could not cancel this order.');
-      setNotice(data.message || 'Order cancelled. Your full refund is due within 5–7 business days.');
-      await loadAccount(session);
-    } catch (cancelError) {
-      setError(cancelError.message || 'Could not cancel this order.');
-    } finally {
-      setCancelBusyId('');
-    }
   }
 
   async function save(event) {
@@ -461,15 +437,6 @@ export default function AccountPage() {
                         </p>
                       </div>
                     </div>
-                    {String(order.fulfillment_status || '').toLowerCase() === 'cancelled' || String(order.status || '').toLowerCase() === 'cancelled' ? (
-                      <p className="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs font-semibold text-amber-900">Cancelled by Collector — Refund Due. The full refund is to be returned to the original payment method within 5–7 business days.</p>
-                    ) : String(order.fulfillment_status || '').toLowerCase() === 'in_production' || (order.shipments || []).some((shipment) => String(shipment.fulfillment_status || '').toLowerCase() === 'in_production') ? (
-                      <p className="mt-4 rounded-xl border border-[#D5C5AA] bg-white/70 p-3 text-xs leading-5 text-[#2F4239]">In production — this fine-art photography edition is being custom-printed to the collector’s selected specifications. Per gallery policy, it can no longer be cancelled or returned.</p>
-                    ) : (order.shipments || []).some((shipment) => shipment.packed_at || shipment.pickup_requested_at || ['pickup_scheduled','packed','shipped','delivered'].includes(String(shipment.fulfillment_status || '').toLowerCase())) ? (
-                      <p className="mt-4 rounded-xl border border-[#D5C5AA] bg-white/70 p-3 text-xs leading-5 text-[#2F4239]">Packed &amp; scheduled for courier pickup ({(order.shipments || []).filter((shipment) => shipment.packed_at || shipment.pickup_requested_at || ['pickup_scheduled','packed','shipped','delivered'].includes(String(shipment.fulfillment_status || '').toLowerCase())).map((shipment) => `${shipment.courier_name || 'Courier'} · AWB: ${shipment.awb_code || 'Assigned'}`).join('; ')}) — per gallery policy, artworks cannot be cancelled once packed.</p>
-                    ) : String(order.status || '').toLowerCase() === 'paid' && ['awaiting_packing','in_preparation','in preparation'].includes(String(order.fulfillment_status || 'awaiting_packing').toLowerCase()) && (order.shipments || []).every((shipment) => !shipment.packed_at && !shipment.pickup_requested_at && ['awaiting_packing','in_preparation','in preparation'].includes(String(shipment.fulfillment_status || 'awaiting_packing').toLowerCase())) ? (
-                      <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#D5C5AA] bg-white/70 p-3"><p className="text-xs leading-5 text-muted"><b className="text-ink">Awaiting Packing / In Preparation.</b> Cancellation remains available until the Artist or production partner marks the order packed.</p><button type="button" onClick={() => cancelOrder(order)} disabled={Boolean(cancelBusyId)} className="rounded-full border border-[#8b4c3e] px-4 py-2 text-[10px] font-bold uppercase tracking-wider text-[#8b4c3e] disabled:opacity-50">{cancelBusyId === String(order.id) ? 'Cancelling…' : 'Cancel Order'}</button></div>
-                    ) : null}
 
                     {order.shipments?.length ? (
                       <div className="mt-4 border-t border-[#eee6db] pt-4">
@@ -500,9 +467,11 @@ export default function AccountPage() {
                               </p>
 
                               <p>
-                                Shipment status: {shipment.shipment_status || 'Processing'}
+                                Shipment status: {shipment.tracking_status || shipment.shipment_status || 'Processing'}
                               </p>
-                              {shipment.shipping_label_url && <a className="mt-2 inline-flex font-semibold text-clay underline" href={shipment.shipping_label_url} target="_blank" rel="noreferrer">Download Shipping Label (PDF)</a>}
+                              {shipment.latest_scan_location && (
+                                <p className="mt-1">Latest scan: {shipment.latest_scan_location}{shipment.latest_scan_at ? ` · ${new Date(shipment.latest_scan_at).toLocaleString('en-IN')}` : ''}</p>
+                              )}
 
                               {Number(shipment.courier_id) === -102 && ['Studio pickup selected', 'Studio collection completed'].includes(shipment.shipment_status) && (
                                 <div className="mt-2 rounded-lg border border-[#D5C5AA] bg-white/70 p-2">
@@ -531,9 +500,9 @@ export default function AccountPage() {
                                 </div>
                               )}
 
-                              {shipment.shipment_note && (
+                              {(shipment.dispatch_note || shipment.shipment_note) && (
                                 <p className="mt-1 text-muted">
-                                  {shipment.shipment_note}
+                                  {shipment.dispatch_note || shipment.shipment_note}
                                 </p>
                               )}
                             </div>
@@ -560,9 +529,9 @@ export default function AccountPage() {
                       </div>
                     )}
 
-                    {order.shipment_note && (
+                    {(order.dispatch_note || order.shipment_note) && (
                       <p className="mt-3 text-xs text-muted">
-                        Shipping update: {order.shipment_note}
+                        Shipping update: {order.dispatch_note || order.shipment_note}
                       </p>
                     )}
                   </article>

@@ -20,7 +20,7 @@ export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 const clean = (value) => String(value ?? '').trim();
-const scheduledStates = new Set(['pickup_scheduled', 'shipped', 'delivered']);
+const scheduledStates = new Set(['pickup_scheduled', 'shipped', 'in_transit', 'delivered']);
 const lower = (value) => clean(value).toLowerCase();
 
 function resolveCourierName(shiprocketAssignedCourierName, existingOrder) {
@@ -194,6 +194,40 @@ async function saveDocuments(supabase, orderId, shipmentId, docs) {
   }
 }
 
+export async function GET(request) {
+  try {
+    const url = new URL(request.url);
+    const orderId = clean(url.searchParams.get('orderId'));
+    const shipmentId = clean(url.searchParams.get('shipmentId'));
+    const token = clean(url.searchParams.get('token'));
+    if (!orderId || !shipmentId || !token) return NextResponse.json({ error: 'The signed dispatch link is incomplete.' }, { status: 400 });
+    const supabase = requireServiceRole();
+    const { order, shipment } = await loadOrderAndShipment(supabase, orderId, shipmentId);
+    if (lower(order.status) !== 'paid' || !order.paid_at || !verifyReadyPickupToken(order.id, shipment.id, order.paid_at, token)) {
+      return NextResponse.json({ error: 'This production dispatch link is invalid or no longer available.' }, { status: 401 });
+    }
+    const items = Array.isArray(shipment.items) ? shipment.items : [];
+    const titles = items.map((item) => clean(item?.title || item?.painting_title || item?.name)).filter(Boolean);
+    const sizes = items.map((item) => clean(item?.dimensions || item?.print_size || item?.frame_size || item?.selected_size)).filter(Boolean);
+    return NextResponse.json({
+      ok: true,
+      order_id: order.id,
+      order_ref: order.merchant_order_ref || order.id,
+      shipment_id: shipment.id,
+      artwork_title: titles.join(' · ') || clean(order.painting_title) || 'Artwork production order',
+      artwork_size: sizes.join(' · ') || 'Refer to the order specification',
+      courier_name: clean(shipment.courier_name || order.courier_name || order.selected_courier || order.shipping_courier || 'Selected Shiprocket Courier'),
+      awb_code: shipment.awb_code || null,
+      shipping_label_url: shipment.shipping_label_url || null,
+      fulfillment_status: shipment.fulfillment_status || order.fulfillment_status || 'awaiting_packing',
+      pickup_scheduled_date: shipment.pickup_scheduled_date || order.pickup_scheduled_date || null,
+    });
+  } catch (error) {
+    console.error('Signed dispatch details could not be loaded:', error?.message || error);
+    return NextResponse.json({ error: 'Could not load the production dispatch details.' }, { status: 500 });
+  }
+}
+
 export async function POST(request) {
   let claimedShipmentId = '';
   try {
@@ -201,6 +235,8 @@ export async function POST(request) {
     const orderId = clean(body.orderId);
     const shipmentId = clean(body.shipmentId);
     const token = clean(body.token);
+    const selectedPickupDate = clean(body.pickup_date || body.pickupDate);
+    if (selectedPickupDate && !/^\d{4}-\d{2}-\d{2}$/.test(selectedPickupDate)) return NextResponse.json({ error: 'Choose a valid pickup date.' }, { status: 400 });
     if (!orderId || !shipmentId) return NextResponse.json({ error: 'Order ID and shipment ID are required.' }, { status: 400 });
     const supabase = requireServiceRole();
     let { order, shipment } = await loadOrderAndShipment(supabase, orderId, shipmentId);
@@ -403,7 +439,7 @@ export async function POST(request) {
       const pickupNotBeforeAt = getNextBusinessPickupAt(new Date().toISOString());
       let pickup;
       try {
-        pickup = await requestShiprocketPickup(shiprocketShipmentId, pickupNotBeforeAt, null, order.paid_at || order.created_at);
+        pickup = await requestShiprocketPickup(shiprocketShipmentId, pickupNotBeforeAt, selectedPickupDate || null, order.paid_at || order.created_at);
       } catch (error) {
         const uncertain = !error?.status || error.status === 408 || error.status === 409 || error.status >= 500 || /timeout|network|fetch failed|socket|aborted/i.test(error.message);
         await supabase.from('order_shipments').update({ pickup_operation_status: uncertain ? 'uncertain' : 'awb_assigned', last_fulfillment_error: error.message.slice(0, 1800) }).eq('id', shipment.id);

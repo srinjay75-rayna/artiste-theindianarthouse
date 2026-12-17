@@ -70,6 +70,26 @@ const money = (value) => new Intl.NumberFormat('en-IN', {
   maximumFractionDigits: 2,
 }).format(Number(value || 0));
 
+function getPickupDateChoices() {
+  const now = new Date();
+  const parts = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23' }).formatToParts(now);
+  const fields = Object.fromEntries(parts.filter((part) => part.type !== 'literal').map((part) => [part.type, part.value]));
+  const base = Date.UTC(Number(fields.year), Number(fields.month) - 1, Number(fields.day));
+  return ['Today', 'Tomorrow', 'Day After'].map((label, index) => {
+    const value = new Date(base + index * 86400000).toISOString().slice(0, 10);
+    const dateLabel = new Intl.DateTimeFormat('en-IN', { timeZone: 'UTC', day: '2-digit', month: 'short', year: 'numeric' }).format(new Date(`${value}T00:00:00Z`));
+    return { value, label: `${label} — ${dateLabel}` };
+  });
+}
+
+function getDefaultPickupDate() {
+  const now = new Date();
+  const parts = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', hourCycle: 'h23' }).formatToParts(now);
+  const hour = Number(parts.find((part) => part.type === 'hour')?.value || 0);
+  const choices = getPickupDateChoices();
+  return choices[hour >= 14 ? 1 : 0]?.value || choices[0]?.value || '';
+}
+
 const emptyPickup = {
   full_name: '',
   phone: '',
@@ -253,6 +273,8 @@ export default function ArtistPage() {
   const [fulfilmentOrders, setFulfilmentOrders] = useState([]);
   const [ordersExpanded, setOrdersExpanded] = useState(false);
   const [packingBusyId, setPackingBusyId] = useState('');
+  const [pickupDateByShipment, setPickupDateByShipment] = useState({});
+  const [trackingSyncBusyId, setTrackingSyncBusyId] = useState('');
   const [achievements, setAchievements] = useState([]);
   const [achievementForm, setAchievementForm] = useState({ title: '', year: String(new Date().getFullYear()), description: '' });
   const [achievementPhotos, setAchievementPhotos] = useState([]);
@@ -444,7 +466,7 @@ export default function ArtistPage() {
       const result = await api('/api/shipping/schedule-pickup', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ orderId, shipmentId: id }),
+        body: JSON.stringify({ orderId, shipmentId: id, pickup_date: pickupDateByShipment[id] || getDefaultPickupDate() }),
       });
       setFulfilmentOrders((current) => current.map((row) => String(row.id) === id ? { ...row, ...result, fulfillment_status: result.fulfillment_status || 'pickup_scheduled', packed_at: result.packed_at || new Date().toISOString(), awb_code: result.awb_code, courier_name: result.courier_name, pickup_scheduled_date: result.pickup_scheduled_date, shipping_label_url: result.shipping_label_url } : row));
       setNotice('Packed status saved. The selected courier pickup has been scheduled.');
@@ -453,6 +475,29 @@ export default function ArtistPage() {
       setError(dispatchError.message || 'Could not schedule the courier pickup.');
     } finally {
       setPackingBusyId('');
+    }
+  }
+
+  async function syncArtistShipment(shipment) {
+    const id = String(shipment?.id || '').trim();
+    const orderId = String(shipment?.order_id || '').trim();
+    if (!id || !orderId || !shipment?.awb_code || trackingSyncBusyId) return;
+    setTrackingSyncBusyId(id);
+    setError('');
+    setNotice('');
+    try {
+      const result = await api('/api/shipping/sync-status', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ orderId, shipmentId: id }),
+      });
+      setFulfilmentOrders((current) => current.map((row) => String(row.id) === id ? { ...row, ...result } : row));
+      setNotice('Live Shiprocket status refreshed.');
+      await loadArtistStudio(false);
+    } catch (syncError) {
+      setError(syncError.message || 'Could not refresh live courier status.');
+    } finally {
+      setTrackingSyncBusyId('');
     }
   }
 
@@ -1409,13 +1454,22 @@ export default function ArtistPage() {
     <main className="paper-grain min-h-screen px-5 py-8 md:px-10">
       <div className="mx-auto w-full max-w-[1600px] px-4 sm:px-8 lg:px-12">
 
-        <div className="mb-8 flex justify-end">
-          <a
-            href="/#gallery"
-            className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-clay"
-          >
-            <ArrowLeft size={14} />
-            Back to Collection
+        <div className="mb-8 flex flex-wrap items-center justify-between gap-3">
+          {session && (artist?.creator_role || sessionCreatorRole) !== 'Photographer' ? (
+            <button
+              type="button"
+              aria-expanded={ordersExpanded}
+              aria-controls="packing-courier-pickup"
+              onClick={() => setOrdersExpanded((current) => !current)}
+              className="inline-flex items-center gap-2 rounded-full border border-[#B88746]/55 bg-white/85 px-4 py-2 text-xs font-bold uppercase tracking-wider text-[#2F4239] shadow-sm transition hover:bg-[#F5EAD5]"
+            >
+              Orders ({pendingPackingOrderCount} Pending)
+              {pendingPackingOrderCount > 0 && <span className="inline-flex min-w-5 items-center justify-center rounded-full bg-[#B88746] px-1.5 py-0.5 text-[10px] font-bold text-white">{pendingPackingOrderCount}</span>}
+              <span aria-hidden="true">{ordersExpanded ? '−' : '+'}</span>
+            </button>
+          ) : <span />}
+          <a href="/#gallery" className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-clay">
+            <ArrowLeft size={14} /> Back to Collection
           </a>
         </div>
 
@@ -3070,28 +3124,8 @@ export default function ArtistPage() {
               </>
             )}
 
-            {(artist?.creator_role || sessionCreatorRole) !== 'Photographer' && (
-              <div className="mt-4">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <button
-                    type="button"
-                    aria-expanded={ordersExpanded}
-                    aria-controls="packing-courier-pickup"
-                    onClick={() => setOrdersExpanded((current) => !current)}
-                    className="inline-flex items-center gap-2 rounded-full border border-[#B88746]/55 bg-white/75 px-4 py-2 text-xs font-bold uppercase tracking-wider text-[#2F4239] transition hover:bg-[#F5EAD5]"
-                  >
-                    Orders ({pendingPackingOrderCount} Pending)
-                    {pendingPackingOrderCount > 0 && (
-                      <span className="inline-flex min-w-5 items-center justify-center rounded-full bg-[#B88746] px-1.5 py-0.5 text-[10px] font-bold text-white">
-                        {pendingPackingOrderCount}
-                      </span>
-                    )}
-                    <span aria-hidden="true">{ordersExpanded ? '−' : '+'}</span>
-                  </button>
-                  {ordersExpanded && <span className="text-[10px] uppercase tracking-wider text-muted">Paid orders · Packing &amp; courier pickup</span>}
-                </div>
-                {ordersExpanded && (
-                  <ArtistOrdersErrorBoundary key={sessionUserId}>
+            {(artist?.creator_role || sessionCreatorRole) !== 'Photographer' && ordersExpanded && (
+              <ArtistOrdersErrorBoundary key={sessionUserId}>
                     <section id="packing-courier-pickup" className="mt-4 scroll-mt-6 rounded-2xl border border-[#D5C5AA] bg-[#F9F4EA] p-5">
                       <p className="eyebrow">Paid orders · Dispatch action</p>
                       <div className="mt-1 flex flex-wrap items-center gap-3">
@@ -3110,19 +3144,20 @@ export default function ArtistPage() {
                             const rawDate = order.paid_at || order.created_at || null;
                             const parsedDate = rawDate ? new Date(rawDate) : null;
                             const dateLabel = parsedDate && Number.isFinite(parsedDate.getTime()) ? parsedDate.toLocaleDateString('en-IN') : 'Date unavailable';
-                            const ready = String(shipment?.fulfillment_status || '').toLowerCase() === 'pickup_scheduled' || Boolean(shipment?.pickup_requested_at);
+                            const ready = ['pickup_scheduled', 'shipped', 'in_transit', 'delivered'].includes(String(shipment?.fulfillment_status || '').toLowerCase()) || Boolean(shipment?.pickup_requested_at);
                             const dispatchStarted = Boolean(shipment?.packed_at) && !ready;
                             const hasOrderRef = Boolean(String(shipment?.order_id || '').trim());
                             const orderTitle = String(order.merchant_order_ref || order.painting_title || 'Artwork order');
                             const rowKey = String(shipment?.id || `${shipment?.order_id || 'order'}-${index}`);
-                            const dispatchError = shipment?.last_fulfillment_error || shipment?.shipment_note || '';
+                            const dispatchError = shipment?.dispatch_note || shipment?.last_fulfillment_error || shipment?.shipment_note || '';
                             return <article key={rowKey} className="rounded-xl border border-[#dfd1bd] bg-white/70 p-4">
                               <div className="flex flex-wrap items-start justify-between gap-3">
                                 <div className="min-w-0"><b className="font-display text-lg">{orderTitle}</b><p className="mt-1 text-xs text-muted">{itemTitles || 'Original painting'} · {dateLabel}</p><p className="mt-1 text-xs">Collector-selected courier: <b>{shipment?.courier_name || 'Selected at checkout'}</b></p></div>
                                 <span className="pill">{ready ? 'Pickup Scheduled' : dispatchStarted ? 'Packed · Pickup pending' : 'Awaiting Packing'}</span>
                               </div>
                               {dispatchError && <p className="mt-2 break-words rounded-lg bg-amber-50 px-3 py-2 text-[11px] text-amber-900">Dispatch note: {String(dispatchError)}</p>}
-                              {ready ? <div className="mt-3 grid gap-2 text-xs sm:grid-cols-2"><p>Courier: <b>{shipment?.courier_name || '—'}</b></p><p>AWB: <b className="break-all">{shipment?.awb_code || 'Assigned'}</b></p><p>Scheduled pickup: <b>{shipment?.pickup_scheduled_date || 'Date recorded by Shiprocket'}</b></p>{shipment?.shipping_label_url ? <a href={shipment.shipping_label_url} target="_blank" rel="noreferrer" className="btn-primary inline-flex items-center justify-center">Download / Print Shipping Label (PDF)</a> : <button type="button" onClick={() => scheduleArtistShipment(shipment)} disabled={Boolean(packingBusyId) || !hasOrderRef} className="btn-primary inline-flex items-center justify-center gap-2 disabled:opacity-60">{packingBusyId === String(shipment?.id || '') ? 'Retrieving label…' : 'Retrieve Shipping Label'}</button>}</div> : <button type="button" onClick={() => scheduleArtistShipment(shipment)} disabled={Boolean(packingBusyId) || !hasOrderRef || shipment?.pickup_operation_status === 'uncertain'} className="btn-primary mt-4 inline-flex items-center gap-2 disabled:opacity-60">{packingBusyId === String(shipment?.id || '') ? 'Scheduling pickup…' : shipment?.pickup_operation_status === 'uncertain' ? 'Pickup verification required — contact Host' : dispatchStarted ? 'Retry Courier Pickup & Label' : 'Mark Packed & Schedule Courier Pickup'}</button>}
+                              {shipment?.awb_code && <div className="mt-3 flex flex-wrap items-center gap-2"><button type="button" onClick={() => syncArtistShipment(shipment)} disabled={trackingSyncBusyId === String(shipment?.id || '')} className="rounded-full border border-[#B88746]/60 bg-white px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-[#2F4239] disabled:opacity-50">{trackingSyncBusyId === String(shipment?.id || '') ? 'Syncing…' : 'Sync Live Status'}</button>{shipment?.latest_scan_location && <span className="text-[10px] text-muted">Latest scan: {shipment.latest_scan_location}{shipment?.latest_scan_at ? ` · ${new Date(shipment.latest_scan_at).toLocaleString('en-IN')}` : ''}</span>}</div>}
+                              {ready ? <div className="mt-3 grid gap-2 text-xs sm:grid-cols-2"><p>Courier: <b>{shipment?.courier_name || '—'}</b></p><p>AWB: <b className="break-all">{shipment?.awb_code || 'Assigned'}</b></p><p>Tracking status: <b>{shipment?.tracking_status || shipment?.shipment_status || 'Pickup scheduled'}</b></p><p>Scheduled pickup: <b>{shipment?.pickup_scheduled_date || 'Date recorded by Shiprocket'}</b></p>{shipment?.shipping_label_url ? <a href={shipment.shipping_label_url} target="_blank" rel="noreferrer" className="btn-primary inline-flex items-center justify-center">Download / Print Shipping Label (PDF)</a> : <button type="button" onClick={() => scheduleArtistShipment(shipment)} disabled={Boolean(packingBusyId) || !hasOrderRef} className="btn-primary inline-flex items-center justify-center gap-2 disabled:opacity-60">{packingBusyId === String(shipment?.id || '') ? 'Retrieving label…' : 'Retrieve Shipping Label'}</button>}</div> : <div className="mt-4 flex flex-wrap items-end gap-3"><label className="text-[10px] font-bold uppercase tracking-wider text-[#6C5947]">Pickup Date<select className="field mt-1 min-w-52" value={pickupDateByShipment[String(shipment?.id || '')] || getDefaultPickupDate()} onChange={(event) => setPickupDateByShipment((current) => ({ ...current, [String(shipment?.id || '')]: event.target.value }))}>{getPickupDateChoices().map((choice) => <option key={choice.value} value={choice.value}>{choice.label}</option>)}</select></label><button type="button" onClick={() => scheduleArtistShipment(shipment)} disabled={Boolean(packingBusyId) || !hasOrderRef || shipment?.pickup_operation_status === 'uncertain'} className="btn-primary inline-flex items-center gap-2 disabled:opacity-60">{packingBusyId === String(shipment?.id || '') ? 'Scheduling pickup…' : shipment?.pickup_operation_status === 'uncertain' ? 'Pickup verification required — contact Host' : dispatchStarted ? 'Retry Courier Pickup & Label' : 'Mark Packed & Schedule Courier Pickup'}</button></div>}
                             </article>;
                           })}
                         </div>
@@ -3130,10 +3165,9 @@ export default function ArtistPage() {
                         <p className="mt-4 rounded-xl border border-dashed border-[#D5C5AA] bg-white/60 p-4 text-sm text-muted">No paid orders are currently available in your studio.</p>
                       )}
                     </section>
-                  </ArtistOrdersErrorBoundary>
-                )}
-              </div>
+              </ArtistOrdersErrorBoundary>
             )}
+
           </>
         )}
 
