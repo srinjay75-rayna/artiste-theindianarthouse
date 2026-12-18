@@ -108,7 +108,13 @@ function expectedPickupWindow(shipment = {}) {
 }
 function expectedPickupDate(shipment = {}) {
   if (isLocalCollection(shipment)) return 'Not applicable — arranged by appointment';
-  return formatPickupDate(shipment.pickup_scheduled_date || pickupDateFromTrackingHistory(shipment));
+  const status = String(shipment.tracking_status || shipment.shipment_status || '').trim();
+  const currentStatusDate = /pickup generated|pickup scheduled/i.test(status) ? shipment.latest_scan_at : '';
+  return formatPickupDate(shipment.pickup_scheduled_date || pickupDateFromTrackingHistory(shipment) || currentStatusDate);
+}
+
+function isOutForDelivery(shipment = {}) {
+  return /out for delivery|\bofd\b/i.test(String(shipment.tracking_status || shipment.shipment_status || ''));
 }
 
 function estimatedDeliveryLabel(shipment = {}) {
@@ -595,19 +601,20 @@ export default function AccountPage() {
                               <p>Expected Pickup Window: <b>{expectedPickupWindow(shipment)}</b></p>
                               <p>Estimated Delivery Date (EDD): <b>{estimatedDeliveryLabel(shipment)}</b></p>
                               <p>Latest Live Status: <b>{customerShipmentStatus(shipment)}</b></p>
-                              {shipment.delivery_executive_name || shipment.delivery_executive_phone ? <p className="mt-1">Delivery executive: <b>{shipment.delivery_executive_name || 'Courier rider assigned'}</b>{shipment.delivery_executive_phone ? <> · <a className="underline" href={`tel:${shipment.delivery_executive_phone}`}>{shipment.delivery_executive_phone}</a></> : null}</p> : null}
+                              {(shipment.delivery_executive_name || shipment.delivery_executive_phone || isOutForDelivery(shipment)) && <div className="mt-1 rounded-md border border-[#e8dece] bg-white/70 px-2 py-1.5"><b>{isOutForDelivery(shipment) ? 'Out-for-delivery contact' : 'Delivery executive'}</b><p>{shipment.delivery_executive_name || (isOutForDelivery(shipment) ? 'Delivery executive assigned' : 'Courier rider assigned')}{shipment.delivery_executive_phone ? <> · <a className="font-semibold underline" href={`tel:${shipment.delivery_executive_phone}`}>{shipment.delivery_executive_phone}</a></> : isOutForDelivery(shipment) ? <span className="text-muted"> · Courier has not shared the delivery number yet.</span> : null}</p></div>}
                               {shipment.latest_scan_location && (
                                 <p className="mt-1">Latest scan location: {shipment.latest_scan_location}{shipment.latest_scan_at ? ` · ${formatIstDateTime(shipment.latest_scan_at)}` : ''}</p>
                               )}
-                              {Array.isArray(shipment.tracking_history) && shipment.tracking_history.length > 0 && (
-                                <div className="mt-2 rounded-lg border border-[#e8dece] bg-white/70 p-2">
-                                  <b>Complete Shiprocket scan history</b>
-                                  <ol className="mt-1 grid gap-1.5">{sortedTrackingHistory(shipment.tracking_history).map((scan, scanIndex) => (
+                              {((Array.isArray(shipment.tracking_history) && shipment.tracking_history.length > 0) || shipment.tracking_status || shipment.latest_scan_at) && (
+                                <details className="mt-2 rounded-lg border border-[#e8dece] bg-white/70 p-2">
+                                  <summary className="cursor-pointer list-none font-bold text-[#2F4239]">View full tracking details · {Array.isArray(shipment.tracking_history) ? shipment.tracking_history.length : 0} events</summary>
+                                  <p className="mt-2 text-[10px] uppercase tracking-wider text-muted">Complete courier journey · newest first</p>
+                                  {Array.isArray(shipment.tracking_history) && shipment.tracking_history.length > 0 ? <ol className="mt-2 grid gap-2">{sortedTrackingHistory(shipment.tracking_history).map((scan, scanIndex) => (
                                     <li key={`${scan?.timestamp || scan?.date || scanIndex}-${scan?.status || 'scan'}`} className="border-l-2 border-[#B88746]/50 pl-2">
-                                      <b>{scan?.status || scan?.activity || 'Tracking update'}</b>{scan?.location ? ` · ${scan.location}` : ''}{(scan?.timestamp || scan?.date || scan?.activity_date) ? <span className="block text-[10px] text-muted">{formatIstDateTime(scan.timestamp || scan.date || scan.activity_date)}</span> : null}{scan?.remarks ? <span className="block text-[10px] text-muted">{scan.remarks}</span> : null}
+                                      <b>{scan?.shipment_attempt === 'previous' ? `Previous shipment · ${scan?.status || scan?.activity || 'Tracking update'}` : (/cancel/i.test(String(scan?.status || scan?.activity || '')) ? 'Previous shipment attempt · Cancelled' : (scan?.status || scan?.activity || 'Tracking update'))}</b>{scan?.location ? ` · ${scan.location}` : ''}{(scan?.timestamp || scan?.date || scan?.activity_date) ? <span className="block text-[10px] text-muted">{formatIstDateTime(scan.timestamp || scan.date || scan.activity_date)}</span> : null}{scan?.remarks ? <span className="block text-[10px] text-muted">{scan.remarks}</span> : null}
                                     </li>
-                                  ))}</ol>
-                                </div>
+                                  ))}</ol> : <p className="mt-2 text-xs text-muted">Shiprocket has not supplied scan events for this shipment yet.</p>}
+                                </details>
                               )}
                               {isActivePaidOrder(order) && !isLocalCollection(shipment) && <button type="button" onClick={() => refreshLiveTracking(order, shipment)} disabled={trackingSyncBusyId === String(shipment.id || order.id)} className="mt-2 inline-flex items-center gap-2 rounded-full border border-[#B88746] bg-white px-3 py-2 text-[10px] font-bold uppercase tracking-wider text-[#2F4239] disabled:opacity-50">{trackingSyncBusyId === String(shipment.id || order.id) ? <><RefreshCw size={12} className="animate-spin"/> Refreshing…</> : <><RefreshCw size={12}/> Refresh Live Tracking</>}</button>}
 
