@@ -330,6 +330,9 @@ export async function POST(request) {
       const parcel = calculatePainterParcel({
         artworkWidthIn: painting.artwork_width_in ?? (Number(painting.artwork_width_cm) / 2.54),
         artworkHeightIn: painting.artwork_height_in ?? (Number(painting.artwork_height_cm) / 2.54),
+        framedStatus,
+        outerFramedWidthIn: savedPackaging.framed_outer_width_in,
+        outerFramedHeightIn: savedPackaging.framed_outer_height_in,
         packagingMethod,
         packagingDepthIn: packagingDepth,
         manualPackedWeightKg: savedPackaging.manual_packed_weight_kg ?? null,

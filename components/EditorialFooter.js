@@ -25,7 +25,7 @@ export default function EditorialFooter({ supportPhones = [] }) {
             <Link href="/artists" className="w-fit transition hover:text-[#A6722E]">Our Artists</Link>
             <Link href="/photography" className="w-fit transition hover:text-[#A6722E]">Fine-Art Photography</Link>
             <Link href="/#journal" className="w-fit transition hover:text-[#A6722E]">Journal · Indian Art &amp; Decor</Link>
-            <Link href="/account" className="w-fit transition hover:text-[#A6722E]">For Cuṣtomers</Link>
+            <Link href="/account" className="w-fit transition hover:text-[#A6722E]">For Customers</Link>
             <Link href="/shipping-returns" className="w-fit transition hover:text-[#A6722E]">Shipping &amp; Returns</Link>
           </nav>
         </div>

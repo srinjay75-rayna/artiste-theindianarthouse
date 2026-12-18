@@ -513,6 +513,8 @@ export async function POST(request) {
         awb_code: shipment.awb_code,
         shiprocket_awb_code: shipment.awb_code,
         courier_name: resolveCourierName(shipment.courier_name, order),
+        dispatch_note: null,
+        shiprocket_error: null,
       }).eq('id', order.id);
       if (orderSaveError) console.error('Shipment is scheduled, but order-level fulfillment summary could not be updated:', orderSaveError.message);
       shipment = { ...shipment, pickup_requested_at: pickup.pickupRequestedAt, pickup_scheduled_date: pickup.pickupScheduledDate, packed_at: shipment.packed_at || bookedAt, fulfillment_status: 'pickup_scheduled', pickup_operation_status: 'pickup_scheduled' };
