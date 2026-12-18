@@ -6,7 +6,10 @@ import { isAdminRequest } from '@/lib/admin-auth';
 import {
   assignShiprocketAwb,
   getLowestRateServiceableCourier,
+  getNextBusinessPickupAt,
   requestShiprocketPickup,
+  ensureShiprocketPickupLocation,
+  updateShiprocketOrderPickupLocation,
   shiprocketRequest,
   isShiprocketAuthorizationFailure,
   isValidShiprocketId,
@@ -21,23 +24,6 @@ export const dynamic = 'force-dynamic';
 const clean = (value) => String(value ?? '').trim();
 const scheduledStates = new Set(['pickup_scheduled', 'shipped', 'in_transit', 'delivered']);
 const lower = (value) => clean(value).toLowerCase();
-
-async function updateShipmentOrOrder(supabase, table, patch, filters) {
-  const run = async (data) => {
-    let query = supabase.from(table).update(data);
-    for (const [column, value] of Object.entries(filters)) query = query.eq(column, value);
-    return query;
-  };
-  let { error } = await run(patch);
-  if (error && Object.prototype.hasOwnProperty.call(patch, 'edd')
-    && (error.code === '42703' || error.code === 'PGRST204' || /\bedd\b/i.test(String(error.message || '')))) {
-    const retryPatch = { ...patch };
-    delete retryPatch.edd;
-    ({ error } = await run(retryPatch));
-    if (!error) console.warn(`[Shiprocket pickup] ${table}.edd is unavailable; apply schema-v55-shiprocket-authoritative-dates.sql to persist Shiprocket EDD.`);
-  }
-  return { error };
-}
 
 function resolveCourierName(shiprocketAssignedCourierName, existingOrder) {
   return clean(shiprocketAssignedCourierName)
@@ -237,7 +223,6 @@ export async function GET(request) {
       shipping_label_url: shipment.shipping_label_url || null,
       fulfillment_status: shipment.fulfillment_status || order.fulfillment_status || 'awaiting_packing',
       pickup_scheduled_date: shipment.pickup_scheduled_date || order.pickup_scheduled_date || null,
-      edd: shipment.edd || order.edd || null,
     });
   } catch (error) {
     console.error('Signed dispatch details could not be loaded:', error?.message || error);
@@ -252,6 +237,8 @@ export async function POST(request) {
     const orderId = clean(body.orderId);
     const shipmentId = clean(body.shipmentId);
     const token = clean(body.token);
+    const selectedPickupDate = clean(body.pickup_date || body.pickupDate);
+    if (selectedPickupDate && !/^\d{4}-\d{2}-\d{2}$/.test(selectedPickupDate)) return NextResponse.json({ error: 'Choose a valid pickup date.' }, { status: 400 });
     if (!orderId || !shipmentId) return NextResponse.json({ error: 'Order ID and shipment ID are required.' }, { status: 400 });
     const supabase = requireServiceRole();
     let { order, shipment } = await loadOrderAndShipment(supabase, orderId, shipmentId);
@@ -382,6 +369,46 @@ export async function POST(request) {
     }
 
     let alreadyScheduled = Boolean(shipment.pickup_requested_at) || scheduledStates.has(lower(shipment.fulfillment_status)) || lower(shipment.pickup_operation_status) === 'pickup_scheduled';
+    // Fine-Art Photography Grades I–IV dispatch only from the Host-configured
+    // PhotoStop Bengaluru hub. Re-read the existing Host Engine settings at
+    // dispatch time, register that exact address (or reuse a 560095 location),
+    // and update the Shiprocket parent order before generating the pickup.
+    if (photography && !alreadyScheduled) {
+      const photoItem = itemList.find((item) => item?.category === 'Photography' || item?.print_lab_managed === true);
+      const photoGrade = Number(photoItem?.edition_grade || 1);
+      if (photoGrade >= 1 && photoGrade <= 4) {
+        const { data: photoSettings, error: photoSettingsError } = await supabase
+          .from('photography_global_settings').select('*').eq('id', 1).maybeSingle();
+        if (photoSettingsError) throw photoSettingsError;
+        const photoPartner = photographyPartnerForGrade(photoSettings || {}, photoGrade);
+        const registration = await ensureShiprocketPickupLocation({
+          ...photoPartner,
+          type: 'photo_stop',
+          shiprocketPickupLocation: 'PhotoStop',
+          phone: photoPartner.phone || photoPartner.whatsapp || process.env.PHOTOSTOP_PHONE || '',
+          email: photoPartner.email || process.env.PHOTOSTOP_EMAIL || '',
+        });
+        const parentOrderId = shipment.shiprocket_order_id || order.shiprocket_order_id;
+        if (isValidShiprocketId(parentOrderId)) {
+          await updateShiprocketOrderPickupLocation(parentOrderId, registration.pickupLocation);
+        }
+        const photoPickupPatch = {
+          pickup_contact_name: photoPartner.contactName || photoPartner.name || 'PhotoStop',
+          pickup_phone: photoPartner.phone || photoPartner.whatsapp || '',
+          pickup_address: photoPartner.address,
+          pickup_landmark: photoPartner.landmark || '',
+          pickup_locality: photoPartner.locality || '',
+          pickup_city: photoPartner.city,
+          pickup_state: photoPartner.state,
+          pickup_pincode: photoPartner.pincode,
+          pickup_location: registration.pickupLocation,
+        };
+        const { error: photoPickupSaveError } = await supabase.from('order_shipments')
+          .update(photoPickupPatch).eq('id', shipment.id).eq('order_id', order.id);
+        if (photoPickupSaveError) throw photoPickupSaveError;
+        shipment = { ...shipment, ...photoPickupPatch };
+      }
+    }
     if (!alreadyScheduled) {
       const { data: claimState, error: claimError } = await supabase.rpc('claim_artiste_shipment_pickup', { p_order_id: order.id, p_shipment_id: shipment.id });
       if (claimError) throw new Error(`Could not safely claim this shipment for dispatch: ${claimError.message}`);
@@ -451,83 +478,39 @@ export async function POST(request) {
       if (pickupClaimError) throw pickupClaimError;
       if (!pickupClaim) return NextResponse.json({ error: 'The AWB is recorded, but another request may be booking the pickup. Refresh the order before continuing.' }, { status: 409 });
 
+      const pickupNotBeforeAt = getNextBusinessPickupAt(new Date().toISOString());
       let pickup;
       try {
-        pickup = await requestShiprocketPickup(shiprocketShipmentId, shipment.shiprocket_order_id || order.shiprocket_order_id || '', shipment.awb_code || order.awb_code || order.shiprocket_awb_code || '');
+        pickup = await requestShiprocketPickup(shiprocketShipmentId, pickupNotBeforeAt, selectedPickupDate || null, order.paid_at || order.created_at);
       } catch (error) {
         const uncertain = !error?.status || error.status === 408 || error.status === 409 || error.status >= 500 || /timeout|network|fetch failed|socket|aborted/i.test(error.message);
         await supabase.from('order_shipments').update({ pickup_operation_status: uncertain ? 'uncertain' : 'awb_assigned', last_fulfillment_error: error.message.slice(0, 1800) }).eq('id', shipment.id);
         return NextResponse.json({ error: uncertain ? 'Shiprocket did not confirm the pickup response. Check the shipment in Shiprocket before retrying so a duplicate pickup is not created.' : error.message }, { status: 502 });
       }
       const bookedAt = new Date().toISOString();
-      const bookingHistory = Array.isArray(pickup.trackingHistory) && pickup.trackingHistory.length
-        ? pickup.trackingHistory
-        : [{ status: 'Pickup Scheduled', location: '', timestamp: pickup.latestScanAt || bookedAt, remarks: '' }];
-      const latestBookingScanAt = pickup.latestScanAt || bookingHistory[0]?.timestamp || bookedAt;
-      const shipmentBookingPatch = {
+      const { error: pickupSaveError } = await supabase.from('order_shipments').update({
         pickup_requested_at: pickup.pickupRequestedAt,
-        pickup_scheduled_date: pickup.pickupScheduledDate || null,
-        edd: pickup.edd || null,
+        pickup_not_before_at: pickupNotBeforeAt,
+        pickup_scheduled_date: pickup.pickupScheduledDate,
         packed_at: shipment.packed_at || bookedAt,
         fulfillment_status: 'pickup_scheduled',
         pickup_operation_status: 'pickup_scheduled',
-        tracking_status: 'Pickup Scheduled',
-        tracking_history: bookingHistory,
-        latest_scan_location: bookingHistory[0]?.location || null,
-        latest_scan_at: latestBookingScanAt,
-        shipment_status: 'Pickup Scheduled',
+        shipment_status: 'AWB assigned · pickup scheduled',
         shipment_note: null,
-        dispatch_note: null,
-        shiprocket_error: null,
-        last_fulfillment_error: null,
-      };
-      const { error: pickupSaveError } = await updateShipmentOrOrder(
-        supabase, 'order_shipments', shipmentBookingPatch, { id: shipment.id },
-      );
+      }).eq('id', shipment.id);
       if (pickupSaveError) {
         await supabase.from('order_shipments').update({ pickup_operation_status: 'uncertain', last_fulfillment_error: `Shiprocket pickup was accepted but local state could not be saved: ${pickupSaveError.message}`.slice(0, 1800) }).eq('id', shipment.id);
         return NextResponse.json({ error: 'Shiprocket accepted the pickup, but the database save failed. Host verification is required; do not submit another pickup.' }, { status: 503 });
       }
-      const orderBookingPatch = {
-        fulfillment_status: 'pickup_scheduled',
-        packed_at: shipment.packed_at || bookedAt,
-        pickup_scheduled_date: pickup.pickupScheduledDate || null,
-        edd: pickup.edd || null,
+      const { error: orderSaveError } = await supabase.from('orders').update({
+        fulfillment_status: 'pickup_scheduled', packed_at: shipment.packed_at || bookedAt,
+        pickup_scheduled_date: pickup.pickupScheduledDate,
         awb_code: shipment.awb_code,
         shiprocket_awb_code: shipment.awb_code,
         courier_name: resolveCourierName(shipment.courier_name, order),
-        tracking_status: 'Pickup Scheduled',
-        tracking_history: bookingHistory,
-        latest_scan_location: bookingHistory[0]?.location || null,
-        latest_scan_at: latestBookingScanAt,
-        shipment_status: 'Pickup Scheduled',
-        dispatch_note: null,
-        shipment_note: null,
-        shiprocket_error: null,
-      };
-      const { error: orderSaveError } = await updateShipmentOrOrder(
-        supabase, 'orders', orderBookingPatch, { id: order.id },
-      );
-      if (orderSaveError) {
-        console.error('Shipment is scheduled, but order-level fulfillment summary could not be updated:', orderSaveError.message);
-        return NextResponse.json({ error: 'Shiprocket confirmed the pickup, but the order summary could not be updated. The shipment record is saved; refresh the order and contact the Host before retrying.' }, { status: 503 });
-      }
-      shipment = {
-        ...shipment,
-        pickup_requested_at: pickup.pickupRequestedAt,
-        pickup_scheduled_date: pickup.pickupScheduledDate || null,
-        edd: pickup.edd || null,
-        tracking_status: 'Pickup Scheduled',
-        tracking_history: bookingHistory,
-        latest_scan_location: bookingHistory[0]?.location || null,
-        latest_scan_at: latestBookingScanAt,
-        dispatch_note: null,
-        shiprocket_error: null,
-        shipment_note: null,
-        packed_at: shipment.packed_at || bookedAt,
-        fulfillment_status: 'pickup_scheduled',
-        pickup_operation_status: 'pickup_scheduled',
-      };
+      }).eq('id', order.id);
+      if (orderSaveError) console.error('Shipment is scheduled, but order-level fulfillment summary could not be updated:', orderSaveError.message);
+      shipment = { ...shipment, pickup_requested_at: pickup.pickupRequestedAt, pickup_scheduled_date: pickup.pickupScheduledDate, packed_at: shipment.packed_at || bookedAt, fulfillment_status: 'pickup_scheduled', pickup_operation_status: 'pickup_scheduled' };
       }
     }
 
@@ -545,8 +528,7 @@ export async function POST(request) {
       shipment_id: shipment.id,
       courier_name: shipment.courier_name,
       awb_code: shipment.awb_code,
-      pickup_scheduled_date: shipment.pickup_scheduled_date || null,
-      edd: shipment.edd || null,
+      pickup_scheduled_date: shipment.pickup_scheduled_date,
       shipping_label_url: docs.shipping_label_url,
       manifest_url: docs.manifest_url,
       invoice_url: docs.invoice_url,

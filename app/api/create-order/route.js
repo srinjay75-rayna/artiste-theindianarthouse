@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import crypto from 'node:crypto';
 import { requireServiceRole } from '@/lib/supabase';
-import { ensureShiprocketPickupLocation, getCourierRatesByPickup, groupPaintingsByPickup } from '@/lib/shiprocket';
+import { calculatePhotographyParcelDimensions, ensureShiprocketPickupLocation, getCourierRatesByPickup, groupPaintingsByPickup } from '@/lib/shiprocket';
 import { photographyPartnerForGrade, validatePhotographyPartner } from '@/lib/photography-partners';
 import { getUserFromRequest } from '@/lib/auth-server';
 import { normaliseIndianPhone } from '@/lib/india-address';
@@ -213,8 +213,11 @@ export async function POST(request) {
             const packageGradeNumber = substrateKey === 'grade_2_canvas' ? 3 : (substrateKey && grade.grade === 3 ? 2 : grade.grade);
             const packageGrade = photographyGrade(packageGradeNumber);
             const baseArea = ({ 1:12*18, 2:16*24, 3:24*36, 4:36*48 })[packageGradeNumber] || 12*18;
-            const frameAllowance = needsFrame ? 18 : (substrateKey === 'grade_2_canvas' ? 10 : 8);
-            selectedPackage = { ...packageGrade.package, weight:Math.max(1, Math.round(packageGrade.package.weight * Math.sqrt((selectedWidth * selectedHeight) / baseArea) * 1000) / 1000), length_cm:Math.ceil(Math.max(selectedWidth, selectedHeight) * 2.54 + frameAllowance), breadth_cm:Math.ceil(Math.min(selectedWidth, selectedHeight) * 2.54 + frameAllowance) };
+            selectedPackage = {
+              ...packageGrade.package,
+              weight: Math.max(1, Math.round(packageGrade.package.weight * Math.sqrt((selectedWidth * selectedHeight) / baseArea) * 1000) / 1000),
+              ...calculatePhotographyParcelDimensions({ widthIn: selectedWidth, heightIn: selectedHeight, presentationFormat, grade: grade.grade, basePackage: packageGrade.package }),
+            };
           }
           const photoPartner = photographyPartnerForGrade(globalCommerce || {}, grade.grade);
           const partner = validatePhotographyPartner({ ...photoPartner, shiprocketPickupLocation: grade.grade <= 4 ? process.env.PHOTOSTOP_HUB : '' });

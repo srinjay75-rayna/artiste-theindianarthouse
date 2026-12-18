@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { requireServiceRole } from '@/lib/supabase';
-import { getCourierRatesByPickup, groupPaintingsByPickup } from '@/lib/shiprocket';
+import { calculatePhotographyParcelDimensions, getCourierRatesByPickup, groupPaintingsByPickup } from '@/lib/shiprocket';
 import { photographyPartnerForGrade } from '@/lib/photography-partners';
 import { resolvePartnerParcelDimensions } from '@/lib/packing';
 import { calculatePainterParcel, getDefaultPainterPackagingDepth, getDefaultPainterPackagingMethod } from '@/lib/painter-packaging';
@@ -102,13 +102,11 @@ export async function POST(request) {
             const dimensions = { width:masterSelection.width, height:masterSelection.height };
             const fittedDimensions = fitPhotographWithinSizeCap(painting.photo_aspect_ratio, dimensions.width, dimensions.height);
             const width = fittedDimensions?.width || dimensions.width; const height = fittedDimensions?.height || dimensions.height;
-            const canvas = substrateKey === 'grade_2_canvas';
             const basePackageGrade = substrateKey === 'grade_2_canvas' ? 3 : (grade.grade === 3 ? 2 : grade.grade);
             const packageGrade = photographyGrade(basePackageGrade);
             const baseAreaByGrade = { 1:12*18, 2:16*24, 3:24*36, 4:36*48 };
             const baseArea = baseAreaByGrade[basePackageGrade] || 12*18;
             const formatKey = formatById.get(String(painting.id)) || 'only_print';
-            const framed = ['print_1_frame','margin_2_frame','gallery_wrap_floating_frame'].includes(formatKey);
             // This is an internal declared-weight estimate, NOT a PhotoStop
             // weigh-in or a value returned by Shiprocket. It starts from the
             // grade's reference package weight in PHOTOGRAPHY_GRADES and scales
@@ -117,7 +115,11 @@ export async function POST(request) {
             // which may be higher because of volumetric weight. Never display
             // this internal estimate as an actual measured parcel weight.
             const estimatedDeadWeightKg = Math.max(1, Math.round(packageGrade.package.weight * Math.sqrt((width*height)/baseArea) * 1000)/1000);
-            selectedPackage = { ...packageGrade.package, weight:estimatedDeadWeightKg, length_cm:Math.ceil(Math.max(width,height)*2.54 + (framed ? 18 : (canvas ? 10 : 8))), breadth_cm:Math.ceil(Math.min(width,height)*2.54 + (framed ? 18 : (canvas ? 10 : 8))) };
+            selectedPackage = {
+              ...packageGrade.package,
+              weight: estimatedDeadWeightKg,
+              ...calculatePhotographyParcelDimensions({ widthIn: width, heightIn: height, presentationFormat: formatKey, grade: grade.grade, basePackage: packageGrade.package }),
+            };
           } else {
             if (grade.grade <= 4) throw new Error(`The saved selection for “${painting.title}” is out of date. Return to the photograph, select its exact size and presentation again, then recalculate delivery.`);
             if (!isPhotographyGradePurchasable(commerceSettings, grade.grade)) {
@@ -140,8 +142,11 @@ export async function POST(request) {
               const printWidth = fittedDimensions?.width || selectedSize.width_inches;
               const printHeight = fittedDimensions?.height || selectedSize.height_inches;
               const baseArea = ({ 1: 12 * 18, 2: 16 * 24, 3: 24 * 36, 4: 36 * 48 })[grade.grade];
-              const framed = grade.grade === 2 || grade.grade === 4;
-              selectedPackage = { ...grade.package, weight: Math.max(1, Math.round(grade.package.weight * Math.sqrt((printWidth * printHeight) / baseArea) * 1000) / 1000), length_cm: Math.ceil(Math.max(printWidth, printHeight) * 2.54 + (framed ? 18 : 8)), breadth_cm: Math.ceil(Math.min(printWidth, printHeight) * 2.54 + (framed ? 18 : 8)) };
+              selectedPackage = {
+                ...grade.package,
+                weight: Math.max(1, Math.round(grade.package.weight * Math.sqrt((printWidth * printHeight) / baseArea) * 1000) / 1000),
+                ...calculatePhotographyParcelDimensions({ widthIn: printWidth, heightIn: printHeight, presentationFormat: formatById.get(String(painting.id)) || 'only_print', grade: grade.grade, basePackage: grade.package }),
+              };
             }
           }
           if (!photographyPrice) throw new Error(`The Photographer has not configured a valid price for “${painting.title}”.`);
@@ -153,9 +158,7 @@ export async function POST(request) {
           // A serviceability quote needs the pickup PIN, not permission to read
           // or create a Shiprocket address-book entry. Keep that registration
           // exclusively in the actual shipment/dispatch flow.
-          const pickupLocation = String(
-            (grade.grade <= 4 ? process.env.PHOTOSTOP_HUB : '') || photoPartner.name || 'Photo Stop'
-          ).trim().slice(0, 100);
+          const pickupLocation = String(grade.grade <= 4 ? 'PhotoStop' : (photoPartner.name || 'Grade V Bespoke Vendor')).trim().slice(0, 100);
           return {
             ...painting,
             price: photographyPrice.collector_price,

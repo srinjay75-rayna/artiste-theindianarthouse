@@ -1162,6 +1162,7 @@ export default function GalleryClient({ paintings = [], artists = [], galleryErr
                     <div>
                       <b className="font-display text-xl">{group.dispatchType === 'photography' ? 'Fine-Art Photography' : group.artistName}</b>
                       <p className="text-[10px] text-muted">{group.itemCount} {group.dispatchType === 'photography' ? (group.itemCount === 1 ? 'photograph' : 'photographs') : (group.itemCount === 1 ? 'artwork' : 'artworks')} prepared for delivery</p>
+                      <p className="mt-1 text-[10px] font-semibold text-[#2F4239]">Dispatch Hub: {group.dispatchHub || (group.dispatchType === 'photography' ? 'PhotoStop, Bengaluru' : 'Artist Studio')} (PIN {group.pickupPincode || '—'})</p>
                     </div>
                     <span className="pill">{group.dispatchType === 'photography' ? 'Fine-art print dispatch' : 'Artist studio'}</span>
                   </div>
