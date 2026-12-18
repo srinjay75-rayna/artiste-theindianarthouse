@@ -123,7 +123,10 @@ export async function POST(request) {
     let deliveryFormatOther = String(body.delivery_format_other || '').trim().slice(0, 160);
     if (!photographerStudio) {
       try {
-        const requestedSelfPackingCost = body.self_packing_cost ?? body.presentation_options?.self_packing_cost ?? 0;
+        const requestedSelfPackingCost = body.self_packing_cost ?? body.presentation_options?.self_packing_cost;
+        if (requestedSelfPackingCost === undefined || requestedSelfPackingCost === null || String(requestedSelfPackingCost).trim() === '' || !Number.isFinite(Number(requestedSelfPackingCost)) || Number(requestedSelfPackingCost) < 0) {
+          throw new Error('Enter your Artist Protective Packaging Charge (₹). Use 0 when no separate charge is required.');
+        }
         presentationOptions = validatePaintingPresentationOptions(body.presentation_options, {
           framed_status: framedStatus,
           delivery_format: deliveryFormat,
@@ -206,24 +209,48 @@ export async function POST(request) {
       numeric.artwork_height_cm = Number((artworkHeightIn * 2.54).toFixed(2));
       numeric.price = Number(body.price);
       if (!Number.isFinite(numeric.price) || numeric.price <= 0 || numeric.price > 100000000) return NextResponse.json({ error: 'Artwork price must be a positive number.' }, { status: 400 });
-      const packagingMethod = String(body.packaging_method || body.presentation_options?.packaging_method || getDefaultPainterPackagingMethod({ framedStatus, deliveryFormat }));
-      const packagingDepth = body.packaging_depth_in ?? body.presentation_options?.packaging_depth_in ?? getDefaultPainterPackagingDepth(packagingMethod);
-      const manualPackedWeight = body.manual_packed_weight_kg ?? body.presentation_options?.manual_packed_weight_kg ?? null;
+      const framedOptionExists = presentationOptions.options.some((option) => option.key === 'framed');
+      const outerFramedWidthIn = body.framed_outer_width_in ?? body.presentation_options?.framed_outer_width_in;
+      const outerFramedHeightIn = body.framed_outer_height_in ?? body.presentation_options?.framed_outer_height_in;
+      if (framedOptionExists && (![outerFramedWidthIn, outerFramedHeightIn].every((value) => value !== '' && value !== null && value !== undefined && Number.isFinite(Number(value)) && Number(value) > 0 && Number(value) <= 1000))) {
+        return NextResponse.json({ error: 'Enter positive Outer Framed Width (in) and Outer Framed Height (in) for the framed presentation.' }, { status: 400 });
+      }
+      const isFramedListing = framedStatus === 'Framed';
+      const packagingMethod = isFramedListing
+        ? 'reinforced_framed_box'
+        : String(body.packaging_method || body.presentation_options?.packaging_method || getDefaultPainterPackagingMethod({ framedStatus, deliveryFormat }));
+      const packagingDepth = packagingMethod === 'heavy_duty_rolled_tube'
+        ? null
+        : (body.packaging_depth_in ?? body.presentation_options?.packaging_depth_in ?? getDefaultPainterPackagingDepth(packagingMethod));
       try {
-        const parcel = calculatePainterParcel({ artworkWidthIn, artworkHeightIn, packagingMethod, packagingDepthIn: packagingDepth, manualPackedWeightKg: manualPackedWeight });
+        const parcel = calculatePainterParcel({
+          artworkWidthIn, artworkHeightIn, framedStatus, outerFramedWidthIn, outerFramedHeightIn,
+          packagingMethod, packagingDepthIn: packagingDepth,
+        });
+        const framedParcel = framedOptionExists ? calculatePainterParcel({
+          artworkWidthIn, artworkHeightIn, framedStatus: 'Framed', outerFramedWidthIn, outerFramedHeightIn,
+          packagingMethod: 'reinforced_framed_box', packagingDepthIn: 2.2,
+        }) : null;
         numeric.weight_kg = parcel.weight_kg;
         numeric.length_cm = parcel.length_cm;
         numeric.breadth_cm = parcel.breadth_cm;
         numeric.height_cm = parcel.height_cm;
         presentationOptions = {
           ...presentationOptions,
-          self_packing_cost: Number(presentationOptions.self_packing_cost || 0),
+          self_packing_cost: Number(presentationOptions.self_packing_cost),
           packaging_method: parcel.packaging_method,
           packaging_method_label: parcel.packaging_method_label,
           packaging_depth_in: parcel.packaging_depth_in,
-          manual_packed_weight_kg: parcel.manual_packed_weight_kg,
+          manual_packed_weight_kg: null,
           volumetric_weight_kg: parcel.volumetric_weight_kg,
+          billable_weight_kg: parcel.billable_weight_kg,
+          dead_weight_kg: parcel.dead_weight_kg,
           weight_basis: parcel.weight_basis,
+          framed_outer_width_in: framedOptionExists ? Number(outerFramedWidthIn) : null,
+          framed_outer_height_in: framedOptionExists ? Number(outerFramedHeightIn) : null,
+          framed_packaging_method: framedOptionExists ? 'reinforced_framed_box' : null,
+          framed_packaging_depth_in: framedOptionExists ? 2.2 : null,
+          framed_parcel_preview: framedParcel ? { length_cm: framedParcel.length_cm, breadth_cm: framedParcel.breadth_cm, height_cm: framedParcel.height_cm, dead_weight_kg: framedParcel.dead_weight_kg, billable_weight_kg: framedParcel.billable_weight_kg } : null,
         };
       } catch (packagingError) { return NextResponse.json({ error: packagingError.message }, { status: 400 }); }
       dimensions = `${Number(artworkWidthIn.toFixed(2))} × ${Number(artworkHeightIn.toFixed(2))} in`;

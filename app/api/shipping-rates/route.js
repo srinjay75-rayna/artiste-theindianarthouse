@@ -185,15 +185,17 @@ export async function POST(request) {
         const inferredMethod = getDefaultPainterPackagingMethod({ framedStatus: selectedFramedStatus, deliveryFormat: selectedPresentation?.delivery_format || painting.delivery_format });
         const savedMethod = String(savedPackaging.packaging_method || inferredMethod);
         const packagingMethod = selectedFramedStatus === 'Framed' ? 'reinforced_framed_box' : (savedMethod === 'reinforced_framed_box' ? inferredMethod : savedMethod);
-        const packagingDepth = packagingMethod === savedMethod
-          ? (savedPackaging.packaging_depth_in ?? getDefaultPainterPackagingDepth(packagingMethod))
-          : getDefaultPainterPackagingDepth(packagingMethod);
+        const packagingDepth = packagingMethod === 'heavy_duty_rolled_tube'
+          ? null
+          : (packagingMethod === savedMethod ? (savedPackaging.packaging_depth_in ?? getDefaultPainterPackagingDepth(packagingMethod)) : getDefaultPainterPackagingDepth(packagingMethod));
         const parcel = calculatePainterParcel({
           artworkWidthIn: painting.artwork_width_in ?? (Number(painting.artwork_width_cm) / 2.54),
           artworkHeightIn: painting.artwork_height_in ?? (Number(painting.artwork_height_cm) / 2.54),
+          framedStatus: selectedFramedStatus,
+          outerFramedWidthIn: savedPackaging.framed_outer_width_in,
+          outerFramedHeightIn: savedPackaging.framed_outer_height_in,
           packagingMethod,
           packagingDepthIn: packagingDepth,
-          manualPackedWeightKg: savedPackaging.manual_packed_weight_kg ?? null,
         });
         return {
           ...painting,
@@ -211,13 +213,17 @@ export async function POST(request) {
       const origin = originMap.get(painting.id);
       if (painting.category !== 'Photography' && painting.print_lab_managed !== true) {
         const savedPackaging = painting.presentation_options || {};
-        const packagingMethod = String(savedPackaging.packaging_method || getDefaultPainterPackagingMethod({ framedStatus: painting.framed_status, deliveryFormat: painting.delivery_format }));
+        const framedStatus = painting.framed_status || 'Unframed';
+        const inferredMethod = getDefaultPainterPackagingMethod({ framedStatus, deliveryFormat: painting.delivery_format });
+        const packagingMethod = framedStatus === 'Framed' ? 'reinforced_framed_box' : String(savedPackaging.packaging_method || inferredMethod);
         const parcel = calculatePainterParcel({
           artworkWidthIn: painting.artwork_width_in ?? (Number(painting.artwork_width_cm) / 2.54),
           artworkHeightIn: painting.artwork_height_in ?? (Number(painting.artwork_height_cm) / 2.54),
+          framedStatus,
+          outerFramedWidthIn: savedPackaging.framed_outer_width_in,
+          outerFramedHeightIn: savedPackaging.framed_outer_height_in,
           packagingMethod,
-          packagingDepthIn: savedPackaging.packaging_depth_in ?? getDefaultPainterPackagingDepth(packagingMethod),
-          manualPackedWeightKg: savedPackaging.manual_packed_weight_kg ?? null,
+          packagingDepthIn: packagingMethod === 'heavy_duty_rolled_tube' ? null : (savedPackaging.packaging_depth_in ?? getDefaultPainterPackagingDepth(packagingMethod)),
         });
         return { ...painting, ...parcel, packing_mode: 'self', self_packing_cost: Math.max(0, Number(savedPackaging.self_packing_cost || 0)), pickup_pincode: origin?.pickup_pincode || process.env.PICKUP_PINCODE, pickup_location: origin?.pickup_location || process.env.SHIPROCKET_PICKUP_LOCATION || 'Primary' };
       }
