@@ -43,15 +43,9 @@ function parseIstDateTime(value) {
   const raw = String(value ?? '').trim();
   if (!raw) return null;
 
-  // Legacy scans were parsed as UTC and then stored with +05:30. Remove that
-  // erroneous India offset before formatting the original scan wall-clock in IST.
-  const legacyDoubleOffset = raw.match(/^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2}:\d{2}(?:\.\d+)?)\+05:30$/i);
-  if (legacyDoubleOffset) {
-    const legacyInstant = new Date(`${legacyDoubleOffset[1]}T${legacyDoubleOffset[2]}+05:30`);
-    const normalized = new Date(legacyInstant.getTime() - (5.5 * 60 * 60 * 1000));
-    return Number.isFinite(normalized.getTime()) ? normalized : null;
-  }
-
+  // Zone-free Shiprocket scan strings are IST wall-clock values. Explicit
+  // offsets (including +05:30) and UTC ISO strings are real instants and are
+  // formatted below in Asia/Kolkata without subtracting the offset twice.
   const zoneFree = /^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?$/.test(raw);
   const parsed = new Date(zoneFree ? `${raw.replace(' ', 'T')}+05:30` : raw);
   return Number.isFinite(parsed.getTime()) ? parsed : null;
@@ -65,13 +59,44 @@ function formatIstDateTime(value) {
   }) : '—';
 }
 
+function sortedTrackingHistory(history) {
+  if (!Array.isArray(history)) return [];
+  return history.map((scan, index) => ({ scan, index, parsed: parseIstDateTime(scan?.timestamp || scan?.date || scan?.activity_date) }))
+    .sort((a, b) => {
+      if (a.parsed && b.parsed) return b.parsed.getTime() - a.parsed.getTime() || a.index - b.index;
+      if (a.parsed) return -1;
+      if (b.parsed) return 1;
+      return a.index - b.index;
+    })
+    .map(({ scan }) => scan);
+}
+
+function pickupDateFromTrackingHistory(shipment = {}) {
+  const pickupScan = sortedTrackingHistory(shipment.tracking_history).find((scan) =>
+    /pickup generated|pickup scheduled/i.test(String(scan?.status || scan?.activity || scan?.status_text || ''))
+  );
+  const raw = String(pickupScan?.timestamp || pickupScan?.date || pickupScan?.activity_date || '').trim();
+  if (!raw) return '';
+  // Historical values created by the old formatter carry a +05:30 suffix on
+  // an IST wall-clock value. Preserve its calendar day for the pickup-date
+  // fallback; new values are stored as UTC ISO (Z) and are formatted normally.
+  const legacyLocal = raw.match(/^(\d{4}-\d{2}-\d{2})[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?\+05:30$/i);
+  if (legacyLocal) return legacyLocal[1];
+  return raw;
+}
+
 function formatPickupDate(value) {
   const raw = String(value ?? '').trim();
   if (!raw) return 'Awaiting real-time Shiprocket confirmation';
-  const isoDate = raw.match(/^\d{4}-\d{2}-\d{2}$/);
-  const parsed = isoDate ? new Date(`${raw}T00:00:00Z`) : parseIstDateTime(raw);
+  const isoDate = raw.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  // Pickup/EDD fields are date values, not scan instants. Retain the date part
+  // when Shiprocket returns a date-time carrying its India offset; scan-history
+  // values use the instant-aware formatter above.
+  const indiaDateTime = raw.match(/^(\d{4}-\d{2}-\d{2})[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?\+05:30$/i);
+  const parsed = isoDate ? new Date(`${raw}T00:00:00Z`) : (indiaDateTime ? new Date(`${indiaDateTime[1]}T00:00:00Z`) : parseIstDateTime(raw));
+  const useUtcDate = Boolean(isoDate || indiaDateTime);
   return parsed && Number.isFinite(parsed.getTime())
-    ? parsed.toLocaleDateString('en-IN', { timeZone: isoDate ? 'UTC' : 'Asia/Kolkata', day: '2-digit', month: 'short', year: 'numeric' })
+    ? parsed.toLocaleDateString('en-IN', { timeZone: useUtcDate ? 'UTC' : 'Asia/Kolkata', day: '2-digit', month: 'short', year: 'numeric' })
     : raw;
 }
 
@@ -82,7 +107,8 @@ function expectedPickupWindow(shipment = {}) {
   return isLocalCollection(shipment) ? 'Appointment-based' : '10:00 AM – 6:00 PM IST';
 }
 function expectedPickupDate(shipment = {}) {
-  return isLocalCollection(shipment) ? 'Not applicable — arranged by appointment' : formatPickupDate(shipment.pickup_scheduled_date);
+  if (isLocalCollection(shipment)) return 'Not applicable — arranged by appointment';
+  return formatPickupDate(shipment.pickup_scheduled_date || pickupDateFromTrackingHistory(shipment));
 }
 
 function estimatedDeliveryLabel(shipment = {}) {
@@ -575,10 +601,10 @@ export default function AccountPage() {
                               )}
                               {Array.isArray(shipment.tracking_history) && shipment.tracking_history.length > 0 && (
                                 <div className="mt-2 rounded-lg border border-[#e8dece] bg-white/70 p-2">
-                                  <b>Recent tracking scans</b>
-                                  <ol className="mt-1 grid gap-1.5">{shipment.tracking_history.slice(-5).reverse().map((scan, scanIndex) => (
+                                  <b>Complete Shiprocket scan history</b>
+                                  <ol className="mt-1 grid gap-1.5">{sortedTrackingHistory(shipment.tracking_history).map((scan, scanIndex) => (
                                     <li key={`${scan?.timestamp || scan?.date || scanIndex}-${scan?.status || 'scan'}`} className="border-l-2 border-[#B88746]/50 pl-2">
-                                      <b>{scan?.status || scan?.activity || 'Tracking update'}</b>{scan?.location ? ` · ${scan.location}` : ''}{scan?.timestamp ? <span className="block text-[10px] text-muted">{formatIstDateTime(scan.timestamp)}</span> : null}
+                                      <b>{scan?.status || scan?.activity || 'Tracking update'}</b>{scan?.location ? ` · ${scan.location}` : ''}{(scan?.timestamp || scan?.date || scan?.activity_date) ? <span className="block text-[10px] text-muted">{formatIstDateTime(scan.timestamp || scan.date || scan.activity_date)}</span> : null}{scan?.remarks ? <span className="block text-[10px] text-muted">{scan.remarks}</span> : null}
                                     </li>
                                   ))}</ol>
                                 </div>
@@ -631,7 +657,7 @@ export default function AccountPage() {
                         {order.latest_scan_location && <p>Latest scan location: {order.latest_scan_location}{order.latest_scan_at ? ` · ${formatIstDateTime(order.latest_scan_at)}` : ''}</p>}
                         {(order.delivery_executive_name || order.delivery_executive_phone) && <p>Delivery executive: <b>{order.delivery_executive_name || 'Courier rider assigned'}</b>{order.delivery_executive_phone ? ` · ${order.delivery_executive_phone}` : ''}</p>}
                         {collectorDispatchNote(order) && <p className="mt-1 text-amber-900">{collectorDispatchNote(order)}</p>}
-                        {Array.isArray(order.tracking_history) && order.tracking_history.length > 0 && <ol className="mt-2 grid gap-1.5">{order.tracking_history.slice(-5).reverse().map((scan, scanIndex) => <li key={`${scan?.timestamp || scan?.date || scanIndex}-${scan?.status || 'scan'}`} className="border-l-2 border-[#B88746]/50 pl-2"><b>{scan?.status || scan?.activity || 'Tracking update'}</b>{scan?.location ? ` · ${scan.location}` : ''}{scan?.timestamp ? <span className="block text-[10px] text-muted">{formatIstDateTime(scan.timestamp)}</span> : null}</li>)}</ol>}
+                        {Array.isArray(order.tracking_history) && order.tracking_history.length > 0 && <ol className="mt-2 grid gap-1.5">{sortedTrackingHistory(order.tracking_history).map((scan, scanIndex) => <li key={`${scan?.timestamp || scan?.date || scanIndex}-${scan?.status || 'scan'}`} className="border-l-2 border-[#B88746]/50 pl-2"><b>{scan?.status || scan?.activity || 'Tracking update'}</b>{scan?.location ? ` · ${scan.location}` : ''}{(scan?.timestamp || scan?.date || scan?.activity_date) ? <span className="block text-[10px] text-muted">{formatIstDateTime(scan.timestamp || scan.date || scan.activity_date)}</span> : null}{scan?.remarks ? <span className="block text-[10px] text-muted">{scan.remarks}</span> : null}</li>)}</ol>}
                         {isActivePaidOrder(order) && !isLocalCollection(order) && <button type="button" onClick={() => refreshLiveTracking(order, order)} disabled={trackingSyncBusyId === String(order.id)} className="mt-2 inline-flex items-center gap-2 rounded-full border border-[#B88746] bg-white px-3 py-2 text-[10px] font-bold uppercase tracking-wider text-[#2F4239] disabled:opacity-50">{trackingSyncBusyId === String(order.id) ? <><RefreshCw size={12} className="animate-spin"/> Refreshing…</> : <><RefreshCw size={12}/> Refresh Live Tracking</>}</button>}
                       </div>
                     )}
