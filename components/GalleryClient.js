@@ -161,12 +161,14 @@ function ArtCard({ painting, onDetails, onAdd, onBuy, onWishlist, isWishlisted =
   return <article className={`art-card ${painting.category === 'Photography' ? 'art-card--photography' : 'art-card--painting'} group flex h-full min-w-0 flex-col overflow-hidden rounded-[22px] bg-[#FCFBF7]`}>
     <div className="art-card-media relative">
       <button className="block w-full overflow-hidden bg-transparent text-left" onClick={() => onDetails(detailItem)} aria-label={`View ${painting.title}`}><div className="art-card-image-stage aspect-[4/4.7] overflow-hidden p-4"><ArtImage src={painting.image_url} title={painting.title} /></div></button>
-      {onWishlist && <button type="button" onClick={(event) => { event.stopPropagation(); onWishlist(detailItem); }} aria-label={isWishlisted ? `Remove ${painting.title} from wishlist` : `Add ${painting.title} to wishlist`} title={isWishlisted ? 'Saved to Wishlist' : 'Add to Wishlist'} className="absolute right-3 top-3 z-10 flex h-10 w-10 items-center justify-center rounded-full border border-[#D5C5AA] bg-[#FCFBF7]/95 text-[#2F4239] shadow-sm transition hover:border-[#B88746] hover:text-[#A6722E]"><Heart size={17} fill={isWishlisted ? 'currentColor' : 'none'} /></button>}
     </div>
     <div className="art-card-details flex flex-1 flex-col p-5">
       <div className="mb-3 flex min-h-9 items-center justify-between gap-3">
         <p className="min-w-0 flex-1 truncate text-[.56rem] font-bold uppercase tracking-[.18em] text-clay">{painting.medium}</p>
-        <ArtworkShareButtons artworkId={painting.id} title={painting.title} artistName={painting.artist_name} price={painting.category === 'Photography' ? (photographyPrice?.collector_price ?? painting.price) : (paintingPrice?.collector_price ?? painting.price)} className="shrink-0"/>
+        <div className="flex shrink-0 items-center gap-1.5">
+          <ArtworkShareButtons artworkId={painting.id} title={painting.title} artistName={painting.artist_name} price={painting.category === 'Photography' ? (photographyPrice?.collector_price ?? painting.price) : (paintingPrice?.collector_price ?? painting.price)} className="shrink-0"/>
+          {onWishlist && <button type="button" onClick={(event) => { event.preventDefault(); event.stopPropagation(); onWishlist(detailItem); }} aria-label={isWishlisted ? `Remove ${painting.title} from wishlist` : `Add ${painting.title} to wishlist`} aria-pressed={isWishlisted} title={isWishlisted ? 'Saved to Wishlist' : 'Add to Wishlist'} className={`inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border shadow-sm transition-colors ${isWishlisted ? 'border-[#B88746] bg-[#F5EBD9] text-[#A6722E]' : 'border-[#D5C5AA] bg-[#FCFBF7] text-[#2F4239] hover:border-[#B88746] hover:text-[#A6722E]'}`}><Heart size={17} strokeWidth={1.8} fill={isWishlisted ? 'currentColor' : 'none'} /></button>}
+        </div>
       </div>
       <button onClick={() => onDetails(detailItem)} className="text-left font-display text-2xl leading-tight hover:text-clay">{painting.title}</button>
       <p className="mt-2 text-xs text-muted">{dimensionLabel(painting)}</p>
@@ -177,7 +179,7 @@ function ArtCard({ painting, onDetails, onAdd, onBuy, onWishlist, isWishlisted =
       <div className="art-card-price mt-auto flex items-center justify-between gap-3 rounded-xl px-3 py-3"><div className="min-w-0"><span className="block text-[.56rem] font-bold uppercase tracking-wider text-muted">{painting.category === 'Photography' ? 'Editions from' : 'Total MRP · packing included'}</span><div className="flex flex-wrap items-baseline gap-2">{showDiscount && <del className="text-xs text-muted">{inr(activePrice.original_price)}</del>}<b className="font-display text-2xl">{painting.category === 'Photography' ? (photographyPrice ? inr(photographyPrice.collector_price) : 'Checking edition price…') : (paintingPrice ? inr(paintingPrice.collector_price) : 'Checking retail price…')}</b></div></div><span className="pill shrink-0">{painting.category === 'Photography' ? 'Fine-Art Photography' : 'Original Painting'}</span></div>
       {painting.category !== 'Photography' && paintingPrice && <p className="mt-1 px-1 text-[9px] leading-4 text-muted">Artwork {inr(paintingPrice.artwork_collector_price ?? (paintingPrice.collector_price - Number(paintingPrice.self_packing_cost || 0)))} · Artist protective packaging {Number(paintingPrice.self_packing_cost || 0) > 0 ? inr(paintingPrice.self_packing_cost) : 'Included'}</p>}
       {showCommerceActions && (painting.category === 'Photography' ? (
-        <button onClick={handleQuickAdd} className="btn-primary mt-3 inline-flex w-full items-center justify-center gap-2 !px-3 !py-3 text-[.56rem]"><ShoppingBag size={14}/> ARTISTE<sup className="text-[7px]">™</sup> CART</button>
+        <button onClick={handleQuickAdd} className="btn-primary mt-3 inline-flex w-full items-center justify-center gap-2 !px-3 !py-3 text-[.56rem]"><ShoppingBag size={14}/> CHOOSE EDITION</button>
       ) : (
         <div className="mt-3 grid grid-cols-2 gap-2"><button onClick={handleQuickAdd} className="btn-secondary inline-flex items-center justify-center gap-1 !px-2 !py-3 text-[.56rem]"><ShoppingBag size={13}/> Add to Cart</button><button onClick={handleQuickBuy} className="btn-primary inline-flex items-center justify-center gap-1 !px-2 !py-3 text-[.56rem]">Buy Now <ArrowUpRight size={13}/></button></div>
       ))}
@@ -190,6 +192,7 @@ export default function GalleryClient({ paintings = [], artists = [], galleryErr
   const [wishlist, setWishlist] = useState([]);
   const [wishlistMode, setWishlistMode] = useState(false);
   const [savedItemsHydrated, setSavedItemsHydrated] = useState(false);
+  const [savedItemsAvailabilityVerified, setSavedItemsAvailabilityVerified] = useState(false);
   const savedItemsRequestRef = useRef(0);
   const savedItemsHydratedRef = useRef(false);
   const savedItemsLoadPromiseRef = useRef(null);
@@ -360,6 +363,7 @@ export default function GalleryClient({ paintings = [], artists = [], galleryErr
     const hydrated = Boolean(value);
     savedItemsHydratedRef.current = hydrated;
     setSavedItemsHydrated(hydrated);
+    if (!hydrated) setSavedItemsAvailabilityVerified(false);
   }
 
   function syncCartOwner(nextUserId) {
@@ -413,8 +417,19 @@ export default function GalleryClient({ paintings = [], artists = [], galleryErr
         const data = await response.json().catch(() => ({}));
         if (!response.ok) throw new Error(data.error || 'Could not load your saved cart and wishlist.');
         if (requestId !== savedItemsRequestRef.current || cartOwnerRef.current !== userId) return;
-        const nextCart = data.has_saved_record ? (Array.isArray(data.cart_items) ? data.cart_items : []) : localSaved.cartItems;
-        const nextWishlist = data.has_saved_record ? (Array.isArray(data.wishlist_items) ? data.wishlist_items : []) : localSaved.wishlistItems;
+        let nextCart = data.has_saved_record ? (Array.isArray(data.cart_items) ? data.cart_items : []) : localSaved.cartItems;
+        let nextWishlist = data.has_saved_record ? (Array.isArray(data.wishlist_items) ? data.wishlist_items : []) : localSaved.wishlistItems;
+        if (!data.has_saved_record && (nextCart.length || nextWishlist.length)) {
+          const migrationResponse = await portalFetch('/api/customer/saved-items', {
+            method: 'POST', credentials: 'include', cache: 'no-store',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ cart_items: nextCart, wishlist_items: nextWishlist }),
+          });
+          const migrated = await migrationResponse.json().catch(() => ({}));
+          if (!migrationResponse.ok) throw new Error(migrated.error || 'Could not move your locally saved works into your Customer account.');
+          nextCart = Array.isArray(migrated.cart_items) ? migrated.cart_items : [];
+          nextWishlist = Array.isArray(migrated.wishlist_items) ? migrated.wishlist_items : [];
+        }
         setCart(nextCart);
         setWishlist(nextWishlist);
         try {
@@ -422,9 +437,11 @@ export default function GalleryClient({ paintings = [], artists = [], galleryErr
           window.localStorage.setItem(`artiste_wishlist_${userId}`, JSON.stringify(nextWishlist));
         } catch {}
         setSavedItemsHydratedState(true);
+        setSavedItemsAvailabilityVerified(true);
       } catch (loadError) {
         if (requestId === savedItemsRequestRef.current && cartOwnerRef.current === userId) {
           setSavedItemsHydratedState(false);
+          setSavedItemsAvailabilityVerified(false);
           setError(loadError.message || 'Could not load your saved cart and wishlist.');
         }
       } finally {
@@ -465,20 +482,36 @@ export default function GalleryClient({ paintings = [], artists = [], galleryErr
     } catch (err) { setError(err.message); }
   }, []);
 
+  async function openSavedItemsView(showWishlist) {
+    setWishlistMode(Boolean(showWishlist));
+    setDrawer(true);
+    setError('');
+
+    let userId = String((getPortalSession('customer') || session)?.user?.id || cartOwnerRef.current || '').trim();
+    if (!userId) {
+      try {
+        await fetchCustomerProfile();
+        userId = String(cartOwnerRef.current || '').trim();
+      } catch {
+        userId = '';
+      }
+    }
+    if (!userId) {
+      setGateStep('auth');
+      return;
+    }
+
+    setGateStep('cart');
+    await syncCartOwner(userId);
+    // Each explicit opening of either list gets a fresh server-side stock and
+    // edition check. The event listener is installed even while commerce access
+    // is still loading so a fast navbar click is never dropped.
+    await refreshSavedItems();
+  }
+
   useEffect(() => {
-    if (!canShop) return undefined;
-    const openCart = () => {
-      setWishlistMode(false);
-      setDrawer(true);
-      setGateStep('cart');
-      refreshSavedItems();
-    };
-    const openWishlist = () => {
-      setWishlistMode(true);
-      setDrawer(true);
-      setGateStep(cartOwnerRef.current ? 'cart' : 'auth');
-      refreshSavedItems();
-    };
+    const openCart = () => { openSavedItemsView(false).catch((openError) => setError(openError.message || 'Could not open your Cart.')); };
+    const openWishlist = () => { openSavedItemsView(true).catch((openError) => setError(openError.message || 'Could not open your Wishlist.')); };
     window.addEventListener('artiste:open-cart', openCart);
     window.addEventListener('artiste:open-wishlist', openWishlist);
     try {
@@ -495,7 +528,7 @@ export default function GalleryClient({ paintings = [], artists = [], galleryErr
       window.removeEventListener('artiste:open-cart', openCart);
       window.removeEventListener('artiste:open-wishlist', openWishlist);
     };
-  }, [canShop]);
+  }, [session]);
 
   useEffect(() => {
     if (!session) return;
@@ -670,7 +703,7 @@ export default function GalleryClient({ paintings = [], artists = [], galleryErr
     return () => { active = false; };
   }, [detail?.id, detail?.category, presentationChoice]);
   useEffect(() => {
-    if (!savedItemsHydrated || !availableCart.length) {
+    if (!savedItemsHydrated || !savedItemsAvailabilityVerified || !availableCart.length) {
       setBundleQuote(null);
       setBundleQuoteFingerprint('');
       setBundlePricingError('');
@@ -702,10 +735,10 @@ export default function GalleryClient({ paintings = [], artists = [], galleryErr
       }
     }).finally(() => { if (!controller.signal.aborted) setBundlePricingBusy(false); });
     return () => controller.abort();
-  }, [availableCart, appliedCouponCode, savedItemsHydrated]);
+  }, [availableCart, appliedCouponCode, savedItemsHydrated, savedItemsAvailabilityVerified]);
   const rawBundleQuoteItems = bundleQuote?.items || {};
   const currentCartPricingFingerprint = photographySelectionFingerprint(availableCart, appliedCouponCode);
-  const cartPricingReady = savedItemsHydrated && availableCart.length > 0 && Boolean(bundleQuote && bundleQuoteFingerprint === currentCartPricingFingerprint && !bundlePricingBusy && !bundlePricingError && availableCart.every((item) => rawBundleQuoteItems[String(item.id)]));
+  const cartPricingReady = savedItemsHydrated && savedItemsAvailabilityVerified && availableCart.length > 0 && Boolean(bundleQuote && bundleQuoteFingerprint === currentCartPricingFingerprint && !bundlePricingBusy && !bundlePricingError && availableCart.every((item) => rawBundleQuoteItems[String(item.id)]));
   const bundleQuoteItems = cartPricingReady ? rawBundleQuoteItems : {};
   const bundleProgress = cartPricingReady && Array.isArray(bundleQuote?.bundle_progress) ? bundleQuote.bundle_progress : [];
   const bundleUnlockProgress = bundleProgress
@@ -783,9 +816,11 @@ export default function GalleryClient({ paintings = [], artists = [], galleryErr
         };
         setCart((current) => mergeAvailability(current, data.cart_items));
         setWishlist((current) => mergeAvailability(current, data.wishlist_items));
+        setSavedItemsAvailabilityVerified(true);
       })
       .catch((saveError) => {
         if (saveRevision === savedItemsSaveRevisionRef.current && cartOwnerRef.current === cartUserId) {
+          setSavedItemsAvailabilityVerified(false);
           setError(saveError.message || 'Could not save your cart and wishlist.');
         }
       });
@@ -794,7 +829,7 @@ export default function GalleryClient({ paintings = [], artists = [], galleryErr
   async function refreshSavedItems() {
     const userId = String(cartOwnerRef.current || '').trim();
     if (!userId) return;
-    setSavedItemsHydratedState(false);
+    setSavedItemsAvailabilityVerified(false);
     await savedItemsSaveQueueRef.current.catch(() => {});
     const requestId = ++savedItemsRequestRef.current;
     try {
@@ -803,18 +838,30 @@ export default function GalleryClient({ paintings = [], artists = [], galleryErr
       if (!response.ok) throw new Error(data.error || 'Could not refresh live Cart / Wishlist availability.');
       if (requestId !== savedItemsRequestRef.current || cartOwnerRef.current !== userId) return;
       const localSaved = readLocalSavedItems(userId);
-      const freshCart = data.has_saved_record ? (Array.isArray(data.cart_items) ? data.cart_items : []) : localSaved.cartItems;
-      const freshWishlist = data.has_saved_record ? (Array.isArray(data.wishlist_items) ? data.wishlist_items : []) : localSaved.wishlistItems;
+      let freshCart = data.has_saved_record ? (Array.isArray(data.cart_items) ? data.cart_items : []) : localSaved.cartItems;
+      let freshWishlist = data.has_saved_record ? (Array.isArray(data.wishlist_items) ? data.wishlist_items : []) : localSaved.wishlistItems;
+      if (!data.has_saved_record && (freshCart.length || freshWishlist.length)) {
+        const migrationResponse = await portalFetch('/api/customer/saved-items', {
+          method: 'POST', credentials: 'include', cache: 'no-store',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ cart_items: freshCart, wishlist_items: freshWishlist }),
+        });
+        const migrated = await migrationResponse.json().catch(() => ({}));
+        if (!migrationResponse.ok) throw new Error(migrated.error || 'Could not move your locally saved works into your Customer account.');
+        freshCart = Array.isArray(migrated.cart_items) ? migrated.cart_items : [];
+        freshWishlist = Array.isArray(migrated.wishlist_items) ? migrated.wishlist_items : [];
+      }
       setCart(freshCart);
       setWishlist(freshWishlist);
       setSavedItemsHydratedState(true);
+      setSavedItemsAvailabilityVerified(true);
       try {
         window.localStorage.setItem(`artiste_cart_${userId}`, JSON.stringify(freshCart));
         window.localStorage.setItem(`artiste_wishlist_${userId}`, JSON.stringify(freshWishlist));
       } catch {}
     } catch (refreshError) {
       if (requestId === savedItemsRequestRef.current && cartOwnerRef.current === userId) {
-        setSavedItemsHydratedState(false);
+        setSavedItemsAvailabilityVerified(false);
         setError(refreshError.message || 'Could not refresh saved items.');
       }
     }
@@ -868,14 +915,53 @@ export default function GalleryClient({ paintings = [], artists = [], galleryErr
     }
   }
 
+  async function persistSavedItemsAction(action, itemOrId) {
+    const userId = String(cartOwnerRef.current || '').trim();
+    if (!userId) throw new Error('Sign in as a Customer to save your Cart and Wishlist.');
+    const body = action.startsWith('remove_')
+      ? { action, item_id: String(itemOrId || '') }
+      : { action, item: itemOrId };
+    const response = await portalFetch('/api/customer/saved-items', {
+      method: 'POST',
+      credentials: 'include',
+      cache: 'no-store',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.error || 'Could not save your Cart and Wishlist.');
+
+    const nextCart = Array.isArray(data.cart_items) ? data.cart_items : [];
+    const nextWishlist = Array.isArray(data.wishlist_items) ? data.wishlist_items : [];
+    setCart(nextCart);
+    setWishlist(nextWishlist);
+    setSavedItemsHydratedState(true);
+    setSavedItemsAvailabilityVerified(true);
+    try {
+      window.localStorage.setItem(`artiste_cart_${userId}`, JSON.stringify(nextCart));
+      window.localStorage.setItem(`artiste_wishlist_${userId}`, JSON.stringify(nextWishlist));
+    } catch {}
+    window.dispatchEvent(new CustomEvent('artiste:saved-items-count', {
+      detail: { cartCount: nextCart.length, wishlistCount: nextWishlist.length, userId },
+    }));
+    window.dispatchEvent(new CustomEvent('artiste:cart-count', {
+      detail: { count: nextCart.length, userId },
+    }));
+    return data;
+  }
+
   async function addPendingArtwork(intent) {
     if (!intent?.painting || intent.painting.is_unavailable === true) return;
     const currentSession = getPortalSession('customer') || session;
     const ownerId = String(currentSession?.user?.id || cartOwnerRef.current || '').trim();
     if (!ownerId) { setError('Sign in as a Customer to save your Cart and Wishlist.'); return; }
     await syncCartOwner(ownerId);
-    if (!savedItemsHydratedRef.current || cartOwnerRef.current !== ownerId) { setError('Your saved Cart and Wishlist could not be refreshed. Please try again.'); return; }
+    if (cartOwnerRef.current !== ownerId) {
+      setError('Your Customer session changed. Please reopen your Cart or Wishlist.');
+      return;
+    }
     try { localStorage.removeItem('artiste_pending_cart'); } catch {}
+
     if (intent.type === 'wishlist') {
       setWishlist((current) => replaceCartSelection(current, intent.painting));
       setWishlistMode(true);
@@ -887,6 +973,41 @@ export default function GalleryClient({ paintings = [], artists = [], galleryErr
     lastAutoRateKeyRef.current = '';
     rateRequestRef.current += 1;
     setRates([]); setRatesQuoteFingerprint(''); setRatesBusy(false); setChosen({}); setCopyrightConsentAccepted(false); setSuccess(false); setMessage(''); setDrawer(true); setGateStep('cart'); setPendingIntent(null);
+
+    // If initial hydration failed, use an item-level server operation. It
+    // merges into the current Supabase row instead of replacing an unknown
+    // remote Cart/Wishlist with a stale browser cache.
+    if (!savedItemsHydratedRef.current) {
+      const action = intent.type === 'wishlist'
+        ? 'add_wishlist'
+        : intent.type === 'buy' ? 'replace_cart' : 'add_cart';
+      try {
+        await persistSavedItemsAction(action, intent.painting);
+        setError('');
+      } catch (saveError) {
+        const localSaved = readLocalSavedItems(ownerId);
+        const optimisticCart = intent.type === 'wishlist'
+          ? localSaved.cartItems
+          : intent.type === 'buy' ? [intent.painting] : replaceCartSelection(localSaved.cartItems, intent.painting);
+        const optimisticWishlist = intent.type === 'wishlist'
+          ? replaceCartSelection(localSaved.wishlistItems, intent.painting)
+          : localSaved.wishlistItems;
+        try {
+          window.localStorage.setItem(`artiste_cart_${ownerId}`, JSON.stringify(optimisticCart));
+          window.localStorage.setItem(`artiste_wishlist_${ownerId}`, JSON.stringify(optimisticWishlist));
+        } catch {}
+        window.dispatchEvent(new CustomEvent('artiste:saved-items-count', {
+          detail: { cartCount: optimisticCart.length, wishlistCount: optimisticWishlist.length, userId: ownerId },
+        }));
+        window.dispatchEvent(new CustomEvent('artiste:cart-count', {
+          detail: { count: optimisticCart.length, userId: ownerId },
+        }));
+        setError(saveError.message || 'Your selected work is shown locally, but Supabase could not save it.');
+      }
+      return;
+    }
+
+    setError('');
   }
 
   function toggleWishlist(painting) {
@@ -901,12 +1022,10 @@ export default function GalleryClient({ paintings = [], artists = [], galleryErr
 
   async function startWishlistIntent(painting) {
     if (!painting?.id || painting.is_unavailable === true) return;
-    const wishlistItem = {
-      ...painting,
-      ...(painting.category === 'Photography' || painting.creator_role === 'Photographer'
-        ? { edition_grade: Number(painting.edition_grade || 1) }
-        : {}),
-    };
+    // The gallery-card heart saves the photograph as a work, not as Grade I.
+    // A selected-edition Wishlist action from PhotographyEditionPanel already
+    // carries its exact grade, size and presentation and is preserved here.
+    const wishlistItem = { ...painting };
     setDrawer(true);
     setWishlistMode(true);
     setGateStep('auth');
@@ -1036,11 +1155,34 @@ export default function GalleryClient({ paintings = [], artists = [], galleryErr
     }
   }
   function removeFromWishlist(id) {
-    setWishlist((current) => current.filter((item) => String(item.id) !== String(id)));
+    setWishlist((current) => {
+      const next = current.filter((item) => String(item.id) !== String(id));
+      if (cartOwnerRef.current) {
+        try { window.localStorage.setItem(`artiste_wishlist_${cartOwnerRef.current}`, JSON.stringify(next)); } catch {}
+        const localCart = readLocalSavedItems(cartOwnerRef.current).cartItems;
+        window.dispatchEvent(new CustomEvent('artiste:saved-items-count', { detail: { cartCount: localCart.length, wishlistCount: next.length, userId: cartOwnerRef.current } }));
+      }
+      return next;
+    });
+    if (!savedItemsHydratedRef.current && cartOwnerRef.current) {
+      persistSavedItemsAction('remove_wishlist', id).catch((removeError) => setError(removeError.message || 'Could not remove this saved work.'));
+    }
   }
 
   function moveWishlistToCart(item) {
     if (!item?.id || item.is_unavailable === true) return;
+    const isPhotography = item.category === 'Photography' || item.creator_role === 'Photographer' || item.print_lab_managed === true;
+    const hasCompletePhotographySelection = Boolean(item.photography_substrate_key && item.edition_size_option && item.photography_presentation_format);
+    if (isPhotography && !hasCompletePhotographySelection) {
+      const artwork = paintings.find((painting) => String(painting.id) === String(item.id));
+      if (artwork) {
+        setDrawer(false);
+        openArtworkDetails(artwork);
+      } else {
+        setError('Open this photograph from the collection and select its exact edition, size and presentation before adding it to Cart.');
+      }
+      return;
+    }
     setWishlistMode(false);
     setGateStep('cart');
     setDrawer(true);
@@ -1056,9 +1198,21 @@ export default function GalleryClient({ paintings = [], artists = [], galleryErr
   }
 
   function removeItem(id) {
+    if (!savedItemsHydratedRef.current && cartOwnerRef.current) {
+      persistSavedItemsAction('remove_cart', id).catch((removeError) => setError(removeError.message || 'Could not remove this Cart item.'));
+    }
     lastAutoRateKeyRef.current = '';
     rateRequestRef.current += 1;
-    setCart((current) => current.filter((p) => String(p.id) !== String(id)));
+    setCart((current) => {
+      const next = current.filter((p) => String(p.id) !== String(id));
+      if (cartOwnerRef.current) {
+        try { window.localStorage.setItem(`artiste_cart_${cartOwnerRef.current}`, JSON.stringify(next)); } catch {}
+        const localWishlist = readLocalSavedItems(cartOwnerRef.current).wishlistItems;
+        window.dispatchEvent(new CustomEvent('artiste:saved-items-count', { detail: { cartCount: next.length, wishlistCount: localWishlist.length, userId: cartOwnerRef.current } }));
+        window.dispatchEvent(new CustomEvent('artiste:cart-count', { detail: { count: next.length, userId: cartOwnerRef.current } }));
+      }
+      return next;
+    });
     setCopyrightConsentAccepted(false);
     setRates([]);
     setRatesQuoteFingerprint('');
@@ -1077,7 +1231,7 @@ export default function GalleryClient({ paintings = [], artists = [], galleryErr
       setError('Enter a valid 6-digit delivery PIN code.');
       return;
     }
-    if (!savedItemsHydrated || !availableCart.length) {
+    if (!savedItemsHydrated || !savedItemsAvailabilityVerified || !availableCart.length) {
       setRates([]);
       setRatesQuoteFingerprint('');
       setChosen({});
@@ -1121,12 +1275,12 @@ export default function GalleryClient({ paintings = [], artists = [], galleryErr
   // Quote as soon as a saved or manually entered PIN becomes valid. The key
   // prevents rerenders from sending duplicate Shiprocket requests.
   useEffect(() => {
-    if (!drawer || gateStep !== 'cart' || wishlistMode || !savedItemsHydrated || !availableCart.length || !/^\d{6}$/.test(String(profile.pincode || ''))) return;
+    if (!drawer || gateStep !== 'cart' || wishlistMode || !savedItemsHydrated || !savedItemsAvailabilityVerified || !availableCart.length || !/^\d{6}$/.test(String(profile.pincode || ''))) return;
     const quoteKey = deliveryQuoteFingerprint(availableCart, profile, addressRefreshVersion);
     if (lastAutoRateKeyRef.current === quoteKey) return;
     lastAutoRateKeyRef.current = quoteKey;
     fetchRates();
-  }, [drawer, gateStep, wishlistMode, savedItemsHydrated, availableCart, profile.pincode, profile.city, profile.state, addressRefreshVersion]);
+  }, [drawer, gateStep, wishlistMode, savedItemsHydrated, savedItemsAvailabilityVerified, availableCart, profile.pincode, profile.city, profile.state, addressRefreshVersion]);
 
   async function checkout() {
     setError('');
@@ -1138,7 +1292,7 @@ export default function GalleryClient({ paintings = [], artists = [], galleryErr
     }
     setBusy(true);
     try {
-      if (!savedItemsHydrated || !availableCart.length) throw new Error('Your Cart has no available works to purchase. Remove sold or unavailable works before proceeding to payment.');
+      if (!savedItemsHydrated || !savedItemsAvailabilityVerified || !availableCart.length) throw new Error('Your Cart has no currently verified available works to purchase. Remove sold or unavailable works before proceeding to payment.');
       if (!cartPricingReady || bundlePricingBusy || bundlePricingError || !Number.isFinite(Number(subtotal))) throw new Error('The current artwork prices have not finished verifying. Please refresh the cart total before paying.');
       if (!ratesReady || !rates.length || rates.some((group) => !chosen[group.groupKey])) throw new Error('Live courier prices are not current for this basket and delivery PIN. Recalculate delivery rates before paying.');
       const headers = { 'Content-Type': 'application/json' };
@@ -1373,33 +1527,34 @@ export default function GalleryClient({ paintings = [], artists = [], galleryErr
 
     {pageMode === 'home' && <section id="artists" className="mx-auto w-[92vw] max-w-none px-[max(12px,2vw)] pb-20"><div className="rounded-[30px] bg-[#2F4239] p-8 text-[#F7F2E7] md:p-12"><p className="eyebrow flex items-center gap-2 !text-[#F7F2E7]"><Palette size={14}/> For Artists — Painters &amp; Photographers</p><div className="mt-3 grid gap-6 md:grid-cols-[1fr_auto] md:items-end"><div><h2 className="max-w-2xl font-display text-4xl leading-tight md:text-5xl">Are You a Painter or Fine-Art Photographer? Exhibit &amp; Sell Your Original Work on Artiste™.</h2><p className="mt-4 max-w-2xl text-sm leading-7 text-[#F7F2E7]">Join a thoughtfully curated collective, introduce your practice to new collectors and let your original work find its next home.</p></div><a href="/artist" className="btn-primary inline-flex items-center justify-center gap-2 whitespace-nowrap">APPLY TO JOIN OUR CURATED COLLECTIVE <ArrowUpRight size={15}/></a></div></div></section>}
 
-    {detail && <div className="modal-backdrop fixed inset-0 z-50 flex items-center justify-center p-3 md:p-4" onClick={() => setDetail(null)}><section className={`h-[92dvh] max-h-[92dvh] min-h-0 w-full ${detail.category === 'Photography' && detail.creator_role === 'Photographer' ? 'max-w-4xl grid grid-cols-1 grid-rows-[minmax(0,1fr)] overflow-hidden' : 'max-w-5xl flex flex-col overflow-y-auto md:grid md:grid-cols-2 md:grid-rows-1 md:overflow-hidden'} overscroll-contain rounded-3xl bg-[#F9F4EA] shadow-2xl`} onClick={(e) => e.stopPropagation()}>{!(detail.category === 'Photography' && detail.creator_role === 'Photographer') && <div className={`min-h-0 shrink-0 bg-[#e9ddce] p-4 md:p-6 ${detail.category === 'Photography' && detail.creator_role === 'Photographer' ? 'h-full overflow-y-auto overscroll-contain' : 'h-auto overflow-visible md:h-full md:overflow-y-auto md:overscroll-contain'}`}><div className="flex min-h-[220px] md:min-h-[300px] items-center justify-center overflow-hidden rounded-2xl bg-[#e9ddce] p-2">{(detailPhotos[detailImageIndex] || detail.image_url) ? <img src={detailPhotos[detailImageIndex] || detail.image_url} alt={detail.title} onClick={() => setZoomedArtwork({ src: detailPhotos[detailImageIndex] || detail.image_url, title: detail.title })} className="mx-auto max-h-[52dvh] w-full cursor-zoom-in object-contain md:max-h-[72vh]" /> : <div className="flex min-h-[220px] md:min-h-[300px] w-full items-center justify-center font-display text-2xl text-clay">{detail.title}</div>}</div><p className="mt-2 text-center text-[10px] text-muted">Select the image to view it at full scale.</p><div className="mt-3 flex gap-2 overflow-x-auto">{detailPhotos.map((src, index) => <button key={`${detail.id}-detail-photo-${index}`} type="button" onClick={() => setDetailImageIndex(index)} className={`h-16 w-14 shrink-0 overflow-hidden rounded-lg border-2 ${detailImageIndex === index ? 'border-[#A6722E]' : 'border-transparent'}`} aria-label={`Show artwork photo ${index + 1}`} title={`Artwork photo ${index + 1}`}><img src={src} alt="" className="h-full w-full object-contain bg-[#e9ddce]" /></button>)}</div></div>}<div className={`min-h-0 shrink-0 p-6 md:p-9 ${detail.category === 'Photography' && detail.creator_role === 'Photographer' ? 'h-full overflow-y-auto overscroll-contain' : 'h-auto overflow-visible md:h-full md:overflow-y-auto md:overscroll-contain'}`}><div className="flex items-start justify-between gap-3"><p className="eyebrow">{detail.category === 'Photography' ? 'Original Fine-Art Photograph' : 'Original Artiste™ Painting'}</p><div className="flex shrink-0 items-start gap-2"><ArtworkShareButtons artworkId={detail.id} title={detail.title} artistName={detail.artist_name} price={selectedPresentationPrice}/>{canShop && <button type="button" onClick={() => toggleWishlist({ ...(selectedPainterItem || detail), ...(detail.category === 'Photography' ? { edition_grade: Number(detail.edition_grade || 1) } : {}) })} className="rounded-full p-2 text-[#2F4239] hover:bg-[#f2eadd]" aria-label="Add or remove from Wishlist"><Heart size={17} fill={wishlist.some((item) => String(item.id) === String(detail.id)) ? 'currentColor' : 'none'}/></button>}<button onClick={() => setDetail(null)} className="rounded-full p-2 text-muted hover:bg-[#f2eadd]" aria-label="Close details"><X size={18}/></button></div></div><h2 className="mt-4 font-display text-4xl">{detail.title}</h2><p className="mt-3 text-sm text-muted">{detail.medium} · {dimensionLabel(detail)} · {(selectedPresentation?.framed_status || detail.framed_status || 'Unframed')}</p><p className="mt-2 text-xs leading-5 text-muted"><b className="text-ink">Presentation &amp; delivery format:</b> {(selectedPresentation?.delivery_format || detail.delivery_format) === 'Other (Specify exact format)' ? (selectedPresentation?.delivery_format_other || detail.delivery_format_other || 'Custom format') : (selectedPresentation?.delivery_format || detail.delivery_format || 'Stretched Canvas (Gallery-Wrapped, Unframed)')}</p>{detail.description && <p className="mt-3 whitespace-pre-line text-sm leading-6 text-muted">{detail.description}</p>}{detail.category === 'Photography' && (detail.edition_details || detail.print_details) && <p className="mt-2 text-xs text-muted">{[detail.edition_details, detail.print_details].filter(Boolean).join(' · ')}</p>}<div className="mt-5 flex items-center gap-3 text-sm"><span className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full border border-[#e7d8c7] bg-[#f3e9dd]">{detail.avatar_url ? <img src={detail.avatar_url} alt={`${detail.artist_name || (detail.creator_role === 'Photographer' ? 'Photographer' : 'Artist')} profile`} className="h-full w-full object-cover"/> : <span className="font-display text-lg font-semibold text-[#2F4239]">{(detail.artist_name || 'A').slice(0, 1).toUpperCase()}</span>}</span><span>{detail.creator_role === 'Photographer' ? 'Photographed by' : 'Painted by'} <button className="font-semibold text-clay underline-offset-4 hover:underline" onClick={() => { setSelectedArtist(detail.artist_name || (detail.creator_role === 'Photographer' ? 'Photography Studio' : 'Artist Studio')); setDetail(null); document.getElementById('collection')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }}>{detail.artist_name || 'Artiste™ Studio'}</button></span></div>{(() => { const detailArtist = artists.find((artist) => String(artist.id) === String(detail.artist_id)); const honours = (detailArtist?.achievements || []).map((award) => [award.title, award.achievement_year].filter(Boolean).join(' · ')).filter(Boolean).join('  |  '); return detailArtist && honours ? <a href={`/artists/${detailArtist.id}`} title={honours} aria-label={`View ${detailArtist.artist_name} profile and honours: ${honours}`} className="mt-2 block w-fit max-w-full truncate rounded-full border border-[#B88746]/60 bg-[#F7F2E7] px-3 py-1.5 text-[10px] font-semibold tracking-wide text-[#2F4239] transition-colors hover:border-[#2F4239] hover:bg-[#ECE2D0]">✦ Honoured: {honours}</a> : null; })()}{detail.category === 'Photography' && detail.creator_role === 'Photographer' ? <><PhotographyEditionPanel painting={detail} showPurchaseActions={canShop} onWishlist={canShop ? (item) => startWishlistIntent(item).catch((intentError) => setError(intentError.message || 'Could not save this edition to your Wishlist.')) : undefined} onAdd={(item) => { setDetail(null); startCartIntent(item, 'add'); }} onBuy={(item) => { setDetail(null); startCartIntent(item, 'buy'); }} /></> : <>
+    {detail && <div className="modal-backdrop fixed inset-0 z-50 flex items-center justify-center p-3 md:p-4" onClick={() => setDetail(null)}><section className={`h-[92dvh] max-h-[92dvh] min-h-0 w-full ${detail.category === 'Photography' && detail.creator_role === 'Photographer' ? 'max-w-4xl grid grid-cols-1 grid-rows-[minmax(0,1fr)] overflow-hidden' : 'max-w-5xl flex flex-col overflow-y-auto md:grid md:grid-cols-2 md:grid-rows-1 md:overflow-hidden'} overscroll-contain rounded-3xl bg-[#F9F4EA] shadow-2xl`} onClick={(e) => e.stopPropagation()}>{!(detail.category === 'Photography' && detail.creator_role === 'Photographer') && <div className={`min-h-0 shrink-0 bg-[#e9ddce] p-4 md:p-6 ${detail.category === 'Photography' && detail.creator_role === 'Photographer' ? 'h-full overflow-y-auto overscroll-contain' : 'h-auto overflow-visible md:h-full md:overflow-y-auto md:overscroll-contain'}`}><div className="flex min-h-[220px] md:min-h-[300px] items-center justify-center overflow-hidden rounded-2xl bg-[#e9ddce] p-2">{(detailPhotos[detailImageIndex] || detail.image_url) ? <img src={detailPhotos[detailImageIndex] || detail.image_url} alt={detail.title} onClick={() => setZoomedArtwork({ src: detailPhotos[detailImageIndex] || detail.image_url, title: detail.title })} className="mx-auto max-h-[52dvh] w-full cursor-zoom-in object-contain md:max-h-[72vh]" /> : <div className="flex min-h-[220px] md:min-h-[300px] w-full items-center justify-center font-display text-2xl text-clay">{detail.title}</div>}</div><p className="mt-2 text-center text-[10px] text-muted">Select the image to view it at full scale.</p><div className="mt-3 flex gap-2 overflow-x-auto">{detailPhotos.map((src, index) => <button key={`${detail.id}-detail-photo-${index}`} type="button" onClick={() => setDetailImageIndex(index)} className={`h-16 w-14 shrink-0 overflow-hidden rounded-lg border-2 ${detailImageIndex === index ? 'border-[#A6722E]' : 'border-transparent'}`} aria-label={`Show artwork photo ${index + 1}`} title={`Artwork photo ${index + 1}`}><img src={src} alt="" className="h-full w-full object-contain bg-[#e9ddce]" /></button>)}</div></div>}<div className={`min-h-0 shrink-0 p-6 md:p-9 ${detail.category === 'Photography' && detail.creator_role === 'Photographer' ? 'h-full overflow-y-auto overscroll-contain' : 'h-auto overflow-visible md:h-full md:overflow-y-auto md:overscroll-contain'}`}><div className="flex items-start justify-between gap-3"><p className="eyebrow">{detail.category === 'Photography' ? 'Original Fine-Art Photograph' : 'Original Artiste™ Painting'}</p><div className="flex shrink-0 items-start gap-2"><ArtworkShareButtons artworkId={detail.id} title={detail.title} artistName={detail.artist_name} price={selectedPresentationPrice}/>{canShop && <button type="button" onClick={() => toggleWishlist(selectedPainterItem || detail)} className="rounded-full p-2 text-[#2F4239] hover:bg-[#f2eadd]" aria-label="Add or remove from Wishlist"><Heart size={17} fill={wishlist.some((item) => String(item.id) === String(detail.id)) ? 'currentColor' : 'none'}/></button>}<button onClick={() => setDetail(null)} className="rounded-full p-2 text-muted hover:bg-[#f2eadd]" aria-label="Close details"><X size={18}/></button></div></div><h2 className="mt-4 font-display text-4xl">{detail.title}</h2><p className="mt-3 text-sm text-muted">{detail.medium} · {dimensionLabel(detail)} · {(selectedPresentation?.framed_status || detail.framed_status || 'Unframed')}</p><p className="mt-2 text-xs leading-5 text-muted"><b className="text-ink">Presentation &amp; delivery format:</b> {(selectedPresentation?.delivery_format || detail.delivery_format) === 'Other (Specify exact format)' ? (selectedPresentation?.delivery_format_other || detail.delivery_format_other || 'Custom format') : (selectedPresentation?.delivery_format || detail.delivery_format || 'Stretched Canvas (Gallery-Wrapped, Unframed)')}</p>{detail.description && <p className="mt-3 whitespace-pre-line text-sm leading-6 text-muted">{detail.description}</p>}{detail.category === 'Photography' && (detail.edition_details || detail.print_details) && <p className="mt-2 text-xs text-muted">{[detail.edition_details, detail.print_details].filter(Boolean).join(' · ')}</p>}<div className="mt-5 flex items-center gap-3 text-sm"><span className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full border border-[#e7d8c7] bg-[#f3e9dd]">{detail.avatar_url ? <img src={detail.avatar_url} alt={`${detail.artist_name || (detail.creator_role === 'Photographer' ? 'Photographer' : 'Artist')} profile`} className="h-full w-full object-cover"/> : <span className="font-display text-lg font-semibold text-[#2F4239]">{(detail.artist_name || 'A').slice(0, 1).toUpperCase()}</span>}</span><span>{detail.creator_role === 'Photographer' ? 'Photographed by' : 'Painted by'} <button className="font-semibold text-clay underline-offset-4 hover:underline" onClick={() => { setSelectedArtist(detail.artist_name || (detail.creator_role === 'Photographer' ? 'Photography Studio' : 'Artist Studio')); setDetail(null); document.getElementById('collection')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }}>{detail.artist_name || 'Artiste™ Studio'}</button></span></div>{(() => { const detailArtist = artists.find((artist) => String(artist.id) === String(detail.artist_id)); const honours = (detailArtist?.achievements || []).map((award) => [award.title, award.achievement_year].filter(Boolean).join(' · ')).filter(Boolean).join('  |  '); return detailArtist && honours ? <a href={`/artists/${detailArtist.id}`} title={honours} aria-label={`View ${detailArtist.artist_name} profile and honours: ${honours}`} className="mt-2 block w-fit max-w-full truncate rounded-full border border-[#B88746]/60 bg-[#F7F2E7] px-3 py-1.5 text-[10px] font-semibold tracking-wide text-[#2F4239] transition-colors hover:border-[#2F4239] hover:bg-[#ECE2D0]">✦ Honoured: {honours}</a> : null; })()}{detail.category === 'Photography' && detail.creator_role === 'Photographer' ? <><PhotographyEditionPanel painting={detail} showPurchaseActions={canShop} onWishlist={canShop ? (item) => startWishlistIntent(item).catch((intentError) => setError(intentError.message || 'Could not save this edition to your Wishlist.')) : undefined} onAdd={(item) => { setDetail(null); startCartIntent(item, 'add'); }} onBuy={(item) => { setDetail(null); startCartIntent(item, 'buy'); }} /></> : <>
       {detailPresentationOptions.length > 1 && <section className="mt-5 rounded-2xl border border-[#D5C5AA] bg-white/65 p-4"><p className="eyebrow">Choose presentation</p><div className="mt-3 grid grid-cols-2 gap-2">{detailPresentationOptions.map((option) => <button key={option.key} type="button" onClick={() => setPresentationChoice(option.key)} aria-pressed={selectedPresentation?.key === option.key} className={`rounded-xl border px-3 py-3 text-left transition-colors ${selectedPresentation?.key === option.key ? 'border-[#A6722E] bg-[#F1E7D7]' : 'border-[#D5C5AA] bg-white'}`}><span className="block text-xs font-bold">{option.label}</span><span className="mt-1 block text-sm">{inr(Number(option.price) + Number(detail.presentation_options?.self_packing_cost || 0))}</span><span className="mt-1 block text-[9px] text-muted">Total MRP · Artist protective packaging included · {option.delivery_format === 'Other (Specify exact format)' ? option.delivery_format_other : option.delivery_format}</span></button>)}</div></section>}
       <div className="hidden md:block">{(selectedPresentation?.framed_status || detail.framed_status) !== 'Framed' && <ArtworkPresentationPreview image={detail.image_url || detailPhotos[0]} title={detail.title} dimensions={dimensionLabel(detail)} mode="unframed"/>}{(selectedPresentation?.framed_status || detail.framed_status) === 'Framed' && <ArtworkPresentationPreview image={detail.image_url || detailPhotos[0]} title={detail.title} dimensions={dimensionLabel(detail)} mode="photograph"/>}</div>{detail.category !== 'Photography' ? <div className="mt-5 rounded-xl border border-[#D5C5AA] bg-[#F9F4EA] p-4"><span className="block text-[.56rem] font-bold uppercase tracking-wider text-muted">Public MRP · protective packaging included</span>{selectedPresentationQuote?.discount_active && Number(selectedPresentationQuote.discount_percent) > 0 && <del className="mt-1 block text-sm text-muted">{inr(selectedPresentationQuote.original_price)}</del>}<div className="mt-3 flex justify-between gap-3 text-xs"><span>Artwork Price</span><b>{inr(selectedPresentationArtworkPrice)}</b></div><div className="mt-2 flex justify-between gap-3 text-xs"><span>Artist Protective Packaging</span><b>{selectedPresentationPacking > 0 ? inr(selectedPresentationPacking) : 'Included'}</b></div><div className="mt-3 flex justify-between border-t border-[#D5C5AA] pt-3"><b>Total MRP</b><b className="font-display text-3xl">{inr(selectedPresentationPrice)}</b></div><p className="mt-2 text-[10px] leading-5 text-muted">Live courier shipping is calculated separately at checkout.</p></div> : <p className="mt-5"><span className="block text-[.56rem] font-bold uppercase tracking-wider text-muted">Price</span>{selectedPresentationQuote?.discount_active && Number(selectedPresentationQuote.discount_percent) > 0 && <del className="mt-1 block text-sm text-muted">{inr(selectedPresentationQuote.original_price)}</del>}<b className="mt-1 block font-display text-3xl">{inr(selectedPresentationPrice)}</b></p>}<div className="mt-4 grid gap-2 rounded-xl border border-[#D5C5AA] bg-[#F9F4EA] p-4 text-xs leading-5"><p className="flex items-center gap-2"><ShieldCheck size={15} className="text-clay"/> 100% Original Signed Artwork</p><p className="flex items-center gap-2"><ShieldCheck size={15} className="text-clay"/> Insured courier delivery, charged separately at checkout</p><p className="flex items-center gap-2"><ShieldCheck size={15} className="text-clay"/> Secure Razorpay Checkout</p></div><div className="mt-4 rounded-xl border border-[#D5C5AA] bg-white/70 p-3 text-[10px] leading-5 text-muted"><b className="text-ink">Before you purchase:</b> Orders are handed to the exact courier selected at checkout within 72 hours, with a signed COA (and white cotton handling gloves for photography editions). You may cancel from Account → My Orders only while Awaiting Packing / In Preparation and before packing or photography production begins; a valid cancellation is fully refunded to your original payment method within 5–7 business days. Once photography production begins, or an order is marked packed or pickup is scheduled, it cannot be cancelled or returned. Report transit damage within 48 hours to artiste.galleryindia@gmail.com with outer-box photos and a continuous unboxing video. <a href="/shipping-returns" className="font-semibold text-clay underline">Read the full Shipping, Cancellation &amp; Returns Policy.</a></div><p className="mt-4 text-xs leading-6 text-muted">A one-of-a-kind original work. Once sold, this piece will be removed from the available collection.</p>{canShop && <div className="mt-7 grid grid-cols-2 gap-2"><button className="btn-secondary inline-flex items-center justify-center gap-1" onClick={() => { setDetail(null); startCartIntent({ ...(selectedPainterItem || detail), archival_print_requested: false }, 'add'); }}><ShoppingBag size={14}/> Add to Cart</button><button className="btn-primary inline-flex items-center justify-center gap-1" onClick={() => { setDetail(null); startCartIntent({ ...(selectedPainterItem || detail), archival_print_requested: false }, 'buy'); }}>Buy Now <ArrowUpRight size={14}/></button></div>}
       </>}<ArtworkReviews artworkId={detail.id} /></div></section></div>}
 
     {zoomedArtwork && <div className="fixed inset-0 z-[90] flex items-center justify-center bg-[#171412]/95 p-3 md:p-6" role="dialog" aria-modal="true" aria-label={`${zoomedArtwork.title} full-screen view`} onClick={() => setZoomedArtwork(null)}><button type="button" className="absolute right-4 top-4 rounded-full border border-white/30 bg-black/30 px-4 py-2 text-sm text-white transition-colors duration-200 hover:bg-black/60" onClick={() => setZoomedArtwork(null)} aria-label="Close full-screen artwork">×</button><img src={zoomedArtwork.src} alt={zoomedArtwork.title} className="max-h-[90vh] max-w-[96vw] object-contain" onClick={(event) => event.stopPropagation()}/></div>}
 
-    {drawer && canShop && <div className="fixed inset-0 z-[60] flex justify-end"><button className="modal-backdrop absolute inset-0 cursor-default" onClick={closeDrawer} aria-label="Close cart"/><aside className="relative z-10 flex h-full w-full max-w-xl flex-col overflow-y-auto bg-[#F9F4EA] p-5 shadow-2xl md:p-7"><div className="flex items-start justify-between gap-3 border-b border-[#D5C5AA] pb-4"><div><p className="eyebrow">Your Artiste™ collection</p><h2 className="mt-1 font-display text-3xl">{wishlistMode ? 'Wishlist' : 'Cart'} <span className="text-clay">({wishlistMode ? wishlist.length : cart.length})</span></h2><div className="mt-3 flex flex-wrap gap-2"><button type="button" onClick={() => { setWishlistMode(false); setGateStep(cartOwnerRef.current ? 'cart' : 'auth'); if (cartOwnerRef.current) refreshSavedItems(); }} aria-pressed={!wishlistMode} className={`rounded-full border px-4 py-2 text-[9px] font-bold uppercase tracking-wider ${!wishlistMode ? 'border-[#2F4239] bg-[#2F4239] text-white' : 'border-[#D5C5AA] bg-white text-[#2F4239]'}`}>Cart ({cart.length})</button><button type="button" onClick={() => { setWishlistMode(true); setGateStep(cartOwnerRef.current ? 'cart' : 'auth'); if (cartOwnerRef.current) refreshSavedItems(); }} aria-pressed={wishlistMode} className={`rounded-full border px-4 py-2 text-[9px] font-bold uppercase tracking-wider ${wishlistMode ? 'border-[#2F4239] bg-[#2F4239] text-white' : 'border-[#D5C5AA] bg-white text-[#2F4239]'}`}>Wishlist ({wishlist.length})</button></div></div><button onClick={closeDrawer} className="rounded-full p-2 text-muted hover:bg-[#f2eadd]" aria-label="Close cart and wishlist"><X size={19}/></button></div>
+    {drawer && canShop && <div className="fixed inset-0 z-[60] flex justify-end"><button className="modal-backdrop absolute inset-0 cursor-default" onClick={closeDrawer} aria-label="Close cart"/><aside className="relative z-10 flex h-full w-full max-w-xl flex-col overflow-y-auto bg-[#F9F4EA] p-5 shadow-2xl md:p-7"><div className="flex items-start justify-between gap-3 border-b border-[#D5C5AA] pb-4"><div><p className="eyebrow">Your Artiste™ collection</p><h2 className="mt-1 font-display text-3xl">{wishlistMode ? 'Wishlist' : 'Cart'} <span className="text-clay">({wishlistMode ? wishlist.length : cart.length})</span></h2><div className="mt-3 flex flex-wrap gap-2"><button type="button" onClick={() => { openSavedItemsView(false).catch((openError) => setError(openError.message || 'Could not open your Cart.')); }} aria-pressed={!wishlistMode} className={`rounded-full border px-4 py-2 text-[9px] font-bold uppercase tracking-wider ${!wishlistMode ? 'border-[#2F4239] bg-[#2F4239] text-white' : 'border-[#D5C5AA] bg-white text-[#2F4239]'}`}>Cart ({cart.length})</button><button type="button" onClick={() => { openSavedItemsView(true).catch((openError) => setError(openError.message || 'Could not open your Wishlist.')); }} aria-pressed={wishlistMode} className={`rounded-full border px-4 py-2 text-[9px] font-bold uppercase tracking-wider ${wishlistMode ? 'border-[#2F4239] bg-[#2F4239] text-white' : 'border-[#D5C5AA] bg-white text-[#2F4239]'}`}>Wishlist ({wishlist.length})</button></div></div><button onClick={closeDrawer} className="rounded-full p-2 text-muted hover:bg-[#f2eadd]" aria-label="Close cart and wishlist"><X size={19}/></button></div>
       {gateStep === 'auth' && <div className="mt-6"><p className="mb-4 text-sm leading-6 text-muted">Please verify your email as a Customer to keep your Cart and Wishlist saved across devices.</p><EmailOtpAuth accountType="customer" /></div>}
       {gateStep === 'details' && <div className="mt-6"><p className="mb-4 text-sm leading-6 text-muted">Save your complete delivery details before checkout. PIN lookup suggests locality, district and State / UT automatically.</p><form onSubmit={saveCustomerDetails} className="grid gap-4 rounded-3xl border border-[#D5C5AA] bg-[#F9F4EA] p-5"><IndianAddressForm value={profile} onChange={updateProfile} showContact /><button disabled={busy} aria-busy={busy} className="btn-primary inline-flex w-full items-center justify-center gap-2">{busy ? <><span className="inline-spinner"/> Saving…</> : <>Save Customer details &amp; continue <ArrowUpRight size={15}/></>}</button>{detailsFeedback.message && <p className={`mt-3 rounded-xl border p-3 text-xs ${detailsFeedback.status === 'error' ? 'border-red-200 bg-red-50 text-red-800' : detailsFeedback.status === 'success' ? 'border-green-200 bg-green-50 text-green-800' : 'border-[#D5C5AA] bg-white/70 text-muted'}`} role={detailsFeedback.status === 'error' ? 'alert' : 'status'}>{detailsFeedback.status === 'loading' && <span className="inline-spinner mr-2 align-middle"/>}{detailsFeedback.message}</p>}{error && <p className="mt-3 rounded-xl border border-red-200 bg-red-50 p-3 text-xs text-red-800" role="alert">{error}</p>}</form></div>}
       {gateStep === 'cart' && wishlistMode && <div className="mt-5 flex-1">
         {!savedItemsHydrated && <p className="rounded-xl border border-[#D5C5AA] bg-white/70 p-3 text-xs text-muted">Refreshing saved works and checking live availability…</p>}
-        {savedItemsHydrated && wishlist.map((item) => <article key={item.id} className="mb-3 flex gap-3 rounded-2xl border border-[#D5C5AA] bg-[#F9F4EA] p-3">
+        {wishlist.map((item) => <article key={item.id} className="mb-3 flex gap-3 rounded-2xl border border-[#D5C5AA] bg-[#F9F4EA] p-3">
           <img src={item.image_url} alt={item.title} loading="lazy" decoding="async" className="h-24 w-20 rounded-xl bg-[#e9ddce] object-contain"/>
           <div className="min-w-0 flex-1"><b className="font-display text-xl">{item.title}</b><p className="mt-1 text-xs text-muted">{item.creator_role === 'Photographer' ? 'Photographed by' : 'Created by'} {item.artist_name || (item.creator_role === 'Photographer' ? 'Photography Studio' : 'Artist Studio')}</p>
             {item.category === 'Photography' && <p className="mt-1 text-[10px] text-muted">{item.edition_grade_name || `Grade ${item.edition_grade || 1}`} {item.edition_size ? `· ${item.edition_size}` : ''}</p>}
             {item.is_unavailable === true && <p className="mt-2 rounded-lg border border-red-200 bg-red-50 px-2.5 py-2 text-[10px] font-semibold leading-4 text-red-800" role="status">Out of Stock / Sold — Unavailable for Purchase</p>}
           </div>
           <div className="flex shrink-0 flex-col items-end gap-2">
-            {!item.is_unavailable && <button type="button" onClick={() => moveWishlistToCart(item)} className="inline-flex items-center gap-1 text-[9px] font-bold uppercase text-[#2F4239]"><ShoppingBag size={13}/> Move to Cart</button>}
+            {!item.is_unavailable && <button type="button" disabled={!savedItemsAvailabilityVerified} onClick={() => moveWishlistToCart(item)} className="inline-flex items-center gap-1 text-[9px] font-bold uppercase text-[#2F4239]"><ShoppingBag size={13}/>{(item.category === 'Photography' || item.creator_role === 'Photographer' || item.print_lab_managed === true) && !(item.photography_substrate_key && item.edition_size_option && item.photography_presentation_format) ? 'Choose Edition' : 'Move to Cart'}</button>}
             <button type="button" onClick={() => removeFromWishlist(item.id)} className="inline-flex items-center gap-1 text-[9px] font-bold uppercase text-clay"><X size={13}/> Remove from Wishlist</button>
           </div>
         </article>)}
         {savedItemsHydrated && !wishlist.length && <div className="rounded-2xl border border-dashed border-[#cfc2b1] p-10 text-center"><p className="font-display text-2xl">Your Wishlist is empty.</p><p className="mt-2 text-sm text-muted">Save paintings and fine-art photographs to revisit them later.</p></div>}
-        {!savedItemsHydrated && error && <p role="alert" className="mt-3 rounded-xl border border-red-200 bg-red-50 p-3 text-xs text-red-800">{error}</p>}
+        {error && <p role="alert" className="mt-3 rounded-xl border border-red-200 bg-red-50 p-3 text-xs text-red-800">{error}</p>}
       </div>}
       {gateStep === 'cart' && !wishlistMode && <>
+        {error && <p role="alert" className="mt-3 rounded-xl border border-red-200 bg-red-50 p-3 text-xs text-red-800">{error}</p>}
         {detailsFeedback.status === 'success' && <p role="status" className="mt-3 rounded-xl border border-green-200 bg-green-50 p-3 text-xs text-green-800">{detailsFeedback.message}</p>}
         {success && <div className="mt-5 rounded-2xl bg-green-50 p-4"><p className="font-semibold text-green-900">Payment successful</p><p className="mt-1 text-sm text-green-800">Your order has been recorded as Paid.</p>{pickupConfirmationDetails.length > 0 && <div className="mt-4 space-y-3 rounded-xl border border-[#D5C5AA] bg-white/80 p-3 text-xs leading-5 text-[#2F4239]"><b className="block uppercase tracking-wider">Private Studio / Center Collection Details</b>{pickupConfirmationDetails.map((item, index) => <div key={`${item.artist_name}-${index}`} className="border-t border-[#E5DACB] pt-2 first:border-0 first:pt-0"><b>{item.artist_name || 'Artist Studio'}</b><p>{item.address || 'Please contact the Artist / studio for the exact address.'}</p><p>Artist contact: {item.contact_name || item.artist_name} · {item.contact_phone || 'Contact not supplied'}</p><p>Collection instructions: {item.instructions || 'Arrange a private collection appointment before visiting.'}</p></div>)}</div>}<a href="/account" className="mt-3 inline-flex items-center gap-1 text-xs font-bold text-green-900 underline">View My Orders <ArrowUpRight size={13}/></a></div>}
         <div className="mt-5 flex-1">
@@ -1424,7 +1579,7 @@ export default function GalleryClient({ paintings = [], artists = [], galleryErr
               <button onClick={() => removeItem(painting.id)} className="self-start inline-flex items-center gap-1 text-[10px] font-bold uppercase text-clay"><X size={13}/> Remove from Cart</button>
             </article>;
           })}
-          {!cart.length && !success && <div className="rounded-2xl border border-dashed border-[#cfc2b1] p-10 text-center"><p className="font-display text-2xl">Your cart is waiting.</p><p className="mt-2 text-sm text-muted">Return to the gallery to discover an original work.</p></div>}
+          {!cart.length && savedItemsHydrated && !success && <div className="rounded-2xl border border-dashed border-[#cfc2b1] p-10 text-center"><p className="font-display text-2xl">Your cart is waiting.</p><p className="mt-2 text-sm text-muted">Return to the gallery to discover an original work.</p></div>}
           {cart.length > 0 && !availableCart.length && <p className="rounded-xl border border-red-200 bg-red-50 p-3 text-xs text-red-800" role="status">All saved Cart items are sold or unavailable. Remove them to clear your basket; payment is disabled.</p>}
         </div>
         {availableCart.length > 0 && <>
