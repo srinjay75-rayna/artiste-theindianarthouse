@@ -52,7 +52,7 @@ function isPrePackingRecord(record = {}) {
     record.pickup_operation_status,
   ].map(lower).join(' ');
 
-  if (/(?:pickup[_ ]+(?:scheduled|generated)|awb[_ ]+(?:assigning|assigned)|packed|shipped|in[_ ]transit|out[_ ]for[_ ]delivery|delivered|in[_ ]production|collection[_ ]+completed)/i.test(operationalState)) {
+  if (/(?:pickup[_ ]+(?:scheduled|generated)|awb[_ ]+(?:assigning|assigned)|packed|shipped|in[_ ]transit|out[_ ]for[_ ]delivery|delivered|collection[_ ]+completed)/i.test(operationalState)) {
     return false;
   }
 
