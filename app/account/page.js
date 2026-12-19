@@ -160,15 +160,63 @@ function isPrePackingRecord(record = {}) {
   return !/(?:pickup[_ ]+(?:scheduled|generated)|awb[_ ]+(?:assigning|assigned)|packed|shipped|in[_ ]transit|out[_ ]for[_ ]delivery|delivered|collection[_ ]+completed)/i.test(operationalState);
 }
 
+const PHOTOGRAPHY_CANCELLATION_WINDOW_MS = 2 * 60 * 60 * 1000;
+const PAINTING_CANCELLATION_WINDOW_MS = 24 * 60 * 60 * 1000;
+
+function orderContainsFineArtPhotography(order = {}) {
+  const items = Array.isArray(order.items) ? order.items : [];
+  return items.some((item) => {
+    const category = String(item?.category || '').trim().toLowerCase();
+    const hasEditionGrade = item?.edition_grade !== undefined
+      && item?.edition_grade !== null
+      && String(item.edition_grade).trim() !== '';
+    return category === 'photography'
+      || category === 'fine-art photography'
+      || item?.print_lab_managed === true
+      || hasEditionGrade;
+  });
+}
+
+function isWithinOrderCancellationWindow(order = {}, isPhotographyOrder = orderContainsFineArtPhotography(order)) {
+  const createdAt = Date.parse(order.created_at || '');
+  if (!Number.isFinite(createdAt)) return false;
+  const elapsed = Date.now() - createdAt;
+  const windowMs = isPhotographyOrder
+    ? PHOTOGRAPHY_CANCELLATION_WINDOW_MS
+    : PAINTING_CANCELLATION_WINDOW_MS;
+  return elapsed >= 0 && elapsed <= windowMs;
+}
+
+function isOriginalPaintingAwaitingPackingRecord(record = {}) {
+  const fulfillment = String(record.fulfillment_status || '').trim().toLowerCase();
+  if (!['', 'awaiting_packing'].includes(fulfillment)) return false;
+
+  const operationalState = [
+    record.shipment_status,
+    record.tracking_status,
+    record.pickup_operation_status,
+  ].map((value) => String(value || '').trim().toLowerCase()).join(' ');
+  if (/in[_ ]+preparation|in[_ ]+production/i.test(operationalState)) return false;
+
+  return isPrePackingRecord(record);
+}
+
 function canCancelOrder(order = {}) {
   if (String(order.status || '').trim().toLowerCase() !== 'paid') return false;
   if (['cancelled', 'canceled'].includes(String(order.fulfillment_status || '').trim().toLowerCase())) return false;
-  if (!isPrePackingRecord(order)) return false;
+
+  const isPhotographyOrder = orderContainsFineArtPhotography(order);
+  if (!isWithinOrderCancellationWindow(order, isPhotographyOrder)) return false;
+
+  const isEligiblePrePackingRecord = isPhotographyOrder
+    ? isPrePackingRecord
+    : isOriginalPaintingAwaitingPackingRecord;
+  if (!isEligiblePrePackingRecord(order)) return false;
 
   const shipments = Array.isArray(order.shipments) ? order.shipments : [];
   return shipments.length
-    ? shipments.every((shipment) => isPrePackingRecord(shipment))
-    : isPrePackingRecord(order);
+    ? shipments.every((shipment) => isEligiblePrePackingRecord(shipment))
+    : isEligiblePrePackingRecord(order);
 }
 
 function customerShipmentStatus(shipment = {}) {

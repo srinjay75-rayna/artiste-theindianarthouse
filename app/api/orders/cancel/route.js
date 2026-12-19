@@ -63,12 +63,65 @@ function isPrePackingRecord(record = {}) {
   return true;
 }
 
+const PHOTOGRAPHY_CANCELLATION_WINDOW_MS = 2 * 60 * 60 * 1000;
+const PAINTING_CANCELLATION_WINDOW_MS = 24 * 60 * 60 * 1000;
+const PHOTOGRAPHY_WINDOW_CLOSED_MESSAGE = 'The 2-hour pre-production cancellation window for custom Fine-Art Photography editions has closed.';
+const PAINTING_WINDOW_CLOSED_MESSAGE = 'The 24-hour pre-packing cancellation window has closed.';
+
+function orderContainsFineArtPhotography(order = {}) {
+  const items = Array.isArray(order.items) ? order.items : [];
+  return items.some((item) => {
+    const category = lower(item?.category);
+    const hasEditionGrade = item?.edition_grade !== undefined
+      && item?.edition_grade !== null
+      && clean(item.edition_grade) !== '';
+    return category === 'photography'
+      || category === 'fine-art photography'
+      || item?.print_lab_managed === true
+      || hasEditionGrade;
+  });
+}
+
+function cancellationWindowClosedMessage(order = {}) {
+  const isPhotographyOrder = orderContainsFineArtPhotography(order);
+  const createdAt = Date.parse(clean(order.created_at));
+  const elapsed = Date.now() - createdAt;
+  const windowMs = isPhotographyOrder
+    ? PHOTOGRAPHY_CANCELLATION_WINDOW_MS
+    : PAINTING_CANCELLATION_WINDOW_MS;
+  if (!Number.isFinite(createdAt) || elapsed < 0 || elapsed > windowMs) {
+    return isPhotographyOrder ? PHOTOGRAPHY_WINDOW_CLOSED_MESSAGE : PAINTING_WINDOW_CLOSED_MESSAGE;
+  }
+  return '';
+}
+
+function isOriginalPaintingAwaitingPackingRecord(record = {}) {
+  const fulfillment = lower(record.fulfillment_status);
+  if (!['', 'awaiting_packing'].includes(fulfillment)) return false;
+
+  const operationalState = [
+    record.shipment_status,
+    record.tracking_status,
+    record.pickup_operation_status,
+  ].map(lower).join(' ');
+  if (/in[_ ]+preparation|in[_ ]+production/i.test(operationalState)) return false;
+
+  return isPrePackingRecord(record);
+}
+
 function isOrderEligibleForPrePackingCancellation(order = {}, shipments = []) {
   if (lower(order.status) !== 'paid') return false;
   if (['cancelled', 'canceled'].includes(lower(order.fulfillment_status))) return false;
-  if (!isPrePackingRecord(order)) return false;
+  if (cancellationWindowClosedMessage(order)) return false;
+
+  const isPhotographyOrder = orderContainsFineArtPhotography(order);
+  const isEligiblePrePackingRecord = isPhotographyOrder
+    ? isPrePackingRecord
+    : isOriginalPaintingAwaitingPackingRecord;
+  if (!isEligiblePrePackingRecord(order)) return false;
+
   const rows = Array.isArray(shipments) && shipments.length ? shipments : [order];
-  return rows.every((shipment) => isPrePackingRecord(shipment));
+  return rows.every((shipment) => isEligiblePrePackingRecord(shipment));
 }
 
 function collectShiprocketDraftIds(order = {}, shipments = []) {
@@ -436,8 +489,11 @@ export async function POST(request) {
       .order('group_index', { ascending: true });
     if (initialShipmentsError) throw initialShipmentsError;
 
+    const initialWindowClosedMessage = cancellationWindowClosedMessage(order);
+    if (initialWindowClosedMessage) throw httpError(initialWindowClosedMessage, 409);
     if (!isOrderEligibleForPrePackingCancellation(order, initialShipments || [])) {
-      throw httpError('This order can only be cancelled before packing begins. An AWB, packing timestamp, pickup request, or later shipment status prevents cancellation.', 409);
+      const closedWindowMessage = cancellationWindowClosedMessage(order);
+      throw httpError(closedWindowMessage || 'This order can only be cancelled before packing begins. An AWB, packing timestamp, pickup request, or later shipment status prevents cancellation.', 409);
     }
 
     // This existing database claim shares the order-row lock used by dispatch
@@ -467,8 +523,14 @@ export async function POST(request) {
     if (freshOrderError) throw freshOrderError;
     if (freshShipmentsError) throw freshShipmentsError;
     if (!freshOrder) throw httpError('Order not found.', 404);
-    if (lower(freshOrder.status) !== 'paid' || !isOrderEligibleForPrePackingCancellation(freshOrder, shipments || [])) {
+    if (lower(freshOrder.status) !== 'paid') {
       throw httpError('Packing, pickup, or another order-state change has already started. The order was not cancelled.', 409);
+    }
+    const freshWindowClosedMessage = cancellationWindowClosedMessage(freshOrder);
+    if (freshWindowClosedMessage) throw httpError(freshWindowClosedMessage, 409);
+    if (!isOrderEligibleForPrePackingCancellation(freshOrder, shipments || [])) {
+      const closedWindowMessage = cancellationWindowClosedMessage(freshOrder);
+      throw httpError(closedWindowMessage || 'Packing, pickup, or another order-state change has already started. The order was not cancelled.', 409);
     }
 
     const amountPaise = orderAmountInPaise(freshOrder);
