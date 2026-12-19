@@ -244,9 +244,10 @@ const artworkBlank = {
   framed_outer_width_in: '',
   framed_outer_height_in: '',
   manual_packed_weight_kg: '',
-  manual_packed_length_cm: '',
-  manual_packed_breadth_cm: '',
-  manual_packed_height_cm: '',
+  // Artist-facing manual carton dimensions are inches; API/storage fields remain centimetres.
+  manual_packed_length_in: '',
+  manual_packed_breadth_in: '',
+  manual_packed_height_in: '',
   artist_fee_grade_1: '1000',
   photo_aspect_ratio: '',
   series_collection: '',
@@ -1217,9 +1218,9 @@ export default function ArtistPage() {
           packaging_method: form.packaging_method || getDefaultPainterPackagingMethod({ framedStatus: form.framed_status, deliveryFormat: form.delivery_format }),
           packaging_depth_in: Number(form.packaging_depth_in || getDefaultPainterPackagingDepth(form.packaging_method)),
           manual_packed_weight_kg: form.manual_packed_weight_kg === '' ? null : Number(form.manual_packed_weight_kg),
-          manual_packed_length_cm: form.manual_packed_length_cm === '' ? null : Number(form.manual_packed_length_cm),
-          manual_packed_breadth_cm: form.manual_packed_breadth_cm === '' ? null : Number(form.manual_packed_breadth_cm),
-          manual_packed_height_cm: form.manual_packed_height_cm === '' ? null : Number(form.manual_packed_height_cm),
+          manual_packed_length_cm: form.manual_packed_length_in === '' ? null : Number(inchesAsCentimetres(form.manual_packed_length_in)),
+          manual_packed_breadth_cm: form.manual_packed_breadth_in === '' ? null : Number(inchesAsCentimetres(form.manual_packed_breadth_in)),
+          manual_packed_height_cm: form.manual_packed_height_in === '' ? null : Number(inchesAsCentimetres(form.manual_packed_height_in)),
           manual_packed_for_key: paired ? 'unframed' : singleKey,
         };
       }
@@ -1387,9 +1388,9 @@ export default function ArtistPage() {
         payload.framed_outer_width_in = framedOuterDimensions.framed_outer_width_in;
         payload.framed_outer_height_in = framedOuterDimensions.framed_outer_height_in;
         payload.manual_packed_weight_kg = draft.manual_packed_weight_kg === '' ? '' : Number(draft.manual_packed_weight_kg);
-        payload.manual_packed_length_cm = draft.manual_packed_length_cm === '' ? '' : Number(draft.manual_packed_length_cm);
-        payload.manual_packed_breadth_cm = draft.manual_packed_breadth_cm === '' ? '' : Number(draft.manual_packed_breadth_cm);
-        payload.manual_packed_height_cm = draft.manual_packed_height_cm === '' ? '' : Number(draft.manual_packed_height_cm);
+        payload.manual_packed_length_cm = draft.manual_packed_length_in === '' ? '' : Number(inchesAsCentimetres(draft.manual_packed_length_in));
+        payload.manual_packed_breadth_cm = draft.manual_packed_breadth_in === '' ? '' : Number(inchesAsCentimetres(draft.manual_packed_breadth_in));
+        payload.manual_packed_height_cm = draft.manual_packed_height_in === '' ? '' : Number(inchesAsCentimetres(draft.manual_packed_height_in));
         const manualPackedForKey = draft.manual_packed_for_key || payload.presentation_options?.default_key || (draft.framed_status === 'Framed' ? 'framed' : 'unframed');
         payload.presentation_options = {
           ...(payload.presentation_options || {}),
@@ -1459,9 +1460,10 @@ export default function ArtistPage() {
       packaging_method: (painting.framed_status === 'Framed' || painting.delivery_format === PAINTING_FRAMED_FORMAT) ? 'reinforced_framed_box' : (painting.presentation_options?.packaging_method || getDefaultPainterPackagingMethod({ framedStatus: painting.framed_status, deliveryFormat: painting.delivery_format })),
       packaging_depth_in: String((painting.framed_status === 'Framed' || painting.delivery_format === PAINTING_FRAMED_FORMAT) ? 2.2 : (painting.presentation_options?.packaging_depth_in ?? getDefaultPainterPackagingDepth(painting.presentation_options?.packaging_method || getDefaultPainterPackagingMethod({ framedStatus: painting.framed_status, deliveryFormat: painting.delivery_format })))),
       manual_packed_weight_kg: painting.presentation_options?.manual_packed_weight_kg == null ? '' : String(painting.presentation_options.manual_packed_weight_kg),
-      manual_packed_length_cm: painting.presentation_options?.manual_packed_length_cm == null ? '' : String(painting.presentation_options.manual_packed_length_cm),
-      manual_packed_breadth_cm: painting.presentation_options?.manual_packed_breadth_cm == null ? '' : String(painting.presentation_options.manual_packed_breadth_cm),
-      manual_packed_height_cm: painting.presentation_options?.manual_packed_height_cm == null ? '' : String(painting.presentation_options.manual_packed_height_cm),
+      // Convert legacy and current saved centimetre values into the Artist's inch-based editor.
+      manual_packed_length_in: centimetresAsInches(painting.presentation_options?.manual_packed_length_cm),
+      manual_packed_breadth_in: centimetresAsInches(painting.presentation_options?.manual_packed_breadth_cm),
+      manual_packed_height_in: centimetresAsInches(painting.presentation_options?.manual_packed_height_cm),
       manual_packed_for_key: painting.presentation_options?.manual_packed_for_key || painting.presentation_options?.default_key || (painting.framed_status === 'Framed' ? 'framed' : 'unframed'),
       legacy_packed_weight_kg: !painting.presentation_options?.weight_basis && painting.weight_kg != null ? String(painting.weight_kg) : '',
       weight_kg: painting.weight_kg == null ? '' : String(painting.weight_kg),
@@ -2159,12 +2161,12 @@ export default function ArtistPage() {
                           </label>
                         </div>
                         <div className="mt-2 rounded-xl border border-[#D5C5AA] bg-white/80 p-3">
-                          <p className="text-xs font-bold text-[#2F4239]">Measured final outer carton (cm) · optional</p>
-                          <p className="mt-1 text-[11px] leading-5 text-muted">For the most accurate courier quote, enter the outside length, breadth and height after all wrapping, corner guards and cushioning are complete. Leave all three blank to use the calculated estimate.</p>
+                          <p className="text-xs font-bold text-[#2F4239]">Measured final outer carton (inches) · optional</p>
+                          <p className="mt-1 text-[11px] leading-5 text-muted">For the most accurate courier quote, measure the outside length, breadth and height of the fully sealed carton after wrapping, corner guards and cushioning. Enter all three in inches, or leave all three blank to use the calculated estimate.</p>
                           <div className="mt-2 grid grid-cols-3 gap-2">
-                            <label className="label">Length (cm)<input className="field mt-1" type="number" min="1" max="300" step="1" value={form.manual_packed_length_cm} onChange={(event) => setForm((current) => ({ ...current, manual_packed_length_cm: event.target.value }))} placeholder="cm"/></label>
-                            <label className="label">Breadth (cm)<input className="field mt-1" type="number" min="1" max="300" step="1" value={form.manual_packed_breadth_cm} onChange={(event) => setForm((current) => ({ ...current, manual_packed_breadth_cm: event.target.value }))} placeholder="cm"/></label>
-                            <label className="label">Height (cm)<input className="field mt-1" type="number" min="1" max="300" step="1" value={form.manual_packed_height_cm} onChange={(event) => setForm((current) => ({ ...current, manual_packed_height_cm: event.target.value }))} placeholder="cm"/></label>
+                            <label className="label">Length (in)<input className="field mt-1" type="number" min="0.2" max="118.11" step="0.01" value={form.manual_packed_length_in} onChange={(event) => setForm((current) => ({ ...current, manual_packed_length_in: event.target.value }))} placeholder="in"/></label>
+                            <label className="label">Breadth (in)<input className="field mt-1" type="number" min="0.2" max="118.11" step="0.01" value={form.manual_packed_breadth_in} onChange={(event) => setForm((current) => ({ ...current, manual_packed_breadth_in: event.target.value }))} placeholder="in"/></label>
+                            <label className="label">Height (in)<input className="field mt-1" type="number" min="0.2" max="118.11" step="0.01" value={form.manual_packed_height_in} onChange={(event) => setForm((current) => ({ ...current, manual_packed_height_in: event.target.value }))} placeholder="in"/></label>
                           </div>
                         </div>
                         {(() => {
@@ -2181,15 +2183,19 @@ export default function ArtistPage() {
                               packagingMethod: previewPackagingMethod,
                               packagingDepthIn: previewFramedStatus === 'Framed' ? 2.2 : form.packaging_depth_in,
                               manualPackedWeightKg: form.manual_packed_weight_kg,
-                              manualPackedDimensionsCm: { length_cm: form.manual_packed_length_cm, breadth_cm: form.manual_packed_breadth_cm, height_cm: form.manual_packed_height_cm },
+                              manualPackedDimensionsCm: {
+                                length_cm: inchesAsCentimetres(form.manual_packed_length_in),
+                                breadth_cm: inchesAsCentimetres(form.manual_packed_breadth_in),
+                                height_cm: inchesAsCentimetres(form.manual_packed_height_in),
+                              },
                             });
                             return <div className="mt-3 rounded-xl border border-[#B88746]/45 bg-[#F7F2E7] p-3 text-xs leading-5">
                               <p className="font-bold uppercase tracking-wider text-[#2F4239]">Calculated packed outer parcel</p>
-                              <p className="mt-1">{parcel.length_cm} × {parcel.breadth_cm} × {parcel.height_cm} cm</p>
+                              <p className="mt-1">{centimetresAsInches(parcel.length_cm)} × {centimetresAsInches(parcel.breadth_cm)} × {centimetresAsInches(parcel.height_cm)} in</p>
                               <p className="mt-1">Estimated dimensional weight (common ÷ 5,000 guide): <b>{parcel.volumetric_weight_kg.toFixed(3)} kg</b></p>
                               <p>Shiprocket gross-weight input: <b>{parcel.weight_kg.toFixed(3)} kg</b> · {parcel.weight_basis === 'measured_packed_gross_weight' ? 'measured packed weight' : 'estimated packed weight'}</p>
                               <p>Indicative billable comparison: <b>{parcel.billable_weight_kg.toFixed(3)} kg</b> · {parcel.dimensions_basis === 'measured_final_outer_package_dimensions' ? 'measured carton dimensions' : 'calculated carton estimate'}</p>
-                              <small className="mt-1 block text-muted">Outer carton dimensions are rounded up to whole centimetres. The live Shiprocket courier quote remains authoritative because volumetric divisors and chargeable-weight rules can vary by courier. A physical scale reading and final sealed-carton measurement are required for an exact packed parcel.</small>
+                              <small className="mt-1 block text-muted">All dimensions shown here are inches. Artiste automatically converts them for the courier service. A physical scale reading and final sealed-carton measurements give the most accurate quote; the live courier quote accounts for the selected carrier's rules.</small>
                             </div>;
                           } catch (error) {
                             return <p className="mt-3 text-xs text-muted">Enter valid artwork dimensions and a packaging depth to preview the courier parcel: {error.message}</p>;
@@ -2529,15 +2535,15 @@ export default function ArtistPage() {
                                         <label className="label">Measured packed gross weight (kg) · optional<input className="field mt-1" type="number" min="0.01" max="200" step="0.01" value={paintingEditForm.manual_packed_weight_kg || ''} onChange={(event) => setPaintingEditForm((current) => ({ ...current, manual_packed_weight_kg: event.target.value }))} placeholder="Weigh the sealed parcel"/></label>
                                       </div>
                                       <div className="mt-2 rounded-xl border border-[#D5C5AA] bg-white/80 p-3">
-                                        <p className="text-xs font-bold text-[#2F4239]">Measured final outer carton (cm) · optional</p>
-                                        <p className="mt-1 text-[11px] leading-5 text-muted">Enter the complete sealed-carton dimensions after cushioning and corner protection. Leave all three blank to use the calculated estimate.</p>
+                                        <p className="text-xs font-bold text-[#2F4239]">Measured final outer carton (inches) · optional</p>
+                                        <p className="mt-1 text-[11px] leading-5 text-muted">Enter the complete outside dimensions of the sealed carton after cushioning and corner protection. Use inches for all three measurements, or leave all three blank to use the calculated estimate.</p>
                                         <div className="mt-2 grid grid-cols-3 gap-2">
-                                          <label className="label">Length (cm)<input className="field mt-1" type="number" min="1" max="300" step="1" value={paintingEditForm.manual_packed_length_cm || ''} onChange={(event) => setPaintingEditForm((current) => ({ ...current, manual_packed_length_cm: event.target.value }))} placeholder="cm"/></label>
-                                          <label className="label">Breadth (cm)<input className="field mt-1" type="number" min="1" max="300" step="1" value={paintingEditForm.manual_packed_breadth_cm || ''} onChange={(event) => setPaintingEditForm((current) => ({ ...current, manual_packed_breadth_cm: event.target.value }))} placeholder="cm"/></label>
-                                          <label className="label">Height (cm)<input className="field mt-1" type="number" min="1" max="300" step="1" value={paintingEditForm.manual_packed_height_cm || ''} onChange={(event) => setPaintingEditForm((current) => ({ ...current, manual_packed_height_cm: event.target.value }))} placeholder="cm"/></label>
+                                          <label className="label">Length (in)<input className="field mt-1" type="number" min="0.2" max="118.11" step="0.01" value={paintingEditForm.manual_packed_length_in || ''} onChange={(event) => setPaintingEditForm((current) => ({ ...current, manual_packed_length_in: event.target.value }))} placeholder="in"/></label>
+                                          <label className="label">Breadth (in)<input className="field mt-1" type="number" min="0.2" max="118.11" step="0.01" value={paintingEditForm.manual_packed_breadth_in || ''} onChange={(event) => setPaintingEditForm((current) => ({ ...current, manual_packed_breadth_in: event.target.value }))} placeholder="in"/></label>
+                                          <label className="label">Height (in)<input className="field mt-1" type="number" min="0.2" max="118.11" step="0.01" value={paintingEditForm.manual_packed_height_in || ''} onChange={(event) => setPaintingEditForm((current) => ({ ...current, manual_packed_height_in: event.target.value }))} placeholder="in"/></label>
                                         </div>
                                       </div>
-                                      {(() => { try { const previewFramedStatus = paintingEditForm.framed_status === 'Framed' ? 'Framed' : 'Unframed'; const framedOuterDimensions = resolveFramedOuterDimensions(paintingEditForm); const parcel = calculatePainterParcel({ artworkWidthIn: paintingEditForm.artwork_width_in, artworkHeightIn: paintingEditForm.artwork_height_in, framedStatus: previewFramedStatus, outerFramedWidthIn: framedOuterDimensions.framed_outer_width_in, outerFramedHeightIn: framedOuterDimensions.framed_outer_height_in, packagingMethod: previewFramedStatus === 'Framed' ? 'reinforced_framed_box' : paintingEditForm.packaging_method, packagingDepthIn: previewFramedStatus === 'Framed' ? 2.2 : paintingEditForm.packaging_depth_in, manualPackedWeightKg: paintingEditForm.manual_packed_weight_kg, legacyPackedWeightKg: paintingEditForm.legacy_packed_weight_kg, manualPackedDimensionsCm: { length_cm: paintingEditForm.manual_packed_length_cm, breadth_cm: paintingEditForm.manual_packed_breadth_cm, height_cm: paintingEditForm.manual_packed_height_cm } }); return <div className="mt-2 rounded-lg border border-[#B88746]/45 bg-white p-2 text-xs leading-5"><b>Calculated packed parcel:</b> {parcel.length_cm} × {parcel.breadth_cm} × {parcel.height_cm} cm · Dimensional estimate {parcel.volumetric_weight_kg.toFixed(3)} kg · Shiprocket gross-weight input {parcel.weight_kg.toFixed(3)} kg · Indicative billable {parcel.billable_weight_kg.toFixed(3)} kg</div>; } catch (error) { return <p className="mt-2 text-xs text-muted">Enter valid artwork dimensions and packaging details to preview the courier parcel. {error.message}</p>; } })()}<small className="mt-2 block text-[11px] leading-5 text-muted">For an exact packed parcel, enter the measured gross weight and all three outside dimensions of the sealed carton. The live Shiprocket courier quote is authoritative because courier-specific dimensional divisors and chargeable-weight rules can vary.</small>
+                                      {(() => { try { const previewFramedStatus = paintingEditForm.framed_status === 'Framed' ? 'Framed' : 'Unframed'; const framedOuterDimensions = resolveFramedOuterDimensions(paintingEditForm); const parcel = calculatePainterParcel({ artworkWidthIn: paintingEditForm.artwork_width_in, artworkHeightIn: paintingEditForm.artwork_height_in, framedStatus: previewFramedStatus, outerFramedWidthIn: framedOuterDimensions.framed_outer_width_in, outerFramedHeightIn: framedOuterDimensions.framed_outer_height_in, packagingMethod: previewFramedStatus === 'Framed' ? 'reinforced_framed_box' : paintingEditForm.packaging_method, packagingDepthIn: previewFramedStatus === 'Framed' ? 2.2 : paintingEditForm.packaging_depth_in, manualPackedWeightKg: paintingEditForm.manual_packed_weight_kg, legacyPackedWeightKg: paintingEditForm.legacy_packed_weight_kg, manualPackedDimensionsCm: { length_cm: inchesAsCentimetres(paintingEditForm.manual_packed_length_in), breadth_cm: inchesAsCentimetres(paintingEditForm.manual_packed_breadth_in), height_cm: inchesAsCentimetres(paintingEditForm.manual_packed_height_in) } }); return <div className="mt-2 rounded-lg border border-[#B88746]/45 bg-white p-2 text-xs leading-5"><b>Calculated packed parcel:</b> {centimetresAsInches(parcel.length_cm)} × {centimetresAsInches(parcel.breadth_cm)} × {centimetresAsInches(parcel.height_cm)} in · Dimensional estimate {parcel.volumetric_weight_kg.toFixed(3)} kg · Shiprocket gross-weight input {parcel.weight_kg.toFixed(3)} kg · Indicative billable {parcel.billable_weight_kg.toFixed(3)} kg</div>; } catch (error) { return <p className="mt-2 text-xs text-muted">Enter valid artwork dimensions and packaging details to preview the courier parcel. {error.message}</p>; } })()}<small className="mt-2 block text-[11px] leading-5 text-muted">For an exact packed parcel, enter the measured gross weight and all three outside dimensions of the sealed carton. Dimensions are shown in inches throughout the Artist Studio. Artiste converts them automatically for the courier service; the live courier quote is authoritative because carrier-specific dimensional and chargeable-weight rules can vary.</small>
                                     </section>}
                                     {artist?.creator_role !== 'Photographer' && <>
                                       <div className="rounded-xl border border-[#B88746]/45 bg-[#F7F2E7] p-3 text-xs leading-5 text-[#51483F]">

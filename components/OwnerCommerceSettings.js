@@ -623,13 +623,17 @@ export default function OwnerCommerceSettings({ paintings = [], initialView = 'p
       if (actualHash !== String(data.coa_pdf_sha256).toLowerCase()) {
         throw new Error('The selected-artwork PDF failed its SHA-256 integrity check. It will not be presented as the email attachment.');
       }
-      if (data.artist_signature_verified !== true || String(data.artist_signature_owner_id) !== String(data.artist_id)) {
-        throw new Error('The PDF response does not prove that the selected Artist’s own saved signature was verified. No sample signature is accepted.');
+      const artistSignatureAccepted = data.artist_signature_verified === true || data.artist_signature_fallback === true;
+      if (!artistSignatureAccepted || String(data.artist_signature_owner_id) !== String(data.artist_id)) {
+        throw new Error('The PDF response does not prove that the selected Artist’s own signature or explicitly identified Artist-name fallback was used. No other Artist or sample signature is accepted.');
       }
       const blob = new Blob([bytes], { type: 'application/pdf' });
       const blobUrl = URL.createObjectURL(blob);
       setTestCoaResult({ ...data, blobUrl, client_sha256_verified: true });
-      const summary = `${data.artwork_title} · ${data.artist_name} · ${data.grade_label} · ${data.exact_selected_dimension} · ${data.capture_year}`;
+      const signatureDescription = data.artist_signature_fallback === true
+        ? 'Selected Artist calligraphic fallback'
+        : 'Selected Artist verified uploaded signature';
+      const summary = `${data.artwork_title} · ${data.artist_name} · ${data.grade_label} · ${data.exact_selected_dimension} · ${data.capture_year} · ${signatureDescription}`;
       if (!response.ok || !data.ok) {
         throw new Error(`The exact COA PDF was generated and is shown below, but the email was not sent. ${data.email?.reason || data.error || data.message || 'Check SMTP configuration and retry.'}`);
       }

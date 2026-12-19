@@ -10,7 +10,8 @@ import ArtworkProfitOverride from '@/components/ArtworkProfitOverride';
 import { hostFetch } from '@/lib/host-fetch';
 
 const money = (v) => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }).format(Number(v || 0));
-const blank = { title: '', medium: '', dimensions: '', price: '', weight_kg: '0.5', length_cm: '', breadth_cm: '', height_cm: '' };
+const blank = { title: '', medium: '', dimensions: '', price: '', weight_kg: '0.5', length_in: '', breadth_in: '', height_in: '' };
+const inchesToCm = (value) => { const number = Number(value); return Number.isFinite(number) ? String(Number((number * 2.54).toFixed(2))) : ''; };
 const workspaceTabs = {
   'Fine-Art Photography': ['Photography Pricing & Releases'],
   'Original Paintings': ['Paintings'],
@@ -431,7 +432,12 @@ export default function AdminDashboard() {
     setBusy(true); setError(''); setNotice('');
     try {
       const data = new FormData();
-      Object.entries(form).forEach(([k, v]) => data.append(k, v));
+      Object.entries(form).forEach(([k, v]) => {
+        if (!['length_in', 'breadth_in', 'height_in'].includes(k)) data.append(k, v);
+      });
+      data.append('length_cm', inchesToCm(form.length_in));
+      data.append('breadth_cm', inchesToCm(form.breadth_in));
+      data.append('height_cm', inchesToCm(form.height_in));
       data.append('photo', photo);
       await request('/api/admin/paintings', { method: 'POST', body: data });
       setForm(blank); setPhoto(null);
@@ -597,8 +603,8 @@ export default function AdminDashboard() {
             <h2 className="font-display text-3xl">Add owner artwork</h2>
             <form onSubmit={upload} className="mt-5 grid gap-3">
               <label className="label">Artwork photo<input id="owner-photo" type="file" accept="image/jpeg,image/png,image/webp,image/avif" required onChange={(e) => setPhoto(e.target.files?.[0] || null)} className="mt-2 block w-full text-xs"/></label>
-              {[['title', 'Title'], ['medium', 'Medium'], ['dimensions', 'Canvas size'], ['price', 'Price (INR)'], ['weight_kg', 'Packed weight (kg)']].map(([n, l]) => <label key={n} className="label">{l}<input name={n} value={form[n]} onChange={update} required className="field mt-1" type={['price', 'weight_kg'].includes(n) ? 'number' : 'text'} step={n === 'weight_kg' ? '0.1' : n === 'price' ? '0.01' : undefined} min={n === 'weight_kg' ? '0.2' : n === 'price' ? '1' : undefined}/></label>)}
-              <div className="grid grid-cols-3 gap-2">{['length_cm', 'breadth_cm', 'height_cm'].map((n) => <label key={n} className="label">{n.replace('_cm', '')} cm<input name={n} value={form[n]} onChange={update} required type="number" min="0.1" step="0.1" className="field mt-1"/></label>)}</div>
+              {[['title', 'Title'], ['medium', 'Medium'], ['dimensions', 'Canvas size (inches)'], ['price', 'Price (INR)'], ['weight_kg', 'Packed weight (kg)']].map(([n, l]) => <label key={n} className="label">{l}<input name={n} value={form[n]} onChange={update} required className="field mt-1" type={['price', 'weight_kg'].includes(n) ? 'number' : 'text'} step={n === 'weight_kg' ? '0.1' : n === 'price' ? '0.01' : undefined} min={n === 'weight_kg' ? '0.2' : n === 'price' ? '1' : undefined}/></label>)}
+              <div className="grid grid-cols-3 gap-2">{['length_in', 'breadth_in', 'height_in'].map((n) => <label key={n} className="label">{n.replace('_in', '')} (in)<input name={n} value={form[n]} onChange={update} required type="number" min="0.2" max="118.11" step="0.01" className="field mt-1" placeholder="in"/></label>)}</div>
               <button disabled={busy} className="btn-primary">{busy ? 'Saving…' : 'Publish artwork'} <ArrowUpRight size={15}/></button>
             </form>
           </section>

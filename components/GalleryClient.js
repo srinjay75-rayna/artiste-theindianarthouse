@@ -16,6 +16,7 @@ import { PHOTOGRAPHY_GRADES } from '@/lib/photography-pricing';
 import { approximatePaperSizeLabel } from '@/lib/standard-paper-size';
 
 const inr = (v) => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }).format(Number(v || 0));
+const cmToInchesLabel = (value) => { const number = Number(value); return Number.isFinite(number) && number > 0 ? String(Number((number / 2.54).toFixed(2))) : ''; };
 const dimensionLabel = (artwork) => {
   const widthIn = Number(artwork?.artwork_width_in ?? (artwork?.artwork_width_cm != null ? Number(artwork.artwork_width_cm) / 2.54 : 0));
   const heightIn = Number(artwork?.artwork_height_in ?? (artwork?.artwork_height_cm != null ? Number(artwork.artwork_height_cm) / 2.54 : 0));
@@ -1479,7 +1480,7 @@ export default function GalleryClient({ paintings = [], artists = [], galleryErr
                   </div>
                   <p className="mb-3 rounded-lg bg-[#ECE2D0]/70 px-3 py-2 text-[10px] leading-5 text-muted">
                     Shiprocket returned {serviceableCount} live serviceable courier option(s) for this pickup PIN, your delivery PIN and the parcel dimensions below. Other carriers are not displayed unless Shiprocket reports them as available.
-                    {parcel.length_cm && parcel.breadth_cm && parcel.height_cm ? ` Parcel dimensions supplied for the quote: ${parcel.length_cm} × ${parcel.breadth_cm} × ${parcel.height_cm} cm.` : ''}
+                    {parcel.length_cm && parcel.breadth_cm && parcel.height_cm ? ` Parcel dimensions supplied for the quote: ${cmToInchesLabel(parcel.length_cm)} × ${cmToInchesLabel(parcel.breadth_cm)} × ${cmToInchesLabel(parcel.height_cm)} in.` : ''}
                   </p>
                   <div className="grid gap-2">
                     {group.couriers.map((rate) => {

@@ -12,6 +12,67 @@ const importSource = async (relative) => {
   return import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
 };
 
+
+test('Artist self-packing carton dimensions are entered and previewed in inches, with legacy centimetre values round-tripped safely', async () => {
+  const artistPage = await read('app/artist/page.js');
+  const packaging = await importSource('lib/painter-packaging.js');
+
+  assert.match(artistPage, /Measured final outer carton \(inches\)/);
+  assert.match(artistPage, /Length \(in\)/);
+  assert.match(artistPage, /Breadth \(in\)/);
+  assert.match(artistPage, /Height \(in\)/);
+  assert.match(artistPage, /inchesAsCentimetres\(form\.manual_packed_length_in\)/);
+  assert.match(artistPage, /centimetresAsInches\(painting\.presentation_options\?\.manual_packed_length_cm\)/);
+  assert.match(artistPage, /centimetresAsInches\(parcel\.length_cm\)/);
+
+  const parcel = packaging.calculatePainterParcel({
+    artworkWidthIn: 18,
+    artworkHeightIn: 24,
+    framedStatus: 'Unframed',
+    packagingMethod: 'flat_5ply_stretched_canvas',
+    packagingDepthIn: 1.5,
+    manualPackedDimensionsCm: {
+      length_cm: 30 * 2.54,
+      breadth_cm: 36 * 2.54,
+      height_cm: 2.5 * 2.54,
+    },
+  });
+  assert.deepEqual(
+    [parcel.length_cm, parcel.breadth_cm, parcel.height_cm],
+    [76.2, 91.44, 6.35],
+  );
+  assert.equal(parcel.dimensions_basis, 'measured_final_outer_package_dimensions');
+  assert.match((await read('components/GalleryClient.js')), /cmToInchesLabel\(parcel\.length_cm\)/);
+  assert.match((await read('components/OrderDocument.js')), /parcelInches\(packing\.package_length_cm\)/);
+});
+
+test('measured carton inches retain exact fractional dimensions through Shiprocket grouping and checkout displays inches', async () => {
+  const packaging = await importSource('lib/painter-packaging.js');
+  const shiprocketSource = await read('lib/shiprocket.js');
+  const aggregateStart = shiprocketSource.indexOf('export function aggregatePackage(');
+  const aggregateEnd = shiprocketSource.indexOf('\n}\n\nfunction originForPainting', aggregateStart) + 2;
+  assert.ok(aggregateStart >= 0 && aggregateEnd > aggregateStart, 'Shiprocket parcel grouping helper exists');
+  const aggregatePackage = vm.runInNewContext(`${shiprocketSource.slice(aggregateStart, aggregateEnd).replace('export function ', 'function ')}; aggregatePackage`, { Math, Number, Object, Array });
+  const parcel = packaging.calculatePainterParcel({
+    artworkWidthIn: 18,
+    artworkHeightIn: 24,
+    framedStatus: 'Unframed',
+    packagingMethod: 'flat_5ply_stretched_canvas',
+    packagingDepthIn: 1.5,
+    manualPackedDimensionsCm: { length_cm: 30 * 2.54, breadth_cm: 36 * 2.54, height_cm: 2.5 * 2.54 },
+  });
+  assert.deepEqual([parcel.length_cm, parcel.breadth_cm, parcel.height_cm], [76.2, 91.44, 6.35]);
+  const grouped = aggregatePackage([{ ...parcel, weight_kg: 1, price: 1000 }]);
+  assert.deepEqual([grouped.length_cm, grouped.breadth_cm, grouped.height_cm], [91.44, 76.2, 6.35]);
+  const gallery = await read('components/GalleryClient.js');
+  const orderDocument = await read('components/OrderDocument.js');
+  const adminDashboard = await read('components/AdminDashboard.js');
+  assert.match(gallery, /cmToInchesLabel\(parcel\.length_cm\)/);
+  assert.ok(gallery.includes('cmToInchesLabel(parcel.length_cm)} × ${cmToInchesLabel(parcel.breadth_cm)} × ${cmToInchesLabel(parcel.height_cm)} in.'));
+  assert.match(orderDocument, /parcelInches\(packing\.package_length_cm\)/);
+  assert.match(adminDashboard, /\['length_in', 'breadth_in', 'height_in'\]/);
+});
+
 test('Grade II 8 × 12 in Only Print uses the supplied ₹4,800 baseline', async () => {
   const pricing = await importSource('lib/photography-master-gradation.js');
   const matrix = pricing.defaultMasterGradationMatrix();
