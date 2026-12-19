@@ -255,6 +255,11 @@ function isCustomerCancelledShipment(shipment = {}) {
     || (fulfillment === 'shiprocket_cancelled' && note.includes('cancelled by customer'));
 }
 
+function isShipmentCancelled(shipment = {}) {
+  return ['cancelled', 'canceled'].includes(String(shipment.fulfillment_status || '').trim().toLowerCase())
+    || /cancelled by (customer|collector)/i.test(String(shipment.shipment_status || ''));
+}
+
 function customerShipmentStatus(shipment = {}) {
   const state = String(shipment.fulfillment_status || '').trim().toLowerCase();
   const raw = String(shipment.tracking_status || shipment.shipment_status || '').trim();
@@ -831,74 +836,88 @@ export default function AccountPage() {
                         </h3>
 
                         <div className="mt-3 grid gap-3 md:grid-cols-2">
-                          {order.shipments.map((shipment, index) => (
-                            <div
-                              key={`${shipment.shiprocket_shipment_id || shipment.awb_code || index}`}
-                              className="rounded-xl bg-[#F9F4EA] p-3 text-xs leading-5"
-                            >
-                              <p className="font-semibold text-[#2F4239]">{(Array.isArray(shipment.items) ? shipment.items : []).map((item) => item.title || 'Artwork').join(' · ') || 'Artwork shipment'}</p>
-                              <span className="mt-1 inline-flex rounded-full border border-[#B88746]/45 bg-white px-2 py-1 text-[9px] font-bold uppercase tracking-wider text-[#51483F]">{isPhotographyShipment(shipment) ? 'Fine-Art Photography · 2h Cancel Window' : 'Original Painting · 24h Cancel Window'}</span>
-                              <p className="mt-2">Courier Partner: <b>{shipment.courier_name || 'Courier being assigned'}</b></p>
-
-                              <p>
-                                AWB Tracking Number:{' '}
-                                <span className="break-all font-semibold">
-                                  {shipment.awb_code || 'Assigning upon pickup'}
-                                </span>
-                              </p>
-                              <p>Expected Pickup Date: <b>{expectedPickupDate(shipment)}</b></p>
-                              <p>Expected Pickup Window: <b>{expectedPickupWindow(shipment)}</b></p>
-                              <p>Estimated Delivery Date (EDD): <b>{estimatedDeliveryLabel(shipment)}</b></p>
-                              <p>Latest Live Status: <b>{customerShipmentStatus(shipment)}</b></p>
-                              {(shipment.delivery_executive_name || shipment.delivery_executive_phone || isOutForDelivery(shipment)) && <div className="mt-1 rounded-md border border-[#e8dece] bg-white/70 px-2 py-1.5"><b>{isOutForDelivery(shipment) ? 'Out-for-delivery contact' : 'Delivery executive'}</b><p>{shipment.delivery_executive_name || (isOutForDelivery(shipment) ? 'Delivery executive assigned' : 'Courier rider assigned')}{shipment.delivery_executive_phone ? <> · <a className="font-semibold underline" href={`tel:${shipment.delivery_executive_phone}`}>{shipment.delivery_executive_phone}</a></> : isOutForDelivery(shipment) ? <span className="text-muted"> · Courier has not shared the delivery number yet.</span> : null}</p></div>}
-                              {shipment.latest_scan_location && (
-                                <p className="mt-1">Latest scan location: {shipment.latest_scan_location}{shipment.latest_scan_at ? ` · ${formatIstDateTime(shipment.latest_scan_at)}` : ''}</p>
-                              )}
-                              {((Array.isArray(shipment.tracking_history) && shipment.tracking_history.length > 0) || shipment.tracking_status || shipment.latest_scan_at) && (
-                                <details className="mt-2 rounded-lg border border-[#e8dece] bg-white/70 p-2">
-                                  <summary className="cursor-pointer list-none font-bold text-[#2F4239]">View full tracking details · {Array.isArray(shipment.tracking_history) ? shipment.tracking_history.length : 0} events</summary>
-                                  <p className="mt-2 text-[10px] uppercase tracking-wider text-muted">Complete courier journey · newest first</p>
-                                  {Array.isArray(shipment.tracking_history) && shipment.tracking_history.length > 0 ? <ol className="mt-2 grid gap-2">{sortedTrackingHistory(shipment.tracking_history).map((scan, scanIndex) => (
-                                    <li key={`${scan?.timestamp || scan?.date || scanIndex}-${scan?.status || 'scan'}`} className="border-l-2 border-[#B88746]/50 pl-2">
-                                      <b>{scan?.shipment_attempt === 'previous' ? `Previous shipment · ${scan?.status || scan?.activity || 'Tracking update'}` : (/cancel/i.test(String(scan?.status || scan?.activity || '')) ? 'Previous shipment attempt · Cancelled' : (scan?.status || scan?.activity || 'Tracking update'))}</b>{scan?.location ? ` · ${scan.location}` : ''}{(scan?.timestamp || scan?.date || scan?.activity_date) ? <span className="block text-[10px] text-muted">{formatIstDateTime(scan.timestamp || scan.date || scan.activity_date)}</span> : null}{scan?.remarks ? <span className="block text-[10px] text-muted">{scan.remarks}</span> : null}
-                                    </li>
-                                  ))}</ol> : <p className="mt-2 text-xs text-muted">Shiprocket has not supplied scan events for this shipment yet.</p>}
-                                </details>
-                              )}
-                              <div className="mt-2 flex flex-wrap gap-2">
-                                {isActivePaidOrder(order) && !isLocalCollection(shipment) && !isCustomerCancelledShipment(shipment) && <button type="button" onClick={() => refreshLiveTracking(order, shipment)} disabled={trackingSyncBusyId === String(shipment.id || order.id)} className="inline-flex items-center gap-2 rounded-full border border-[#B88746] bg-white px-3 py-2 text-[10px] font-bold uppercase tracking-wider text-[#2F4239] disabled:opacity-50">{trackingSyncBusyId === String(shipment.id || order.id) ? <><RefreshCw size={12} className="animate-spin"/> Refreshing…</> : <><RefreshCw size={12}/> Refresh Live Tracking</>}</button>}
-                                {canCancelShipment(order, shipment) && <button type="button" onClick={() => cancelOrder(order, shipment)} disabled={Boolean(cancelBusyId)} className="inline-flex items-center gap-2 rounded-full border border-[#A64D3A] bg-white px-3 py-2 text-[10px] font-bold uppercase tracking-wider text-[#8A332A] disabled:opacity-50">{cancelBusyId === String(shipment.id) ? <><RefreshCw size={12} className="animate-spin"/> Cancelling…</> : <><XCircle size={12}/> {isPhotographyShipment(shipment) ? 'Cancel Photography' : 'Cancel Painting'}</>}</button>}
-                              </div>
-
-                              {Number(shipment.courier_id) === -102 && ['Studio pickup selected', 'Studio collection completed'].includes(shipment.shipment_status) && (
-                                <div className="mt-2 rounded-lg border border-[#D5C5AA] bg-white/70 p-2">
-                                  <b>Studio collection point</b>
-
-                                  <p>
-                                    {[
-                                      shipment.pickup_contact_name,
-                                      shipment.pickup_phone,
-                                      shipment.pickup_address,
-                                      shipment.pickup_landmark,
-                                      shipment.pickup_locality,
-                                      shipment.pickup_city,
-                                      shipment.pickup_state,
-                                      shipment.pickup_pincode,
-                                    ].filter(Boolean).join(', ')}
-                                  </p>
-
-                                  <p className="mt-1">
-                                    Private collection instructions: {shipment.pickup_instructions || 'Contact the Artist / studio to arrange a collection appointment.'}
-                                  </p>
-                                  {shipment.customer_picked_up_at && <p className="mt-1">Collector confirmed: {new Date(shipment.customer_picked_up_at).toLocaleString('en-IN')}</p>}
-                                  {shipment.host_handed_over_at && <p className="mt-1">Host handover confirmed: {new Date(shipment.host_handed_over_at).toLocaleString('en-IN')}</p>}
-                                  {shipment.shipment_status !== 'Studio collection completed' && !shipment.customer_picked_up_at && <button type="button" onClick={() => confirmCollection(order, shipment)} disabled={Boolean(collectionBusyId)} className="mt-3 rounded-full bg-[#2F4239] px-4 py-2 text-[10px] font-bold uppercase tracking-wider text-[#ECE2D0] disabled:opacity-50">{collectionBusyId === String(shipment.id || `${order.id}-${shipment.artist_name || 'studio'}`) ? 'Saving…' : 'Mark as Picked Up'}</button>}
-                                  {shipment.shipment_status === 'Studio collection completed' && <p className="mt-2 font-semibold text-[#2F4239]">Collection confirmed by both parties.</p>}
+                          {order.shipments.map((shipment, index) => {
+                            const cancelled = isShipmentCancelled(shipment);
+                            return (
+                              <div
+                                key={`${shipment.shiprocket_shipment_id || shipment.awb_code || index}`}
+                                className={cancelled
+                                  ? 'rounded-xl border border-red-200 bg-red-50/50 p-3.5 text-xs leading-5'
+                                  : 'rounded-xl border border-[#D5C5AA] bg-white/80 p-3.5 text-xs leading-5'}
+                              >
+                                <div className="flex items-start justify-between gap-2">
+                                  <p className="font-semibold text-[#2F4239]">{(Array.isArray(shipment.items) ? shipment.items : []).map((item) => item.title || 'Artwork').join(' · ') || 'Artwork shipment'}</p>
+                                  <span className={`shrink-0 rounded-full px-2.5 py-1 text-[9px] font-bold uppercase tracking-wider ${cancelled ? 'bg-red-100 text-red-800 border border-red-200' : 'bg-emerald-50 text-emerald-800 border border-emerald-200'}`}>
+                                    {cancelled ? 'CANCELLED · REFUNDED' : 'ACTIVE · PROCESSING'}
+                                  </span>
                                 </div>
-                              )}
+                                {cancelled ? (
+                                  <p className="mt-2 font-semibold text-red-700">Cancelled by collector · Razorpay refund initiated (5–7 business days)</p>
+                                ) : (
+                                  <span className="mt-1 inline-flex rounded-full border border-[#B88746]/45 bg-white px-2 py-1 text-[9px] font-bold uppercase tracking-wider text-[#51483F]">{isPhotographyShipment(shipment) ? 'Fine-Art Photography · 2h Cancel Window' : 'Original Painting · 24h Cancel Window'}</span>
+                                )}
+                                <p className="mt-2">Courier Partner: <b>{shipment.courier_name || 'Courier being assigned'}</b></p>
 
-                            </div>
-                          ))}
+                                <p>
+                                  AWB Tracking Number:{' '}
+                                  <span className="break-all font-semibold">
+                                    {shipment.awb_code || 'Assigning upon pickup'}
+                                  </span>
+                                </p>
+                                {!cancelled && <p>Expected Pickup Date: <b>{expectedPickupDate(shipment)}</b></p>}
+                                {!cancelled && <p>Expected Pickup Window: <b>{expectedPickupWindow(shipment)}</b></p>}
+                                {!cancelled && <p>Estimated Delivery Date (EDD): <b>{estimatedDeliveryLabel(shipment)}</b></p>}
+                                <p>Latest Live Status: <b>{customerShipmentStatus(shipment)}</b></p>
+                                {(shipment.delivery_executive_name || shipment.delivery_executive_phone || isOutForDelivery(shipment)) && <div className="mt-1 rounded-md border border-[#e8dece] bg-white/70 px-2 py-1.5"><b>{isOutForDelivery(shipment) ? 'Out-for-delivery contact' : 'Delivery executive'}</b><p>{shipment.delivery_executive_name || (isOutForDelivery(shipment) ? 'Delivery executive assigned' : 'Courier rider assigned')}{shipment.delivery_executive_phone ? <> · <a className="font-semibold underline" href={`tel:${shipment.delivery_executive_phone}`}>{shipment.delivery_executive_phone}</a></> : isOutForDelivery(shipment) ? <span className="text-muted"> · Courier has not shared the delivery number yet.</span> : null}</p></div>}
+                                {shipment.latest_scan_location && (
+                                  <p className="mt-1">Latest scan location: {shipment.latest_scan_location}{shipment.latest_scan_at ? ` · ${formatIstDateTime(shipment.latest_scan_at)}` : ''}</p>
+                                )}
+                                {((Array.isArray(shipment.tracking_history) && shipment.tracking_history.length > 0) || shipment.tracking_status || shipment.latest_scan_at) && (
+                                  <details className="mt-2 rounded-lg border border-[#e8dece] bg-white/70 p-2">
+                                    <summary className="cursor-pointer list-none font-bold text-[#2F4239]">View full tracking details · {Array.isArray(shipment.tracking_history) ? shipment.tracking_history.length : 0} events</summary>
+                                    <p className="mt-2 text-[10px] uppercase tracking-wider text-muted">Complete courier journey · newest first</p>
+                                    {Array.isArray(shipment.tracking_history) && shipment.tracking_history.length > 0 ? <ol className="mt-2 grid gap-2">{sortedTrackingHistory(shipment.tracking_history).map((scan, scanIndex) => (
+                                      <li key={`${scan?.timestamp || scan?.date || scanIndex}-${scan?.status || 'scan'}`} className="border-l-2 border-[#B88746]/50 pl-2">
+                                        <b>{scan?.shipment_attempt === 'previous' ? `Previous shipment · ${scan?.status || scan?.activity || 'Tracking update'}` : (/cancel/i.test(String(scan?.status || scan?.activity || '')) ? 'Previous shipment attempt · Cancelled' : (scan?.status || scan?.activity || 'Tracking update'))}</b>{scan?.location ? ` · ${scan.location}` : ''}{(scan?.timestamp || scan?.date || scan?.activity_date) ? <span className="block text-[10px] text-muted">{formatIstDateTime(scan.timestamp || scan.date || scan.activity_date)}</span> : null}{scan?.remarks ? <span className="block text-[10px] text-muted">{scan.remarks}</span> : null}
+                                      </li>
+                                    ))}</ol> : <p className="mt-2 text-xs text-muted">Shiprocket has not supplied scan events for this shipment yet.</p>}
+                                  </details>
+                                )}
+                                <div className="mt-2 flex flex-wrap gap-2">
+                                  {isActivePaidOrder(order) && !isLocalCollection(shipment) && !isCustomerCancelledShipment(shipment) && <button type="button" onClick={() => refreshLiveTracking(order, shipment)} disabled={trackingSyncBusyId === String(shipment.id || order.id)} className="inline-flex items-center gap-2 rounded-full border border-[#B88746] bg-white px-3 py-2 text-[10px] font-bold uppercase tracking-wider text-[#2F4239] disabled:opacity-50">{trackingSyncBusyId === String(shipment.id || order.id) ? <><RefreshCw size={12} className="animate-spin"/> Refreshing…</> : <><RefreshCw size={12}/> Refresh Live Tracking</>}</button>}
+                                  {canCancelShipment(order, shipment) && <button type="button" onClick={() => cancelOrder(order, shipment)} disabled={Boolean(cancelBusyId)} className="inline-flex items-center gap-2 rounded-full border border-[#A64D3A] bg-white px-3 py-2 text-[10px] font-bold uppercase tracking-wider text-[#8A332A] disabled:opacity-50">{cancelBusyId === String(shipment.id) ? <><RefreshCw size={12} className="animate-spin"/> Cancelling…</> : <><XCircle size={12}/> {isPhotographyShipment(shipment) ? 'Cancel Photography' : 'Cancel Painting'}</>}</button>}
+                                </div>
+
+                                {Number(shipment.courier_id) === -102 && ['Studio pickup selected', 'Studio collection completed'].includes(shipment.shipment_status) && (
+                                  <div className="mt-2 rounded-lg border border-[#D5C5AA] bg-white/70 p-2">
+                                    <b>Studio collection point</b>
+
+                                    <p>
+                                      {[
+                                        shipment.pickup_contact_name,
+                                        shipment.pickup_phone,
+                                        shipment.pickup_address,
+                                        shipment.pickup_landmark,
+                                        shipment.pickup_locality,
+                                        shipment.pickup_city,
+                                        shipment.pickup_state,
+                                        shipment.pickup_pincode,
+                                      ].filter(Boolean).join(', ')}
+                                    </p>
+
+                                    <p className="mt-1">
+                                      Private collection instructions: {shipment.pickup_instructions || 'Contact the Artist / studio to arrange a collection appointment.'}
+                                    </p>
+                                    {shipment.customer_picked_up_at && <p className="mt-1">Collector confirmed: {new Date(shipment.customer_picked_up_at).toLocaleString('en-IN')}</p>}
+                                    {shipment.host_handed_over_at && <p className="mt-1">Host handover confirmed: {new Date(shipment.host_handed_over_at).toLocaleString('en-IN')}</p>}
+                                    {shipment.shipment_status !== 'Studio collection completed' && !shipment.customer_picked_up_at && <button type="button" onClick={() => confirmCollection(order, shipment)} disabled={Boolean(collectionBusyId)} className="mt-3 rounded-full bg-[#2F4239] px-4 py-2 text-[10px] font-bold uppercase tracking-wider text-[#ECE2D0] disabled:opacity-50">{collectionBusyId === String(shipment.id || `${order.id}-${shipment.artist_name || 'studio'}`) ? 'Saving…' : 'Mark as Picked Up'}</button>}
+                                    {shipment.shipment_status === 'Studio collection completed' && <p className="mt-2 font-semibold text-[#2F4239]">Collection confirmed by both parties.</p>}
+                                  </div>
+                                )}
+
+                              </div>
+                            );
+                          })}
                         </div>
                       </div>
                     ) : (
