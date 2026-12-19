@@ -246,11 +246,20 @@ function canCancelShipment(order = {}, shipment = {}) {
   return isPhotography ? isPrePackingRecord(shipment) : isOriginalPaintingAwaitingPackingRecord(shipment);
 }
 
+function isCustomerCancelledShipment(shipment = {}) {
+  const fulfillment = String(shipment.fulfillment_status || '').trim().toLowerCase();
+  const status = String(shipment.shipment_status || '').trim().toLowerCase();
+  const note = String(shipment.shipment_note || '').trim().toLowerCase();
+  return ['cancelled', 'canceled'].includes(fulfillment)
+    || /cancelled by (customer|collector)/i.test(status)
+    || (fulfillment === 'shiprocket_cancelled' && note.includes('cancelled by customer'));
+}
+
 function customerShipmentStatus(shipment = {}) {
   const state = String(shipment.fulfillment_status || '').trim().toLowerCase();
   const raw = String(shipment.tracking_status || shipment.shipment_status || '').trim();
   const note = String(shipment.dispatch_note || shipment.shipment_note || '').trim();
-  if (['cancelled', 'canceled'].includes(String(shipment.fulfillment_status || '').trim().toLowerCase()) || /cancelled by (customer|collector)/i.test(String(shipment.shipment_status || ''))) return 'Cancelled — Refund Initiated';
+  if (isCustomerCancelledShipment(shipment)) return 'Cancelled — Refund Initiated';
   if (/shipment cancelled in shiprocket/i.test(note) || /cancelled|canceled/i.test(raw)) return 'Shipment Cancelled — Rescheduling Pickup';
   if (/pickup (exception|error|failed|rescheduled)|shipment not ready/i.test(raw) || /pickup update from shiprocket/i.test(note)) return 'Pickup Rescheduled — Next Attempt';
   if (/out for delivery|\bofd\b/i.test(raw)) return 'Out for Delivery';
@@ -558,6 +567,7 @@ export default function AccountPage() {
 
   async function save(event) {
     event.preventDefault();
+
     setBusy(true);
     setError('');
     setNotice('');
@@ -802,8 +812,7 @@ export default function AccountPage() {
                           {Array.isArray(order.shipments) && order.shipments.length > 1
                             ? (() => {
                                 const cancelledShipmentCount = order.shipments.filter((shipment) =>
-                                  ['cancelled', 'canceled'].includes(String(shipment.fulfillment_status || '').trim().toLowerCase())
-                                  || /cancelled by (customer|collector)/i.test(String(shipment.shipment_status || ''))
+                                  isCustomerCancelledShipment(shipment)
                                 ).length;
                                 if (cancelledShipmentCount === order.shipments.length) return 'Cancelled';
                                 if (cancelledShipmentCount > 0) return 'Partially Cancelled (Active Shipment Processing)';
@@ -857,7 +866,7 @@ export default function AccountPage() {
                                 </details>
                               )}
                               <div className="mt-2 flex flex-wrap gap-2">
-                                {isActivePaidOrder(order) && !isLocalCollection(shipment) && !['cancelled', 'canceled'].includes(String(shipment.fulfillment_status || '').trim().toLowerCase()) && <button type="button" onClick={() => refreshLiveTracking(order, shipment)} disabled={trackingSyncBusyId === String(shipment.id || order.id)} className="inline-flex items-center gap-2 rounded-full border border-[#B88746] bg-white px-3 py-2 text-[10px] font-bold uppercase tracking-wider text-[#2F4239] disabled:opacity-50">{trackingSyncBusyId === String(shipment.id || order.id) ? <><RefreshCw size={12} className="animate-spin"/> Refreshing…</> : <><RefreshCw size={12}/> Refresh Live Tracking</>}</button>}
+                                {isActivePaidOrder(order) && !isLocalCollection(shipment) && !isCustomerCancelledShipment(shipment) && <button type="button" onClick={() => refreshLiveTracking(order, shipment)} disabled={trackingSyncBusyId === String(shipment.id || order.id)} className="inline-flex items-center gap-2 rounded-full border border-[#B88746] bg-white px-3 py-2 text-[10px] font-bold uppercase tracking-wider text-[#2F4239] disabled:opacity-50">{trackingSyncBusyId === String(shipment.id || order.id) ? <><RefreshCw size={12} className="animate-spin"/> Refreshing…</> : <><RefreshCw size={12}/> Refresh Live Tracking</>}</button>}
                                 {canCancelShipment(order, shipment) && <button type="button" onClick={() => cancelOrder(order, shipment)} disabled={Boolean(cancelBusyId)} className="inline-flex items-center gap-2 rounded-full border border-[#A64D3A] bg-white px-3 py-2 text-[10px] font-bold uppercase tracking-wider text-[#8A332A] disabled:opacity-50">{cancelBusyId === String(shipment.id) ? <><RefreshCw size={12} className="animate-spin"/> Cancelling…</> : <><XCircle size={12}/> {isPhotographyShipment(shipment) ? 'Cancel Photography' : 'Cancel Painting'}</>}</button>}
                               </div>
 
@@ -902,7 +911,7 @@ export default function AccountPage() {
                         <p>Estimated Delivery Date (EDD): <b>{estimatedDeliveryLabel(order)}</b></p>
                         <p>Latest Live Status: <b>{customerShipmentStatus(order)}</b></p>
                         {order.latest_scan_location && <p>Latest scan location: {order.latest_scan_location}{order.latest_scan_at ? ` · ${formatIstDateTime(order.latest_scan_at)}` : ''}</p>}
-                        {(order.delivery_executive_name || order.delivery_executive_phone) && <p>Delivery executive: <b>{order.delivery_executive_name || 'Courier rider assigned'}</b>{order.delivery_executive_phone ? ` · <a href="tel:${order.delivery_executive_phone}">${order.delivery_executive_phone}</a>` : ''}</p>}
+                        {(order.delivery_executive_name || order.delivery_executive_phone) && <p>Delivery executive: <b>{order.delivery_executive_name || 'Courier rider assigned'}</b>{order.delivery_executive_phone ? ` · ${order.delivery_executive_phone}` : ''}</p>}
                         {Array.isArray(order.tracking_history) && order.tracking_history.length > 0 && <ol className="mt-2 grid gap-1.5">{sortedTrackingHistory(order.tracking_history).map((scan, scanIndex) => <li key={`${scan?.timestamp || scan?.date || scanIndex}-${scan?.status || 'scan'}`} className="border-l-2 border-[#B88746]/50 pl-2"><b>{scan?.status || scan?.activity || 'Tracking update'}</b>{scan?.location ? ` · ${scan.location}` : ''}{(scan?.timestamp || scan?.date || scan?.activity_date) ? <span className="block text-[10px] text-muted">{formatIstDateTime(scan.timestamp || scan.date || scan.activity_date)}</span> : null}{scan?.remarks ? <span className="block text-[10px] text-muted">{scan.remarks}</span> : null}</li>)}</ol>}
                         {isActivePaidOrder(order) && !isLocalCollection(order) && <button type="button" onClick={() => refreshLiveTracking(order, order)} disabled={trackingSyncBusyId === String(order.id)} className="mt-2 inline-flex items-center gap-2 rounded-full border border-[#B88746] bg-white px-3 py-2 text-[10px] font-bold uppercase tracking-wider text-[#2F4239] disabled:opacity-50">{trackingSyncBusyId === String(order.id) ? <><RefreshCw size={12} className="animate-spin"/> Refreshing…</> : <><RefreshCw size={12}/> Refresh Live Tracking</>}</button>}
                       </div>

@@ -9,6 +9,37 @@ export const dynamic = 'force-dynamic';
 
 const clean = (value) => String(value ?? '').trim();
 
+function isCancelledShipment(shipment = {}) {
+  const fulfillment = clean(shipment.fulfillment_status).toLowerCase();
+  const status = clean(shipment.shipment_status).toLowerCase();
+  return ['cancelled', 'canceled'].includes(fulfillment)
+    || ['cancelled by customer', 'canceled by customer', 'cancelled by collector', 'canceled by collector'].includes(status);
+}
+
+function preserveParentShipmentStatusOnCancelledTracking(supabase) {
+  return {
+    from(table) {
+      const builder = supabase.from(table);
+      if (table !== 'orders') return builder;
+
+      return new Proxy(builder, {
+        get(target, property) {
+          if (property === 'update') {
+            return (values, ...args) => {
+              const safeValues = { ...(values || {}) };
+              const nextStatus = clean(safeValues.shipment_status);
+              if (/cancel(?:led|ed)?/i.test(nextStatus)) delete safeValues.shipment_status;
+              return target.update(safeValues, ...args);
+            };
+          }
+          const value = Reflect.get(target, property, target);
+          return typeof value === 'function' ? value.bind(target) : value;
+        },
+      });
+    },
+  };
+}
+
 export async function POST(request) {
   try {
     const body = await request.json();
@@ -43,13 +74,45 @@ export async function POST(request) {
       }
     }
 
+    // A customer/collector-cancelled shipment is terminal in Artiste. Never
+    // ask Shiprocket for another scan or allow an old AWB event to revive it.
+    if (isCancelledShipment(shipment)) {
+      return NextResponse.json({
+        ok: true,
+        skipped: true,
+        reason: 'This shipment has already been cancelled in Artiste.',
+        shipment_id: shipment.id,
+        order_id: order.id,
+        fulfillment_status: shipment.fulfillment_status,
+        shipment_status: shipment.shipment_status,
+      });
+    }
+
     const awb = clean(shipment.awb_code);
     const shiprocketOrderId = clean(shipment.shiprocket_order_id || order.shiprocket_order_id);
     if (!awb && !shiprocketOrderId) {
       return NextResponse.json({ error: 'This shipment does not currently have an active AWB or Shiprocket order ID to sync.' }, { status: 409 });
     }
+
+    const { data: siblingShipments, error: siblingError } = await supabase
+      .from('order_shipments')
+      .select('id,fulfillment_status,shipment_status')
+      .eq('order_id', orderId)
+      .neq('id', shipmentId);
+    if (siblingError) throw siblingError;
+
+    const hasActiveSibling = (Array.isArray(siblingShipments) ? siblingShipments : []).some((candidate) => !isCancelledShipment(candidate));
     const tracking = await getShiprocketTrackingByAwb(awb, { shiprocketOrderId, shipment });
-    const result = await applyShiprocketTrackingUpdate(supabase, shipment, tracking);
+
+    // applyShiprocketTrackingUpdate also updates the parent orders row. When
+    // another Artiste shipment remains active, suppress only a cancellation
+    // label on that parent row; the selected shipment's own tracking update is
+    // still applied normally. This keeps a Shiprocket CANCELED scan from
+    // incorrectly making the combined order look wholly cancelled.
+    const trackingSupabase = hasActiveSibling
+      ? preserveParentShipmentStatusOnCancelledTracking(supabase)
+      : supabase;
+    const result = await applyShiprocketTrackingUpdate(trackingSupabase, shipment, tracking);
     return NextResponse.json({ ok: true, ...result });
   } catch (error) {
     console.error('Manual Shiprocket status sync failed:', error?.message || error);
