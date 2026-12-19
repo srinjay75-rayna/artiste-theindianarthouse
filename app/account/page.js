@@ -235,12 +235,10 @@ function isPhotographyShipment(shipment = {}) {
 }
 
 function canCancelShipment(order = {}, shipment = {}) {
-  const shipmentItems = Array.isArray(shipment.items) ? shipment.items : [];
-  if (!shipmentItems.length || shipmentItems.some((item) => !String(item?.id || item?.painting_id || '').trim())) return false;
+  if (!String(shipment?.id || '').trim()) return false;
   if (String(order.status || '').trim().toLowerCase() !== 'paid') return false;
   if (['cancelled', 'canceled'].includes(String(order.fulfillment_status || '').trim().toLowerCase())) return false;
-  if (['cancelled', 'canceled'].includes(String(shipment.fulfillment_status || '').trim().toLowerCase())) return false;
-  if (['cancelled', 'canceled', 'cancelled by customer', 'cancelled by collector'].includes(String(shipment.shipment_status || '').trim().toLowerCase())) return false;
+  if (isShipmentCancelled(shipment)) return false;
 
   const isPhotography = isPhotographyShipment(shipment);
   if (!isWithinOrderCancellationWindow(order, isPhotography)) return false;
@@ -250,17 +248,14 @@ function canCancelShipment(order = {}, shipment = {}) {
 function isCustomerCancelledShipment(shipment = {}) {
   const fulfillment = String(shipment.fulfillment_status || '').trim().toLowerCase();
   const status = String(shipment.shipment_status || '').trim().toLowerCase();
-  const note = String(shipment.shipment_note || '').trim().toLowerCase();
-  return ['cancelled', 'canceled'].includes(fulfillment)
-    || /cancelled by (customer|collector)/i.test(status)
-    || (fulfillment === 'shiprocket_cancelled' && note.includes('cancelled by customer'));
+  const tracking = String(shipment.tracking_status || '').trim().toLowerCase();
+  return ['cancelled', 'canceled', 'shiprocket_cancelled'].includes(fulfillment)
+    || /cancel(?:led|ed)?/i.test(status)
+    || /cancel(?:led|ed)?/i.test(tracking);
 }
 
 function isShipmentCancelled(shipment = {}) {
-  const fulfillment = String(shipment.fulfillment_status || '').trim().toLowerCase();
-  const status = String(shipment.shipment_status || '');
-  return ['cancelled', 'canceled', 'shiprocket_cancelled'].includes(fulfillment)
-    || (/cancelled/i.test(status) && isCustomerCancelledShipment(shipment));
+  return isCustomerCancelledShipment(shipment);
 }
 
 function customerShipmentStatus(shipment = {}) {
@@ -780,10 +775,10 @@ export default function AccountPage() {
 
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="pill">
-                          {String(order.status || '').toLowerCase() === 'cancelled'
-                            ? 'Cancelled — Full Refund Initiated'
-                            : (partiallyCancelled
-                              ? 'Partially Cancelled — Other Shipments Active'
+                          {partiallyCancelled
+                            ? 'Partially Cancelled — Other Shipments Active'
+                            : (String(order.status || '').toLowerCase() === 'cancelled'
+                              ? 'Cancelled — Full Refund Initiated'
                               : (order.status || 'Pending'))}
                         </span>
 

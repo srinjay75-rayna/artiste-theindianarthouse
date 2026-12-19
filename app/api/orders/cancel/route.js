@@ -454,7 +454,8 @@ const SHIPMENT_CANCELLATION_REASON = 'Customer shipment cancellation';
 const SHIPMENT_CANCELLATION_RPC = 'artiste_cancel_order_shipment_v56';
 
 function isPhotographyShipment(shipment = {}) {
-  if (lower(shipment.dispatch_type) === 'print_lab') return true;
+  const dispatchType = lower(shipment.dispatch_type);
+  if (dispatchType === 'print_lab' || dispatchType.includes('photograph')) return true;
   return (Array.isArray(shipment.items) ? shipment.items : []).some((item) => {
     const category = lower(item?.category);
     return category.includes('photography')
@@ -462,6 +463,134 @@ function isPhotographyShipment(shipment = {}) {
       || item?.print_lab_managed === true
       || (item?.edition_grade !== undefined && item?.edition_grade !== null && clean(item.edition_grade) !== '');
   });
+}
+
+const ARTWORK_UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function isPhotographyOrderItem(item = {}) {
+  const category = lower(item.category);
+  const medium = lower(item.medium);
+  return category.includes('photography')
+    || medium.includes('photography')
+    || lower(item.creator_role) === 'photographer'
+    || item.print_lab_managed === true
+    || (item.edition_grade !== undefined && item.edition_grade !== null && clean(item.edition_grade) !== '');
+}
+
+function shipmentDispatchMatchesItem(shipment = {}, item = {}) {
+  const dispatchType = lower(shipment.dispatch_type);
+  if (!dispatchType) return true;
+  if (dispatchType.includes('print') || dispatchType.includes('photograph')) return isPhotographyOrderItem(item);
+  if (dispatchType.includes('painting') || dispatchType.includes('painter') || dispatchType.includes('artist') || dispatchType.includes('original')) {
+    return !isPhotographyOrderItem(item);
+  }
+  return true;
+}
+
+function resolveShipmentItemsFromOrder(shipment = {}, order = {}, allShipments = []) {
+  const currentItems = Array.isArray(shipment.items) ? shipment.items : [];
+  const hasCompleteUuidSnapshot = currentItems.length > 0 && currentItems.every((item) =>
+    ARTWORK_UUID_PATTERN.test(clean(item?.id || item?.painting_id))
+  );
+  if (hasCompleteUuidSnapshot) return { ...shipment, items: currentItems, itemsResolvedFromOrder: false };
+
+  const orderItems = Array.isArray(order.items) ? order.items : [];
+  const dispatchCandidates = orderItems.filter((item) => shipmentDispatchMatchesItem(shipment, item));
+  let candidates = dispatchCandidates;
+  const shipmentArtistId = clean(shipment.artist_id);
+  const shipmentArtistName = lower(shipment.artist_name || shipment.artist?.artist_name || shipment.artist?.name);
+  let artistMatchIsAmbiguous = false;
+
+  if (shipmentArtistId) {
+    const byArtistId = candidates.filter((item) => clean(item?.artist_id || item?.artistId) === shipmentArtistId);
+    if (byArtistId.length) {
+      candidates = byArtistId;
+    } else {
+      const byArtistName = shipmentArtistName
+        ? candidates.filter((item) => lower(item?.artist_name || item?.creator_name) === shipmentArtistName)
+        : [];
+      if (byArtistName.length) {
+        candidates = byArtistName;
+      } else if (candidates.some((item) => clean(item?.artist_id || item?.artistId))) {
+        candidates = [];
+      } else {
+        artistMatchIsAmbiguous = (Array.isArray(allShipments) ? allShipments : []).some((other) => (
+          String(other?.id || '') !== String(shipment.id || '')
+          && lower(other?.dispatch_type) === lower(shipment.dispatch_type)
+          && clean(other?.artist_id)
+          && clean(other.artist_id) !== shipmentArtistId
+        ));
+      }
+    }
+  } else if (shipmentArtistName) {
+    const byArtistName = candidates.filter((item) => lower(item?.artist_name || item?.creator_name) === shipmentArtistName);
+    if (byArtistName.length) candidates = byArtistName;
+  }
+
+  const snapshotTitles = new Set(currentItems.map((item) => lower(item?.title)).filter(Boolean));
+  if (snapshotTitles.size) {
+    candidates = candidates.filter((item) => snapshotTitles.has(lower(item?.title)));
+  } else if (artistMatchIsAmbiguous || (!shipmentArtistId && !shipmentArtistName && (Array.isArray(allShipments) ? allShipments : []).some((other) => (
+    String(other?.id || '') !== String(shipment.id || '')
+    && lower(other?.dispatch_type) === lower(shipment.dispatch_type)
+  )))) {
+    // Never assign every same-dispatch order item to multiple legacy shipment
+    // rows when the artist cannot be identified safely.
+    candidates = [];
+  }
+
+  const resolvedById = new Map();
+  for (const item of candidates) {
+    const id = clean(item?.id || item?.painting_id);
+    if (!ARTWORK_UUID_PATTERN.test(id)) continue;
+    const resolvedItem = { ...item, id };
+    if (lower(shipment.dispatch_type).includes('print') && !isPhotographyOrderItem(resolvedItem)) {
+      resolvedItem.category = resolvedItem.category || 'Photography';
+      resolvedItem.creator_role = resolvedItem.creator_role || 'Photographer';
+      resolvedItem.print_lab_managed = true;
+    }
+    resolvedById.set(id, { ...(resolvedById.get(id) || {}), ...resolvedItem });
+  }
+
+  const resolvedItems = [...resolvedById.values()];
+  if (!resolvedItems.length) return { ...shipment, items: currentItems, itemsResolvedFromOrder: false };
+  return { ...shipment, items: resolvedItems, itemsResolvedFromOrder: true };
+}
+
+async function persistResolvedShipmentItems(supabase, orderId, shipments = []) {
+  for (const shipment of Array.isArray(shipments) ? shipments : []) {
+    if (!shipment.itemsResolvedFromOrder) continue;
+    const { data, error } = await supabase.from('order_shipments')
+      .update({ items: shipment.items })
+      .eq('id', shipment.id)
+      .eq('order_id', orderId)
+      .eq('shipment_status', 'Cancellation Processing')
+      .select('id')
+      .maybeSingle();
+    if (error) throw error;
+    if (!data) {
+      throw httpError('The selected shipment changed while its legacy artwork snapshot was being repaired. Refresh My Orders before retrying cancellation.', 409);
+    }
+  }
+}
+
+function isGradeFivePhotographyItem(item = {}) {
+  return Number(item.edition_grade || item.grade || 0) === 5
+    || /grade\s*v\b|sovereign museum/i.test(`${clean(item.edition_grade)} ${clean(item.grade)} ${clean(item.edition_grade_name)} ${clean(item.edition_label)} ${clean(item.edition_name)}`);
+}
+
+async function restoreGradeFivePhotographyPaintingStock(supabase, items = []) {
+  const ids = [...new Set((Array.isArray(items) ? items : [])
+    .filter((item) => isPhotographyOrderItem(item) && isGradeFivePhotographyItem(item))
+    .map((item) => clean(item.id || item.painting_id))
+    .filter((id) => ARTWORK_UUID_PATTERN.test(id)))];
+  if (!ids.length) return;
+  const { error } = await supabase.from('paintings').update({
+    is_sold: false,
+    stock_quantity: 1,
+    updated_at: new Date().toISOString(),
+  }).in('id', ids);
+  if (error) throw error;
 }
 
 function shipmentWindowMessage(shipment = {}) {
@@ -661,7 +790,8 @@ async function cancelShipmentLevelOrder({ supabase, order, shipments, user, ship
   if (claimStatus === 'painting_window_closed') throw httpError(PAINTING_WINDOW_CLOSED_MESSAGE, 409);
   if (claimStatus !== 'claimed') throw httpError(`Shipment cancellation could not be reserved (${claimStatus || 'unknown database result'}).`, 409);
 
-  const targetShipments = Array.isArray(claim.shipments) ? claim.shipments : [];
+  const claimedShipments = Array.isArray(claim.shipments) ? claim.shipments : [];
+  const targetShipments = claimedShipments.map((shipment) => resolveShipmentItemsFromOrder(shipment, order, shipments));
   const activeCount = Number(claim.active_count || targetShipments.length);
   const targetCount = Number(claim.target_count || targetShipments.length);
   if (!targetShipments.length) throw httpError('The database did not return the shipment reserved for cancellation. Please contact Artiste™ support before retrying.', 500);
@@ -669,6 +799,10 @@ async function cancelShipmentLevelOrder({ supabase, order, shipments, user, ship
   let paymentId = '';
   let refundResult;
   try {
+    // Legacy grouped shipments sometimes contain titles but no artwork UUIDs.
+    // Rebuild those snapshots from the order items while the RPC claim is held,
+    // so the existing finalize transaction can restore the exact inventory rows.
+    await persistResolvedShipmentItems(supabase, order.id, targetShipments);
     const totalOrderPaise = orderAmountInPaise(order);
     if (!totalOrderPaise) throw httpError('The paid order total is missing or invalid. Artiste™ support must verify the payment before issuing a refund.', 409);
     paymentId = await resolveRazorpayPaymentId(order, totalOrderPaise);
@@ -704,14 +838,45 @@ async function cancelShipmentLevelOrder({ supabase, order, shipments, user, ship
     if (paymentIdSaveError) console.warn('Shipment cancellation completed, but the resolved Razorpay payment ID could not be saved:', paymentIdSaveError.message);
   }
   const cancelledItems = targetShipments.flatMap((shipment) => Array.isArray(shipment.items) ? shipment.items : []);
-  const photographyItems = cancelledItems.filter((item) => isPhotographyShipment({ dispatch_type: '', items: [item] }));
+  const photographyItems = cancelledItems.filter((item) => isPhotographyOrderItem(item));
+  const originalPaintingItems = cancelledItems.filter((item) => !isPhotographyOrderItem(item));
+
   if (photographyItems.length) {
     try {
       const inventoryOrder = { ...order, items: photographyItems };
-      await syncPhotographyStockForOrder(supabase, inventoryOrder, targetShipments.map((shipment) => ({ ...shipment, items: (shipment.items || []).filter((item) => isPhotographyShipment({ items: [item] })) })));
+      const photographyShipments = targetShipments.map((shipment) => ({
+        ...shipment,
+        items: (shipment.items || []).filter((item) => isPhotographyOrderItem(item)),
+      })).filter((shipment) => shipment.items.length);
+      await syncPhotographyStockForOrder(supabase, inventoryOrder, photographyShipments);
     } catch (stockError) {
-      inventoryWarning = 'Photography edition counters were restored in the cancellation transaction, but the paintings stock projection needs a refresh.';
+      inventoryWarning = 'Photography edition counters were updated by the cancellation transaction, but the paintings stock projection needs a refresh.';
       console.error('Photography stock projection needs refresh after shipment cancellation:', stockError?.message || stockError);
+    }
+    try {
+      // Grade V is a shared 1-of-1 edition. The V56 transaction decrements its
+      // sold_count; restore the catalogue's availability projection as well.
+      await restoreGradeFivePhotographyPaintingStock(supabase, photographyItems);
+    } catch (stockError) {
+      inventoryWarning = [inventoryWarning, 'Grade V photography availability needs a stock projection refresh.'].filter(Boolean).join(' ');
+      console.error('Grade V photography stock projection needs refresh after shipment cancellation:', stockError?.message || stockError);
+    }
+  }
+
+  if (originalPaintingItems.length) {
+    try {
+      const paintingShipments = targetShipments.map((shipment) => ({
+        ...shipment,
+        items: (shipment.items || []).filter((item) => !isPhotographyOrderItem(item)),
+      })).filter((shipment) => shipment.items.length);
+      await restoreOriginalPaintingStock(
+        supabase,
+        { ...order, items: originalPaintingItems },
+        paintingShipments,
+      );
+    } catch (stockError) {
+      inventoryWarning = [inventoryWarning, 'Original painting stock restoration needs a refresh.'].filter(Boolean).join(' ');
+      console.error('Original painting stock restoration needs refresh after shipment cancellation:', stockError?.message || stockError);
     }
   }
 
