@@ -1,3 +1,4 @@
+
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -256,8 +257,10 @@ function isCustomerCancelledShipment(shipment = {}) {
 }
 
 function isShipmentCancelled(shipment = {}) {
-  return ['cancelled', 'canceled'].includes(String(shipment.fulfillment_status || '').trim().toLowerCase())
-    || /cancelled by (customer|collector)/i.test(String(shipment.shipment_status || ''));
+  const fulfillment = String(shipment.fulfillment_status || '').trim().toLowerCase();
+  const status = String(shipment.shipment_status || '');
+  return ['cancelled', 'canceled', 'shiprocket_cancelled'].includes(fulfillment)
+    || (/cancelled/i.test(status) && isCustomerCancelledShipment(shipment));
 }
 
 function customerShipmentStatus(shipment = {}) {
@@ -741,7 +744,20 @@ export default function AccountPage() {
 
             {tab === 'Existing Orders & Tracking' ? (
               <section id="orders" className="mt-5 grid scroll-mt-28 gap-4">
-                {visibleOrders.map((order) => (
+                {visibleOrders.map((order) => {
+                  const shipments = Array.isArray(order.shipments) ? order.shipments : [];
+                  const cancelledCount = shipments.filter((shipment) => isShipmentCancelled(shipment)).length;
+                  const partiallyCancelled = cancelledCount > 0 && cancelledCount < order.shipments.length;
+                  const overallShipmentStatus = shipments.length > 0
+                    ? (cancelledCount === order.shipments.length
+                      ? 'Cancelled'
+                      : (partiallyCancelled
+                        ? 'Partially Cancelled (Active Shipment Processing)'
+                        : (['canceled', 'cancelled'].includes(String(order.shipment_status || '').trim().toLowerCase())
+                          ? 'Processing'
+                          : (order.shipment_status || 'Processing'))))
+                    : (order.shipment_status || 'Processing');
+                  return (
                   <article
                     key={order.id}
                     className="rounded-2xl border border-[#D5C5AA] bg-[#F9F4EA] p-5"
@@ -766,7 +782,7 @@ export default function AccountPage() {
                         <span className="pill">
                           {String(order.status || '').toLowerCase() === 'cancelled'
                             ? 'Cancelled — Full Refund Initiated'
-                            : (String(order.shipment_status || '').toLowerCase() === 'partially cancelled'
+                            : (partiallyCancelled
                               ? 'Partially Cancelled — Other Shipments Active'
                               : (order.status || 'Pending'))}
                         </span>
@@ -814,16 +830,7 @@ export default function AccountPage() {
                       <div>
                         <small className="eyebrow">Overall shipment status</small>
                         <p className="mt-1 font-semibold">
-                          {Array.isArray(order.shipments) && order.shipments.length > 1
-                            ? (() => {
-                                const cancelledShipmentCount = order.shipments.filter((shipment) =>
-                                  isCustomerCancelledShipment(shipment)
-                                ).length;
-                                if (cancelledShipmentCount === order.shipments.length) return 'Cancelled';
-                                if (cancelledShipmentCount > 0) return 'Partially Cancelled (Active Shipment Processing)';
-                                return order.shipment_status || 'Processing';
-                              })()
-                            : (order.shipment_status || 'Processing')}
+                          {overallShipmentStatus}
                         </p>
                       </div>
                     </div>
@@ -937,7 +944,8 @@ export default function AccountPage() {
                     )}
 
                   </article>
-                ))}
+                  );
+                })}
 
                 {!visibleOrders.length && (
                   <div className="rounded-2xl border border-dashed border-[#cfc2b1] p-12 text-center">
