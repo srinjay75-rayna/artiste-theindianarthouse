@@ -505,8 +505,11 @@ export default function GalleryClient({ paintings = [], artists = [], galleryErr
       let pending;
       try { pending = JSON.parse(localStorage.getItem('artiste_pending_cart') || 'null'); } catch { pending = null; }
       if (!pending?.painting?.id) {
+        // syncCartOwner above has already hydrated the signed-in customer's
+        // server Cart and Wishlist. Do not issue a second GET here: this effect
+        // can run concurrently with an Add-to-Cart click after setSession(),
+        // and a stale empty response could overwrite the item just added.
         setGateStep('cart');
-        await refreshSavedItems();
         return;
       }
       try {
