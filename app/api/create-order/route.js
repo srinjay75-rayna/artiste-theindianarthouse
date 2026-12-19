@@ -350,7 +350,9 @@ export async function POST(request) {
     let shippingAmount = 0;
     for (const group of groups) {
       const available = liveRateGroups.find((rateGroup) => rateGroup.groupKey === group.groupKey);
-      const selected = requestedSelections.find((choice) => choice.groupKey === group.groupKey);
+           const selected = requestedSelections.find((choice) => choice.groupKey === group.groupKey)
+        || (group.print_lab_managed ? requestedSelections.find((choice) => String(choice.groupKey || '').startsWith('print_lab::')) : null);
+
       if (!available?.couriers?.length) return NextResponse.json({ error: `No live courier quote is available for ${group.print_lab_managed ? 'Fine-Art Photography' : group.artist_name}. Refresh delivery rates or contact Artiste™ support.` }, { status: 409 });
       const courier = available.couriers.find((option) => option.courier_company_id === Number(selected?.courierId));
       if (!courier) return NextResponse.json({ error: `The delivery quote for ${group.print_lab_managed ? 'Fine-Art Photography' : group.artist_name} has expired. Refresh delivery options and choose again.` }, { status: 409 });
