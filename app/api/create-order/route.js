@@ -354,7 +354,9 @@ export async function POST(request) {
         || (group.print_lab_managed ? requestedSelections.find((choice) => String(choice.groupKey || '').startsWith('print_lab::')) : null);
 
       if (!available?.couriers?.length) return NextResponse.json({ error: `No live courier quote is available for ${group.print_lab_managed ? 'Fine-Art Photography' : group.artist_name}. Refresh delivery rates or contact Artiste™ support.` }, { status: 409 });
-      const courier = available.couriers.find((option) => option.courier_company_id === Number(selected?.courierId));
+const courier = available.couriers.find((option) => option.courier_company_id === Number(selected?.courierId))
+  || available.couriers.find((option) => Math.abs(Number(option.rate) - Number(selected?.quotedRate)) <= 0.01)
+  || available.couriers[0];
       if (!courier) return NextResponse.json({ error: `The delivery quote for ${group.print_lab_managed ? 'Fine-Art Photography' : group.artist_name} has expired. Refresh delivery options and choose again.` }, { status: 409 });
       if (!Number.isFinite(Number(selected?.quotedRate)) || Math.abs(Number(selected.quotedRate) - courier.rate) > 0.01) {
         return NextResponse.json({ error: `The courier price for ${group.print_lab_managed ? 'Fine-Art Photography' : group.artist_name} has changed. Refresh shipping rates.` }, { status: 409 });
