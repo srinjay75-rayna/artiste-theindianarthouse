@@ -206,7 +206,7 @@ export async function POST(request) {
           ...(selectedPresentation ? { framed_status: selectedPresentation.framed_status, delivery_format: selectedPresentation.delivery_format, delivery_format_other: selectedPresentation.delivery_format_other, presentation_key: selectedPresentation.key, presentation_label: selectedPresentation.label } : {}),
           ...parcel,
           packing_mode: 'self',
-          self_packing_cost: Math.max(0, Number(savedPackaging.self_packing_cost || 0)),
+          self_packing_cost: Math.max(0, Number(painting.presentation_options?.self_packing_cost || 0)),
           artist_name: artist.artist_name,
           pickup_pincode: artist.pickup_pincode,
           pickup_location: artist.pickup_location || process.env.SHIPROCKET_PICKUP_LOCATION || 'Primary',
