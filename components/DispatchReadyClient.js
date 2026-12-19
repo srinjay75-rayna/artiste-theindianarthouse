@@ -55,7 +55,7 @@ export default function DispatchReadyClient({ orderId, shipmentId, token }) {
     }
   }
 
-  const shipmentScheduled = ['pickup_scheduled', 'shipped', 'in_transit', 'delivered'].includes(String(details?.fulfillment_status || '').toLowerCase());
+  const shipmentScheduled = Boolean(details?.awb_code) || ['pickup_scheduled', 'out_for_pickup', 'shipped', 'in_transit', 'out_for_delivery', 'delivered'].includes(String(details?.fulfillment_status || '').toLowerCase());
   const labelUrl = result?.shipping_label_url || details?.shipping_label_url;
   const awb = result?.awb_code || details?.awb_code;
 
@@ -80,7 +80,7 @@ export default function DispatchReadyClient({ orderId, shipmentId, token }) {
           <div className="mt-6 rounded-2xl border border-[#D5C5AA] p-4">
             <p className="rounded-xl border border-[#D5C5AA] bg-[#F9F4EA] px-3 py-3 text-xs leading-5 text-[#5F4A34]"><b>Pack &amp; Seal First:</b> Clicking this button immediately books the courier for <b>same-day pickup (before 2:00 PM IST)</b> or <b>next-business-day pickup (after 2:00 PM IST)</b> based on Shiprocket&apos;s live slot engine. Click only when the box is sealed and ready for handover.</p>
             <button type="button" onClick={confirmPacked} disabled={busy} className="mt-4 w-full rounded-full bg-[#2F4239] px-5 py-4 text-xs font-bold uppercase tracking-wider text-white disabled:opacity-60">
-              {busy ? 'Scheduling courier pickup…' : 'Mark Packed & Schedule Courier Pickup'}
+              {busy ? 'Scheduling courier pickup…' : 'Confirm Packed & Schedule Courier Pickup'}
             </button>
           </div>
         )}

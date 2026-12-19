@@ -116,6 +116,13 @@ export async function GET(request, { params }) {
       coa_serial: item.category === 'Photography' && item.print_lab_managed ? (item.coa_serial || item.certificate_id || '') : '',
       substrate_specs: item.substrate_specs || '',
       framing_specs: item.framing_specs || '',
+      photography_substrate_key: item.photography_substrate_key || '',
+      photography_presentation_format: item.photography_presentation_format || '',
+      frame_finish_id: item.frame_finish_id || '',
+      frame_finish_code: item.frame_finish_code || '',
+      frame_catalogue_category: item.frame_catalogue_category || item.frame_finish_category || '',
+      frame_finish_name: item.frame_finish_name || '',
+      frame_finish_image_url: item.frame_finish_image_url || '',
       print_lab_managed: Boolean(item.print_lab_managed),
     })) : (order.painting_id || order.painting_title ? [{
       id: order.painting_id || order.id,

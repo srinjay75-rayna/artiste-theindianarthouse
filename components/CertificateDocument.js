@@ -5,6 +5,29 @@ import { useParams } from 'next/navigation';
 import { ArrowLeft, Download, ExternalLink } from 'lucide-react';
 import { getBrowserSupabase } from '@/lib/supabase-browser';
 
+function presentationLabel(item = {}) {
+  const key = String(item.photography_presentation_format || '').trim();
+  const labels = {
+    only_print: 'Only Print',
+    print_1_frame: 'Print + 1" Frame',
+    margin_2_frame: '2" Margin + 1" Frame',
+    gallery_wrap: 'Gallery Wrap',
+    gallery_wrap_floating_frame: 'Gallery Wrap + Floating Frame',
+  };
+  if (key === 'floating_frame') return item.photography_substrate_key === 'grade_2_canvas' ? 'Gallery Wrap + Floating Frame' : 'Gallery Wrap';
+  return labels[key] || key || '';
+}
+
+function frameCatalogueCode(item = {}) {
+  const id = String(item.frame_finish_code || item.frame_finish_id || '').trim();
+  if (!id) return '';
+  const standard = id.match(/^standard[-_ ](?:finish[-_ ]?)?(\d+)$/i);
+  if (standard) return `STANDARD FINISH ${String(Number(standard[1])).padStart(2, '0')}`;
+  const floating = id.match(/^(?:canvas[-_ ]?float(?:ing)?|canvas[-_ ]?floating[-_ ]?finish)[-_ ]?(\d+)$/i);
+  if (floating) return `CANVAS FLOATING FINISH ${String(Number(floating[1])).padStart(2, '0')}`;
+  return id.replace(/[_-]+/g, ' ').toUpperCase();
+}
+
 export default function CertificateDocument() {
   const params = useParams();
   const orderId = String(params?.orderId || '');
@@ -74,6 +97,8 @@ export default function CertificateDocument() {
             <p className="text-[9px] font-bold uppercase tracking-[.2em] text-[#A8793D]">Original A5 Certificate of Authenticity</p>
             <h1 className="mt-1 font-display text-2xl text-[#2F4239]">{item.title || 'Fine-Art Photograph'}</h1>
             <p className="mt-1 text-xs text-[#756B5C]">By {item.artist_name || 'Artist'}</p>
+            {presentationLabel(item) && <p className="mt-2 text-xs text-[#5F5548]"><b>Presentation:</b> {presentationLabel(item)}</p>}
+            {(['print_1_frame', 'margin_2_frame', 'gallery_wrap_floating_frame'].includes(item.photography_presentation_format) || (item.photography_presentation_format === 'floating_frame' && item.photography_substrate_key === 'grade_2_canvas')) && <p className="mt-1 text-xs text-[#5F5548]"><b>Selected frame catalogue:</b> {[frameCatalogueCode(item), item.frame_finish_name].filter(Boolean).join(' — ') || 'Not recorded'}</p>}
             {item.coa_pdf_serial && <p className="mt-1 text-[10px] uppercase tracking-wider text-[#827666]">Archive No. {item.coa_pdf_serial}</p>}
           </div>
           {item.coa_pdf_url && <div className="flex flex-wrap gap-2">
