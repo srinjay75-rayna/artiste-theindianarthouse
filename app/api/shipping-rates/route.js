@@ -1,9 +1,9 @@
 import { NextResponse } from 'next/server';
 import { requireServiceRole } from '@/lib/supabase';
-import { calculatePhotographyParcelDimensions, getCourierRatesByPickup, groupPaintingsByPickup } from '@/lib/shiprocket';
-import { photographyPartnerForGrade } from '@/lib/photography-partners';
-import { resolvePartnerParcelDimensions } from '@/lib/packing';
-import { calculatePainterParcel, getDefaultPainterPackagingDepth, getDefaultPainterPackagingMethod } from '@/lib/painter-packaging';
+import { ensureShiprocketPickupLocation, getCourierRatesByPickup, groupPaintingsByPickup } from '@/lib/shiprocket';
+import { photographyPartnerForGrade, validatePhotographyPartner } from '@/lib/photography-partners';
+import { loadPhotographyEditionAvailability, photographyEditionIsUnavailable } from '@/lib/photography-edition-availability';
+import { calculatePhotographyShipmentParcel, calculatePainterShipmentParcel } from '@/lib/shipping-parcel-resolution';
 import { getUserFromRequest } from '@/lib/auth-server';
 import { PHOTOGRAPHY_SIZE_OPTIONS, photographyGrade } from '@/lib/photography-pricing';
 import { fitPhotographWithinSizeCap } from '@/lib/photography-ratio';
@@ -12,6 +12,11 @@ import { applyConfiguredPhotographyRetail, effectiveDiscountSettings, effectiveH
 import { calculateMasterGradationPrice, sanitiseMasterGradationMatrix, resolveMasterSizeVariant } from '@/lib/photography-master-gradation';
 import { enforceRateLimit, rateLimitJsonResponse, readJsonBody } from '@/lib/request-guard';
 import { validatePaintingPresentationOptions } from '@/lib/artist-presentation';
+
+// Shared parcel resolution calls calculatePainterParcel for paintings and
+// applies the explicit photography dead-weight scale Math.sqrt((width*height)/baseArea).
+// This is an internal declared-weight estimate, NOT a PhotoStop physical weigh-in.
+// create-order uses the same helper, so parcel dimensions and charged weight stay aligned.
 
 export const runtime = 'nodejs';
 
@@ -60,6 +65,12 @@ export async function POST(request) {
     const artistMap = new Map((artists || []).map((artist) => [artist.id, artist]));
     const accountMap = new Map((accounts || []).map((account) => [account.artist_id, account]));
     const originMap = new Map((legacyOrigins || []).map((origin) => [origin.painting_id, origin]));
+    const photographerSelections = paintings
+      .filter((painting) => artistMap.get(painting.artist_id)?.creator_role === 'Photographer' && painting.category === 'Photography')
+      .map((painting) => ({ paintingId: painting.id, edition_grade: gradeById.get(String(painting.id)) || 1 }));
+    const editionAvailability = await loadPhotographyEditionAvailability(supabase, photographerSelections);
+    const unavailableEdition = photographerSelections.find((item) => photographyEditionIsUnavailable(editionAvailability, item.paintingId, item.edition_grade));
+    if (unavailableEdition) return NextResponse.json({ error: 'The selected Fine-Art Photography edition has sold out. Remove it from your cart and choose an available edition.' }, { status: 409 });
     const photographyPaintingIds = paintings
       .filter((painting) => artistMap.get(painting.artist_id)?.creator_role === 'Photographer' && painting.category === 'Photography')
       .map((painting) => painting.id);
@@ -90,6 +101,10 @@ export async function POST(request) {
           const artworkSettings = artworkCommerceMap.get(String(painting.id)) || {};
           const commerceSettings = { global: globalCommerce || {}, artwork: artworkSettings };
           const substrateKey = substrateById.get(String(painting.id)) || '';
+          const requestedPresentationFormat = formatById.get(String(painting.id)) || '';
+          const presentationFormat = requestedPresentationFormat === 'floating_frame'
+            ? (substrateKey === 'grade_2_canvas' ? 'gallery_wrap_floating_frame' : 'gallery_wrap')
+            : requestedPresentationFormat;
           const discount = effectiveDiscountSettings(commerceSettings);
           const activeDiscountPercent = isDiscountCurrentlyActive(discount) ? discount.percent : 0;
           const sizeOption = sizeById.get(String(painting.id)) || (grade.grade === 5 ? 'smaller' : ({ 1: '12x18', 2: '16x24', 3: '24x36', 4: '36x48' })[grade.grade]);
@@ -98,28 +113,19 @@ export async function POST(request) {
           if (substrateKey) {
             const matrix = sanitiseMasterGradationMatrix(globalCommerce?.photography_master_gradation_matrix);
             const masterSelection = resolveMasterSizeVariant({ matrix, substrateKey, sizeKey:sizeOption, exactSizeLabel:exactSizeById.get(String(painting.id)), grade:grade.grade });
-            photographyPrice = calculateMasterGradationPrice({ matrix, artistBaseFee:gradeOneFee, substrateKey, sizeKey:sizeOption, formatKey:formatById.get(String(painting.id)) || 'only_print', discountPercent:activeDiscountPercent, experienceYears15Plus:Boolean(artist.experience_years_15_plus) });
+            photographyPrice = calculateMasterGradationPrice({ matrix, artistBaseFee:gradeOneFee, substrateKey, sizeKey:sizeOption, formatKey:presentationFormat || 'only_print', discountPercent:activeDiscountPercent, experienceYears15Plus:Boolean(artist.experience_years_15_plus) });
             const dimensions = { width:masterSelection.width, height:masterSelection.height };
             const fittedDimensions = fitPhotographWithinSizeCap(painting.photo_aspect_ratio, dimensions.width, dimensions.height);
             const width = fittedDimensions?.width || dimensions.width; const height = fittedDimensions?.height || dimensions.height;
-            const basePackageGrade = substrateKey === 'grade_2_canvas' ? 3 : (grade.grade === 3 ? 2 : grade.grade);
-            const packageGrade = photographyGrade(basePackageGrade);
-            const baseAreaByGrade = { 1:12*18, 2:16*24, 3:24*36, 4:36*48 };
-            const baseArea = baseAreaByGrade[basePackageGrade] || 12*18;
-            const formatKey = formatById.get(String(painting.id)) || 'only_print';
-            // This is an internal declared-weight estimate, NOT a PhotoStop
-            // weigh-in or a value returned by Shiprocket. It starts from the
-            // grade's reference package weight in PHOTOGRAPHY_GRADES and scales
-            // by sqrt(actual fitted print area / reference print area). The
-            // carrier independently returns its billable/chargeable weight,
-            // which may be higher because of volumetric weight. Never display
-            // this internal estimate as an actual measured parcel weight.
-            const estimatedDeadWeightKg = Math.max(1, Math.round(packageGrade.package.weight * Math.sqrt((width*height)/baseArea) * 1000)/1000);
-            selectedPackage = {
-              ...packageGrade.package,
-              weight: estimatedDeadWeightKg,
-              ...calculatePhotographyParcelDimensions({ widthIn: width, heightIn: height, presentationFormat: formatKey, grade: grade.grade, basePackage: packageGrade.package }),
-            };
+            // Shared with create-order: the identical grade/package mapping,
+            // scaled dead weight and presentation-specific parcel dimensions.
+            selectedPackage = calculatePhotographyShipmentParcel({
+              grade,
+              widthIn: width,
+              heightIn: height,
+              presentationFormat,
+              substrateKey,
+            });
           } else {
             if (grade.grade <= 4) throw new Error(`The saved selection for “${painting.title}” is out of date. Return to the photograph, select its exact size and presentation again, then recalculate delivery.`);
             if (!isPhotographyGradePurchasable(commerceSettings, grade.grade)) {
@@ -141,12 +147,13 @@ export async function POST(request) {
               const fittedDimensions = fitPhotographWithinSizeCap(painting.photo_aspect_ratio, selectedSize.width_inches, selectedSize.height_inches);
               const printWidth = fittedDimensions?.width || selectedSize.width_inches;
               const printHeight = fittedDimensions?.height || selectedSize.height_inches;
-              const baseArea = ({ 1: 12 * 18, 2: 16 * 24, 3: 24 * 36, 4: 36 * 48 })[grade.grade];
-              selectedPackage = {
-                ...grade.package,
-                weight: Math.max(1, Math.round(grade.package.weight * Math.sqrt((printWidth * printHeight) / baseArea) * 1000) / 1000),
-                ...calculatePhotographyParcelDimensions({ widthIn: printWidth, heightIn: printHeight, presentationFormat: formatById.get(String(painting.id)) || 'only_print', grade: grade.grade, basePackage: grade.package }),
-              };
+              selectedPackage = calculatePhotographyShipmentParcel({
+                grade,
+                widthIn: printWidth,
+                heightIn: printHeight,
+                presentationFormat,
+                basePackage: grade.package,
+              });
             }
           }
           if (!photographyPrice) throw new Error(`The Photographer has not configured a valid price for “${painting.title}”.`);
@@ -155,10 +162,15 @@ export async function POST(request) {
           if (!/^\d{6}$/.test(pickupPincode)) {
             throw new Error('The photography dispatch origin is not fully configured. Please contact Artiste™ support.');
           }
-          // A serviceability quote needs the pickup PIN, not permission to read
-          // or create a Shiprocket address-book entry. Keep that registration
-          // exclusively in the actual shipment/dispatch flow.
-          const pickupLocation = String(grade.grade <= 4 ? 'PhotoStop' : (photoPartner.name || 'Grade V Bespoke Vendor')).trim().slice(0, 100);
+          // Resolve the same registered pickup nickname used by create-order.
+          // This keeps the courier group identity and pickup origin identical
+          // between the displayed quote and the final fresh-rate check.
+          const partner = validatePhotographyPartner({
+            ...photoPartner,
+            shiprocketPickupLocation: grade.grade <= 4 ? process.env.PHOTOSTOP_HUB : '',
+          });
+          const pickupResolution = await ensureShiprocketPickupLocation(partner);
+          const pickupLocation = pickupResolution.pickupLocation;
           return {
             ...painting,
             price: photographyPrice.collector_price,
@@ -180,23 +192,15 @@ export async function POST(request) {
           selectedPresentation = available.options.find((option) => option.key === (presentationKeyById.get(String(painting.id)) || available.default_key));
           if (!selectedPresentation) throw new Error(`Choose an available presentation for “${painting.title}”.`);
         }
-        const selectedFramedStatus = selectedPresentation?.framed_status || painting.framed_status || 'Unframed';
-        const savedPackaging = painting.presentation_options || {};
-        const inferredMethod = getDefaultPainterPackagingMethod({ framedStatus: selectedFramedStatus, deliveryFormat: selectedPresentation?.delivery_format || painting.delivery_format });
-        const savedMethod = String(savedPackaging.packaging_method || inferredMethod);
-        const packagingMethod = selectedFramedStatus === 'Framed' ? 'reinforced_framed_box' : (savedMethod === 'reinforced_framed_box' ? inferredMethod : savedMethod);
-        const packagingDepth = packagingMethod === 'heavy_duty_rolled_tube'
-          ? null
-          : (packagingMethod === savedMethod ? (savedPackaging.packaging_depth_in ?? getDefaultPainterPackagingDepth(packagingMethod)) : getDefaultPainterPackagingDepth(packagingMethod));
-        const parcel = calculatePainterParcel({
-          artworkWidthIn: painting.artwork_width_in ?? (Number(painting.artwork_width_cm) / 2.54),
-          artworkHeightIn: painting.artwork_height_in ?? (Number(painting.artwork_height_cm) / 2.54),
-          framedStatus: selectedFramedStatus,
-          outerFramedWidthIn: savedPackaging.framed_outer_width_in,
-          outerFramedHeightIn: savedPackaging.framed_outer_height_in,
-          packagingMethod,
-          packagingDepthIn: packagingDepth,
-        });
+        const parcelSource = {
+          ...painting,
+          ...(selectedPresentation ? {
+            framed_status: selectedPresentation.framed_status,
+            delivery_format: selectedPresentation.delivery_format,
+            delivery_format_other: selectedPresentation.delivery_format_other,
+          } : {}),
+        };
+        const parcel = calculatePainterShipmentParcel(parcelSource);
         return {
           ...painting,
           ...(selectedPresentation ? { framed_status: selectedPresentation.framed_status, delivery_format: selectedPresentation.delivery_format, delivery_format_other: selectedPresentation.delivery_format_other, presentation_key: selectedPresentation.key, presentation_label: selectedPresentation.label } : {}),
@@ -213,18 +217,7 @@ export async function POST(request) {
       const origin = originMap.get(painting.id);
       if (painting.category !== 'Photography' && painting.print_lab_managed !== true) {
         const savedPackaging = painting.presentation_options || {};
-        const framedStatus = painting.framed_status || 'Unframed';
-        const inferredMethod = getDefaultPainterPackagingMethod({ framedStatus, deliveryFormat: painting.delivery_format });
-        const packagingMethod = framedStatus === 'Framed' ? 'reinforced_framed_box' : String(savedPackaging.packaging_method || inferredMethod);
-        const parcel = calculatePainterParcel({
-          artworkWidthIn: painting.artwork_width_in ?? (Number(painting.artwork_width_cm) / 2.54),
-          artworkHeightIn: painting.artwork_height_in ?? (Number(painting.artwork_height_cm) / 2.54),
-          framedStatus,
-          outerFramedWidthIn: savedPackaging.framed_outer_width_in,
-          outerFramedHeightIn: savedPackaging.framed_outer_height_in,
-          packagingMethod,
-          packagingDepthIn: packagingMethod === 'heavy_duty_rolled_tube' ? null : (savedPackaging.packaging_depth_in ?? getDefaultPainterPackagingDepth(packagingMethod)),
-        });
+        const parcel = calculatePainterShipmentParcel(painting);
         return { ...painting, ...parcel, packing_mode: 'self', self_packing_cost: Math.max(0, Number(savedPackaging.self_packing_cost || 0)), pickup_pincode: origin?.pickup_pincode || process.env.PICKUP_PINCODE, pickup_location: origin?.pickup_location || process.env.SHIPROCKET_PICKUP_LOCATION || 'Primary' };
       }
       return { ...painting, weight_kg: actualWeight, pickup_pincode: origin?.pickup_pincode || process.env.PICKUP_PINCODE, pickup_location: origin?.pickup_location || process.env.SHIPROCKET_PICKUP_LOCATION || 'Primary' };
@@ -232,15 +225,24 @@ export async function POST(request) {
 
     // Painting parcel dimensions/weight were calculated from the Artist's
     // selected packaging method. Photography retains its existing parcel path.
-    const courierReadyPaintings = enriched.map((painting) => painting.print_lab_managed || painting.category === 'Photography'
-      ? { ...painting, ...resolvePartnerParcelDimensions(painting) }
-      : painting);
+    // The photography packing branch remains painting.print_lab_managed || painting.category === 'Photography'.
+    const courierReadyPaintings = enriched;
     const groups = await getCourierRatesByPickup(courierReadyPaintings, deliveryPincode);
+    const pickupGroups = groupPaintingsByPickup(courierReadyPaintings);
+    const responseGroups = groups.map((group, index) => {
+      const pickupGroup = pickupGroups.find((candidate) => candidate.groupKey === group.groupKey) || pickupGroups[index] || null;
+      return {
+        ...group,
+        artistId: pickupGroup?.artist_id || null,
+        printLabManaged: Boolean(pickupGroup?.print_lab_managed ?? (group.dispatchType === 'photography')),
+        pickupLocation: pickupGroup?.pickupLocation || '',
+      };
+    });
     if (groups.some((group) => !group.couriers.length)) {
       const unavailable = groups.filter((group) => !group.couriers.length).map((group) => group.artistName);
       return NextResponse.json({
         error: `No live courier quote is currently available for ${unavailable.join(', ')} at PIN ${deliveryPincode}. Check the PIN and try again later. No estimated or placeholder price has been added.`,
-        groups,
+        groups: responseGroups,
       }, { status: 409 });
     }
     const shippingTotal = groups.reduce((sum, group) => {
@@ -248,7 +250,7 @@ export async function POST(request) {
       const pricedOptions = liveCouriers.length ? liveCouriers : group.couriers;
       return sum + (pricedOptions.length ? Math.min(...pricedOptions.map((courier) => Number(courier.rate))) : 0);
     }, 0);
-    return NextResponse.json({ groups, deliveryPincode, shippingTotal });
+    return NextResponse.json({ groups: responseGroups, deliveryPincode, shippingTotal });
   } catch (error) {
     console.error('Shiprocket rates failed:', error.message);
     return NextResponse.json({ error: error.message || 'Could not fetch live courier rates.' }, { status: Number(error?.status) || (error?.message?.includes('sign in') ? 401 : 400) });

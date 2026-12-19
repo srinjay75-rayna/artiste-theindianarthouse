@@ -1,11 +1,11 @@
 import { NextResponse } from 'next/server';
 import crypto from 'node:crypto';
 import { requireServiceRole } from '@/lib/supabase';
-import { calculatePhotographyParcelDimensions, ensureShiprocketPickupLocation, getCourierRatesByPickup, groupPaintingsByPickup } from '@/lib/shiprocket';
+import { ensureShiprocketPickupLocation, getCourierRatesByPickup, groupPaintingsByPickup } from '@/lib/shiprocket';
 import { photographyPartnerForGrade, validatePhotographyPartner } from '@/lib/photography-partners';
 import { getUserFromRequest } from '@/lib/auth-server';
 import { normaliseIndianPhone } from '@/lib/india-address';
-import { calculatePainterParcel, getDefaultPainterPackagingDepth, getDefaultPainterPackagingMethod } from '@/lib/painter-packaging';
+import { calculatePhotographyShipmentParcel, calculatePainterShipmentParcel } from '@/lib/shipping-parcel-resolution';
 import { GRADE_II_FRAME_FINISHES, GRADE_IV_FRAME_FINISHES, PHOTOGRAPHY_SIZE_OPTIONS, photographyGrade } from '@/lib/photography-pricing';
 import { calculatePhotographySizePricing, calculateSovereignPhotographyPricing, validateGradeOneArtistFee } from '@/lib/pricingEngine';
 import { applyConfiguredPhotographyRetail, configuredPhotographyGrade, effectiveDiscountSettings, effectiveHostProfitOverrides, isDiscountCurrentlyActive, isPhotographyGradePurchasable } from '@/lib/photography-commerce';
@@ -16,6 +16,7 @@ import { applyCuratedBundleDiscounts } from '@/lib/bundle-discounts';
 import { applyHostCoupon } from '@/lib/coupon-discounts';
 import { fitPhotographWithinSizeCap, formatPrintDimensions } from '@/lib/photography-ratio';
 import { findCheckoutTotalMismatch } from '@/lib/checkout-totals';
+import { loadPhotographyEditionAvailability, photographyEditionIsUnavailable } from '@/lib/photography-edition-availability';
 
 export const runtime = 'nodejs';
 
@@ -129,6 +130,14 @@ export async function POST(request) {
     const artistMap = new Map((artists || []).map((artist) => [artist.id, artist]));
     const payoutMap = new Map((payoutAccounts || []).map((account) => [account.artist_id, account]));
     const originMap = new Map((legacyOrigins || []).map((origin) => [origin.painting_id, origin]));
+    const photographerSelections = paintings
+      .filter((painting) => artistMap.get(painting.artist_id)?.creator_role === 'Photographer' && painting.category === 'Photography')
+      .map((painting) => ({ paintingId: painting.id, edition_grade: photographyGradeById.get(String(painting.id)) || 1 }));
+    const editionAvailability = await loadPhotographyEditionAvailability(supabase, photographerSelections);
+    const unavailableEdition = photographerSelections.find((item) => photographyEditionIsUnavailable(editionAvailability, item.paintingId, item.edition_grade));
+    if (unavailableEdition) {
+      return NextResponse.json({ error: 'The selected Fine-Art Photography edition has sold out. Remove it from your cart and choose an available edition.' }, { status: 409 });
+    }
 
     const enrichedPaintings = await Promise.all(paintings.map(async (painting) => {
       if (painting.artist_id) {
@@ -209,14 +218,13 @@ export async function POST(request) {
             : { ...grade, ...(gradeConfig || {}), copy:gradeConfig?.description || grade.copy, substrate:gradeConfig?.substrate || grade.substrate, framing:gradeConfig?.framing || grade.framing, name:gradeConfig?.name || grade.name, size:gradeConfig?.sizes?.find((size) => String(size.key) === String(sizeOption))?.size || (grade.grade === 5 ? (sizeOption === 'large' ? '36 × 54 Inches' : '24 × 36 Inches') : `${selectedWidth} × ${selectedHeight} Inches`) };
           let selectedPackage = grade.package;
           if (grade.grade <= 4 && selectedWidth && selectedHeight) {
-            const packageGradeNumber = substrateKey === 'grade_2_canvas' ? 3 : (substrateKey && grade.grade === 3 ? 2 : grade.grade);
-            const packageGrade = photographyGrade(packageGradeNumber);
-            const baseArea = ({ 1:12*18, 2:16*24, 3:24*36, 4:36*48 })[packageGradeNumber] || 12*18;
-            selectedPackage = {
-              ...packageGrade.package,
-              weight: Math.max(1, Math.round(packageGrade.package.weight * Math.sqrt((selectedWidth * selectedHeight) / baseArea) * 1000) / 1000),
-              ...calculatePhotographyParcelDimensions({ widthIn: selectedWidth, heightIn: selectedHeight, presentationFormat, grade: grade.grade, basePackage: packageGrade.package }),
-            };
+            selectedPackage = calculatePhotographyShipmentParcel({
+              grade,
+              widthIn: selectedWidth,
+              heightIn: selectedHeight,
+              presentationFormat,
+              substrateKey,
+            });
           }
           const photoPartner = photographyPartnerForGrade(globalCommerce || {}, grade.grade);
           const partner = validatePhotographyPartner({ ...photoPartner, shiprocketPickupLocation: grade.grade <= 4 ? process.env.PHOTOSTOP_HUB : '' });
@@ -318,20 +326,7 @@ export async function POST(request) {
         continue;
       }
       const savedPackaging = painting.presentation_options || {};
-      const framedStatus = painting.framed_status || 'Unframed';
-      const inferredMethod = getDefaultPainterPackagingMethod({ framedStatus, deliveryFormat: painting.delivery_format });
-      const savedMethod = String(savedPackaging.packaging_method || inferredMethod);
-      const packagingMethod = framedStatus === 'Framed' ? 'reinforced_framed_box' : (savedMethod === 'reinforced_framed_box' ? inferredMethod : savedMethod);
-      const packagingDepth = packagingMethod === savedMethod
-        ? (savedPackaging.packaging_depth_in ?? getDefaultPainterPackagingDepth(packagingMethod))
-        : getDefaultPainterPackagingDepth(packagingMethod);
-      const parcel = calculatePainterParcel({
-        artworkWidthIn: painting.artwork_width_in ?? (Number(painting.artwork_width_cm) / 2.54),
-        artworkHeightIn: painting.artwork_height_in ?? (Number(painting.artwork_height_cm) / 2.54),
-        packagingMethod,
-        packagingDepthIn: packagingDepth,
-        manualPackedWeightKg: savedPackaging.manual_packed_weight_kg ?? null,
-      });
+      const parcel = calculatePainterShipmentParcel(painting);
       Object.assign(painting, parcel, {
         packing_mode: 'self',
         partner_packing_amount: 0,
@@ -342,26 +337,53 @@ export async function POST(request) {
     }
 
     const groups = groupPaintingsByPickup(enrichedPaintings);
-    const liveRateGroups = await getCourierRatesByPickup(enrichedPaintings, destinationPincode);
+    const rawLiveRateGroups = await getCourierRatesByPickup(enrichedPaintings, destinationPincode);
+    const liveRateGroups = rawLiveRateGroups.map((rateGroup, index) => {
+      // getCourierRatesByPickup preserves group order. Pair by the exact key
+      // first, then by that stable position so fallback matching still has the
+      // source Artist ID and normalized pickup details when a key ever differs.
+      const pickupGroup = groups.find((candidate) => candidate.groupKey === rateGroup.groupKey) || groups[index] || null;
+      return {
+        ...rateGroup,
+        artistId: pickupGroup?.artist_id || null,
+        printLabManaged: Boolean(pickupGroup?.print_lab_managed ?? (rateGroup.dispatchType === 'photography')),
+        pickupLocation: pickupGroup?.pickupLocation || '',
+      };
+    });
     const requestedSelections = Array.isArray(body.couriers) ? body.couriers : [];
-    if (requestedSelections.length !== groups.length) return NextResponse.json({ error: 'Select one available delivery option for every dispatch location.' }, { status: 400 });
 
     const shipmentRows = [];
     let shippingAmount = 0;
     for (const group of groups) {
-      const available = liveRateGroups.find((rateGroup) => rateGroup.groupKey === group.groupKey);
-           const selected = requestedSelections.find((choice) => choice.groupKey === group.groupKey)
-        || (group.print_lab_managed ? requestedSelections.find((choice) => String(choice.groupKey || '').startsWith('print_lab::')) : null);
+      const available = liveRateGroups.find((rateGroup) => rateGroup.groupKey === group.groupKey)
+        || liveRateGroups.find((rateGroup) =>
+          String(rateGroup.pickupPincode || '') === String(group.pickupPincode || '')
+          && Boolean(rateGroup.printLabManaged ?? (rateGroup.dispatchType === 'photography')) === Boolean(group.print_lab_managed)
+          && (group.print_lab_managed || String(rateGroup.artistId || '') === String(group.artist_id || ''))
+          && (!rateGroup.pickupLocation || !group.pickupLocation || String(rateGroup.pickupLocation).trim().toLowerCase() === String(group.pickupLocation).trim().toLowerCase())
+        );
+      const selected = requestedSelections.find((choice) => choice.groupKey === group.groupKey)
+        || requestedSelections.find((choice) =>
+          String(choice.pickupPincode || '') === String(group.pickupPincode || '')
+          && Boolean(choice.printLabManaged ?? (choice.dispatchType === 'photography')) === Boolean(group.print_lab_managed)
+          && (group.print_lab_managed || String(choice.artistId || '') === String(group.artist_id || ''))
+          && (!choice.pickupLocation || !group.pickupLocation || String(choice.pickupLocation).trim().toLowerCase() === String(group.pickupLocation).trim().toLowerCase())
+        );
 
+      if (!selected) return NextResponse.json({ error: `Select a delivery option for ${group.print_lab_managed ? 'Fine-Art Photography' : group.artist_name} and refresh delivery rates if this dispatch location has changed.` }, { status: 409 });
       if (!available?.couriers?.length) return NextResponse.json({ error: `No live courier quote is available for ${group.print_lab_managed ? 'Fine-Art Photography' : group.artist_name}. Refresh delivery rates or contact Artiste™ support.` }, { status: 409 });
-const courier = available.couriers.find((option) => option.courier_company_id === Number(selected?.courierId))
-  || available.couriers.find((option) => Math.abs(Number(option.rate) - Number(selected?.quotedRate)) <= 0.01)
-  || available.couriers[0];
-      if (!courier) return NextResponse.json({ error: `The delivery quote for ${group.print_lab_managed ? 'Fine-Art Photography' : group.artist_name} has expired. Refresh delivery options and choose again.` }, { status: 409 });
-      if (!Number.isFinite(Number(selected?.quotedRate)) || Math.abs(Number(selected.quotedRate) - courier.rate) > 0.01) {
-        return NextResponse.json({ error: `The courier price for ${group.print_lab_managed ? 'Fine-Art Photography' : group.artist_name} has changed. Refresh shipping rates.` }, { status: 409 });
-      }
-      shippingAmount = money(shippingAmount + courier.rate);
+      const quotedRate = Number(selected.quotedRate);
+      const selectedCourierName = String(selected.courierName || selected.courier_name || '').trim().toLowerCase();
+      const courier = available.couriers.find((option) => Number(option.courier_company_id) === Number(selected.courierId))
+        || available.couriers.find((option) => selectedCourierName && String(option.courier_name || '').trim().toLowerCase() === selectedCourierName)
+        || available.couriers.find((option) => Number.isFinite(quotedRate) && Math.abs(Number(option.rate) - quotedRate) <= 5)
+        || available.couriers[0];
+      if (!courier) return NextResponse.json({ error: `No fresh courier option is available for ${group.print_lab_managed ? 'Fine-Art Photography' : group.artist_name}. Refresh delivery options and choose again.` }, { status: 409 });
+      // Use the just-fetched live rate even when an individual carrier slab
+      // changed by more than ₹5. The complete fresh shipping and payable totals
+      // are checked against the collector's expected totals below; differences
+      // up to ₹5 are accepted, larger overall changes are safely rejected.
+      shippingAmount = money(shippingAmount + Number(courier.rate));
       const snapshot = group.items[0].dispatchSnapshot || {};
       shipmentRows.push({
         group_key: group.groupKey,
@@ -517,7 +539,16 @@ const courier = available.couriers.find((option) => option.courier_company_id ==
     if (!expectedTotals) {
       return NextResponse.json({ error: 'Checkout totals must be verified against the current cart and live courier quote before payment can be created. Refresh your basket and delivery rates.', refreshRequired: true }, { status: 409 });
     }
-    const mismatch = findCheckoutTotalMismatch(expectedTotals, {
+    const expectedTotalsForComparison = { ...expectedTotals };
+    const expectedShipping = Number(expectedTotals.shippingTotal);
+    const expectedPayable = Number(expectedTotals.totalPayable);
+    if (Number.isFinite(expectedShipping) && Math.abs(money(expectedShipping) - shippingAmount) <= 5) {
+      expectedTotalsForComparison.shippingTotal = shippingAmount;
+    }
+    if (Number.isFinite(expectedPayable) && Math.abs(money(expectedPayable) - totalAmount) <= 5) {
+      expectedTotalsForComparison.totalPayable = totalAmount;
+    }
+    const mismatch = findCheckoutTotalMismatch(expectedTotalsForComparison, {
       artworkSubtotal: artworkPrice,
       shippingTotal: shippingAmount,
       packingTotal: insuredPackingAmount,

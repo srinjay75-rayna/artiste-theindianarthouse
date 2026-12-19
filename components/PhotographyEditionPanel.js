@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ShoppingBag, ShieldCheck } from 'lucide-react';
+import { Heart, ShoppingBag, ShieldCheck } from 'lucide-react';
 import { fitPhotographWithinSizeCap, formatPrintDimensions } from '@/lib/photography-ratio';
 
 const money = (value) => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }).format(Number(value || 0));
@@ -36,7 +36,7 @@ function findRatioRecommendation(ratioText, catalogue) {
   return matches[0] || null;
 }
 
-export default function PhotographyEditionPanel({ painting, onAdd, onBuy, showPurchaseActions = true }) {
+export default function PhotographyEditionPanel({ painting, onAdd, onBuy, onWishlist, showPurchaseActions = true }) {
   const [catalogue, setCatalogue] = useState([]);
   const [frames, setFrames] = useState({ standard:[], floating_canvas:[] });
   const [editionCounts, setEditionCounts] = useState({});
@@ -110,7 +110,7 @@ export default function PhotographyEditionPanel({ painting, onAdd, onBuy, showPu
   const edition = editionCounts[Number(substrate?.grade)] || {};
   const editionLimit = Number(edition.limit || 0);
   const soldCount = Number(edition.sold || 0);
-  const remaining = editionLimit > 0 ? Math.max(0, editionLimit - soldCount) : null;
+  const remaining = editionLimit > 0 ? Math.max(0, editionLimit - soldCount) : (substrate ? 0 : null);
   const gradeLabel = substrate?.label || '';
   const ratioRecommendation = useMemo(() => findRatioRecommendation(photoAspectRatio, catalogue), [photoAspectRatio, catalogue]);
 
@@ -515,15 +515,28 @@ export default function PhotographyEditionPanel({ painting, onAdd, onBuy, showPu
             )}
 
             {showPurchaseActions && (
-              <button
-                type="button"
-                disabled={loading || !selectionReady || !currentPrice || soldOut || !frameReady || !dimension.width || !dimension.height}
-                onClick={() => { try { onAdd(acquireItem()); } catch (selectionError) { setError(selectionError.message); } }}
-                className="btn-primary mt-4 inline-flex w-full items-center justify-center gap-2 rounded-full"
-              >
-                <ShoppingBag size={16}/>
-                ADD SELECTED EDITION TO CART
-              </button>
+              <>
+                <button
+                  type="button"
+                  disabled={loading || !selectionReady || !currentPrice || soldOut || !frameReady || !dimension.width || !dimension.height}
+                  onClick={() => { try { onAdd(acquireItem()); } catch (selectionError) { setError(selectionError.message); } }}
+                  className="btn-primary mt-4 inline-flex w-full items-center justify-center gap-2 rounded-full"
+                >
+                  <ShoppingBag size={16}/>
+                  ADD SELECTED EDITION TO CART
+                </button>
+                {onWishlist && (
+                  <button
+                    type="button"
+                    disabled={loading || !selectionReady || !currentPrice || soldOut || !frameReady || !dimension.width || !dimension.height}
+                    onClick={() => { try { onWishlist(acquireItem()); } catch (selectionError) { setError(selectionError.message); } }}
+                    className="btn-secondary mt-2 inline-flex w-full items-center justify-center gap-2 rounded-full"
+                  >
+                    <Heart size={15}/>
+                    SAVE SELECTED EDITION TO WISHLIST
+                  </button>
+                )}
+              </>
             )}
           </>
         )}

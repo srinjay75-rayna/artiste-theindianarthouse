@@ -7,6 +7,7 @@ import {
   CircleUserRound,
   Menu,
   ShoppingBag,
+  Heart,
   X,
   LogOut,
   UserRound,
@@ -50,6 +51,7 @@ export default function SiteNavbar() {
   const [profileOpen, setProfileOpen] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [cartCount, setCartCount] = useState(0);
+  const [wishlistCount, setWishlistCount] = useState(0);
 
   const menuRef = useRef(null);
   const lastPortalSessionKeyRef = useRef('');
@@ -75,35 +77,44 @@ export default function SiteNavbar() {
       const userId = customer?.user?.id;
       if (!userId) {
         setCartCount(0);
+        setWishlistCount(0);
         return;
       }
       try {
-        const items = JSON.parse(window.localStorage.getItem(`artiste_cart_${userId}`) || '[]');
-        setCartCount(Array.isArray(items) ? items.length : 0);
+        const cartItems = JSON.parse(window.localStorage.getItem(`artiste_cart_${userId}`) || '[]');
+        const wishlistItems = JSON.parse(window.localStorage.getItem(`artiste_wishlist_${userId}`) || '[]');
+        setCartCount(Array.isArray(cartItems) ? cartItems.length : 0);
+        setWishlistCount(Array.isArray(wishlistItems) ? wishlistItems.length : 0);
       } catch {
         setCartCount(0);
+        setWishlistCount(0);
       }
     };
     const updateCount = (event) => {
       if (event.detail?.loggedOut) {
         setCartCount(0);
+        setWishlistCount(0);
         return;
       }
       const count = Number(event.detail?.count);
       if (Number.isFinite(count)) setCartCount(Math.max(0, count));
-      else readStoredCount();
+      const wishlist = Number(event.detail?.wishlistCount);
+      if (Number.isFinite(wishlist)) setWishlistCount(Math.max(0, wishlist));
+      if (!Number.isFinite(count) && !Number.isFinite(wishlist)) readStoredCount();
     };
     const handleStorage = (event) => {
-      if (event.key?.startsWith('artiste_cart_') || event.key === null) readStoredCount();
+      if (event.key?.startsWith('artiste_cart_') || event.key?.startsWith('artiste_wishlist_') || event.key === null) readStoredCount();
     };
 
     readStoredCount();
     const unsubscribeSession = subscribePortalSession(readStoredCount);
     window.addEventListener('artiste:cart-count', updateCount);
+    window.addEventListener('artiste:saved-items-count', updateCount);
     window.addEventListener('storage', handleStorage);
     return () => {
       unsubscribeSession();
       window.removeEventListener('artiste:cart-count', updateCount);
+      window.removeEventListener('artiste:saved-items-count', updateCount);
       window.removeEventListener('storage', handleStorage);
     };
   }, []);
@@ -400,6 +411,20 @@ export default function SiteNavbar() {
     router.push('/');
   }
 
+  function openWishlist() {
+    setMobileOpen(false);
+    if (isGallerySurface) {
+      window.dispatchEvent(new Event('artiste:open-wishlist'));
+      return;
+    }
+    try {
+      window.sessionStorage.setItem('artiste:open-wishlist', '1');
+    } catch {
+      // Ignore sessionStorage restrictions.
+    }
+    router.push('/');
+  }
+
   /* ==========================================
      NAVIGATION LINKS
   ========================================== */
@@ -477,6 +502,19 @@ export default function SiteNavbar() {
               : <Menu size={18} />
             }
           </button>
+
+          {portalSessionReady && hostSessionReady && (portalAccountType === 'guest' || portalAccountType === 'customer') && !isHostAuthenticated && (
+            <button
+              type="button"
+              onClick={openWishlist}
+              aria-label="Open Wishlist"
+              title="Wishlist"
+              className="relative inline-flex h-9 w-9 items-center justify-center rounded-full border border-[#D5C5AA] bg-[#F9F4EA] text-[#18221D] transition-colors duration-200 hover:border-[#C69249] hover:text-[#C69249] sm:h-10 sm:w-10"
+            >
+              <Heart size={16} strokeWidth={1.8}/>
+              {wishlistCount > 0 && <span className="absolute -right-1 -top-1 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-[#2F4239] px-1 text-[9px] font-bold text-white">{wishlistCount}</span>}
+            </button>
+          )}
 
           {portalSessionReady && hostSessionReady && (portalAccountType === 'guest' || portalAccountType === 'customer') && !isHostAuthenticated && (
             <button
