@@ -228,6 +228,7 @@ export default function GalleryClient({ paintings = [], artists = [], galleryErr
   const [ratesQuoteFingerprint, setRatesQuoteFingerprint] = useState('');
   const [chosen, setChosen] = useState({});
   const [busy, setBusy] = useState(false);
+  const checkoutInFlightRef = useRef(false);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
   const [detailsFeedback, setDetailsFeedback] = useState({ status: '', message: '' });
@@ -1133,6 +1134,7 @@ export default function GalleryClient({ paintings = [], artists = [], galleryErr
   }, [drawer, gateStep, wishlistMode, savedItemsHydrated, availableCart, profile.pincode, profile.city, profile.state, addressRefreshVersion]);
 
   async function checkout() {
+    if (checkoutInFlightRef.current) return;
     setError('');
     setCheckoutFeedback({ status: 'loading', message: 'Preparing secure Razorpay checkout…' });
     if (!copyrightConsentAccepted) {
@@ -1141,6 +1143,7 @@ export default function GalleryClient({ paintings = [], artists = [], galleryErr
       return;
     }
     setBusy(true);
+    checkoutInFlightRef.current = true;
     try {
       if (!savedItemsHydrated || !availableCart.length) throw new Error('Your Cart has no available works to purchase. Remove sold or unavailable works before proceeding to payment.');
       if (!cartPricingReady || bundlePricingBusy || bundlePricingError || !Number.isFinite(Number(subtotal))) throw new Error('The current artwork prices have not finished verifying. Please refresh the cart total before paying.');
@@ -1186,7 +1189,7 @@ export default function GalleryClient({ paintings = [], artists = [], galleryErr
       checkoutInstance.on('payment.failed', (failure) => { const reason = failure?.error?.description || 'Payment failed. Please try again.'; setError(reason); setCheckoutFeedback({ status: 'error', message: reason }); });
       checkoutInstance.open();
     } catch (err) { setError(err.message); setCheckoutFeedback({ status: 'error', message: err.message || 'Could not start checkout.' }); }
-    finally { setBusy(false); }
+    finally { setBusy(false); checkoutInFlightRef.current = false; }
   }
 
   function closeDrawer() { if (!busy) { setDrawer(false); setError(''); setMessage(''); setGateStep(''); setPendingIntent(null); setCopyrightConsentAccepted(false); } }

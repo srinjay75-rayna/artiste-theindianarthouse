@@ -188,9 +188,10 @@ const centimetresAsInches = (value) => {
   return Number.isFinite(number) ? formatInches(number / 2.54) : '';
 };
 const inchesAsCentimetres = (value) => {
-  if (value === '' || value === null || value === undefined) return '';
-  const number = Number(value);
-  return Number.isFinite(number) ? String(Number((number * 2.54).toFixed(2))) : '';
+  const trimmed = String(value ?? '').trim();
+  if (!trimmed) return '';
+  const number = Number(trimmed);
+  return Number.isFinite(number) && number > 0 ? String(Number((number * 2.54).toFixed(2))) : '';
 };
 
 function InlineActionFeedback({ feedback }) {
@@ -1388,9 +1389,9 @@ export default function ArtistPage() {
         payload.framed_outer_width_in = framedOuterDimensions.framed_outer_width_in;
         payload.framed_outer_height_in = framedOuterDimensions.framed_outer_height_in;
         payload.manual_packed_weight_kg = draft.manual_packed_weight_kg === '' ? '' : Number(draft.manual_packed_weight_kg);
-        payload.manual_packed_length_cm = draft.manual_packed_length_in === '' ? '' : Number(inchesAsCentimetres(draft.manual_packed_length_in));
-        payload.manual_packed_breadth_cm = draft.manual_packed_breadth_in === '' ? '' : Number(inchesAsCentimetres(draft.manual_packed_breadth_in));
-        payload.manual_packed_height_cm = draft.manual_packed_height_in === '' ? '' : Number(inchesAsCentimetres(draft.manual_packed_height_in));
+        payload.manual_packed_length_cm = !String(draft.manual_packed_length_in ?? '').trim() ? '' : Number(inchesAsCentimetres(draft.manual_packed_length_in));
+        payload.manual_packed_breadth_cm = !String(draft.manual_packed_breadth_in ?? '').trim() ? '' : Number(inchesAsCentimetres(draft.manual_packed_breadth_in));
+        payload.manual_packed_height_cm = !String(draft.manual_packed_height_in ?? '').trim() ? '' : Number(inchesAsCentimetres(draft.manual_packed_height_in));
         const manualPackedForKey = draft.manual_packed_for_key || payload.presentation_options?.default_key || (draft.framed_status === 'Framed' ? 'framed' : 'unframed');
         payload.presentation_options = {
           ...(payload.presentation_options || {}),

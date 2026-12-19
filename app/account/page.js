@@ -677,7 +677,9 @@ export default function AccountPage() {
 
             {tab === 'Existing Orders & Tracking' ? (
               <section id="orders" className="mt-5 grid scroll-mt-28 gap-4">
-                {orders.map((order) => (
+                {orders
+                  .filter((order) => ['paid', 'cancelled', 'canceled', 'refunded'].includes(String(order.status || '').trim().toLowerCase()))
+                  .map((order) => (
                   <article
                     key={order.id}
                     className="rounded-2xl border border-[#D5C5AA] bg-[#F9F4EA] p-5"
@@ -845,7 +847,7 @@ export default function AccountPage() {
                   </article>
                 ))}
 
-                {!orders.length && (
+                {!orders.filter((order) => ['paid', 'cancelled', 'canceled', 'refunded'].includes(String(order.status || '').trim().toLowerCase())).length && (
                   <div className="rounded-2xl border border-dashed border-[#cfc2b1] p-12 text-center">
                     <PackageCheck className="mx-auto text-clay" size={28} />
 
