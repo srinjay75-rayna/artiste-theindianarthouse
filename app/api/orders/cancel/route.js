@@ -3,6 +3,7 @@ import nodemailer from 'nodemailer';
 import { requireServiceRole } from '@/lib/supabase';
 import { getUserFromRequest } from '@/lib/auth-server';
 import { shiprocketRequest } from '@/lib/shiprocket';
+import { syncPhotographyStockForOrder } from '@/lib/photography-inventory';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -126,6 +127,11 @@ export async function POST(request) {
     if (!['cancelled', 'already_cancelled'].includes(cancellationResult)) throw new Error(`Unexpected cancellation result: ${cancellationResult}`);
 
     const { data: freshOrder } = await supabase.from('orders').select('*').eq('id', order.id).maybeSingle();
+    try {
+      await syncPhotographyStockForOrder(supabase, freshOrder || order, shipments || []);
+    } catch (stockError) {
+      console.error('Photography Grade I–IV stock projection needs repair after cancellation:', stockError?.message || stockError);
+    }
     try { await sendCancellationNotices(supabase, freshOrder || order, user.email); }
     catch (emailError) { console.error('Cancellation completed but notification email failed:', emailError.message); }
     return NextResponse.json({ ok: true, message: 'Your order has been cancelled. A full refund to your original payment method will be processed within 5–7 business days.' });

@@ -6,6 +6,7 @@ import { isArtistFoundingApproved } from '@/lib/artist-approval';
 import { calculatePhotographyGrade, validateGradeOneArtistFee } from '@/lib/pricingEngine';
 import { PAINTING_DELIVERY_FORMATS, validateArtistVideoUrls, validatePaintingPresentationOptions } from '@/lib/artist-presentation';
 import { calculatePainterParcel, getDefaultPainterPackagingDepth, getDefaultPainterPackagingMethod } from '@/lib/painter-packaging';
+import { enrichPhotographyInventory } from '@/lib/photography-inventory';
 
 export const runtime = 'nodejs';
 const IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/avif', 'image/tiff']);
@@ -51,7 +52,12 @@ export async function GET(request) {
       paintings.push(...(data || []));
       if (!data || data.length < 1000) break;
     }
-    return NextResponse.json({ paintings });
+    const roleTaggedPaintings = paintings.map((painting) => ({
+      ...painting,
+      category: artist.creator_role === 'Photographer' ? 'Photography' : (painting.category || 'Painting'),
+      creator_role: artist.creator_role || 'Painter',
+    }));
+    return NextResponse.json({ paintings: await enrichPhotographyInventory(supabase, roleTaggedPaintings) });
   } catch (error) {
     return NextResponse.json({ error: error.message || 'Could not load your artworks.' }, { status: 401 });
   }
@@ -269,7 +275,7 @@ export async function POST(request) {
       certificate_id: photographerStudio ? `ART-COA-${crypto.randomUUID().replaceAll('-', '').slice(0, 12).toUpperCase()}` : null,
       category, ...numeric, image_url: galleryImages[0], stock_quantity: stockQuantity,
       high_res_storage_path: masterPaths[0], master_storage_paths: masterPaths,
-      edition_details: photographerStudio ? 'Limited edition · 30 / 20 / 10 / 5 / 1 copy by grade' : editionDetails,
+      edition_details: photographerStudio ? 'Limited edition · Grades I–IV · 30 / 20 / 10 / 5 copies' : editionDetails,
       print_details: photographerStudio ? 'Archival fine-art production and museum framing by collector grade' : printDetails,
       artist_fee_grade_1: artistFeeGrade1, grade_1_artist_fee: artistFeeGrade1, photo_aspect_ratio: photoAspectRatio, print_lab_managed: photographerStudio, is_sold: false,
       artist_id: artist.id, artist_name: artist.artist_name, avatar_url: artist.avatar_url || artist.profile_photo_url || '',

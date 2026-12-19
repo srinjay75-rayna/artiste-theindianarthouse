@@ -6,6 +6,7 @@ import { PHOTOGRAPHY_SIZE_OPTIONS } from '@/lib/photography-pricing';
 import { calculatePaintingDiscountedPrice, effectivePaintingDiscountSettings } from '@/lib/painting-commerce';
 import { effectiveDiscountSettings, effectiveHostProfitOverrides, isDiscountCurrentlyActive } from '@/lib/photography-commerce';
 import { normaliseIndianPhone, toIndianPhone91 } from '@/lib/india-address';
+import { enrichPhotographyInventory } from '@/lib/photography-inventory';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -221,9 +222,10 @@ export async function GET(request) {
         },
       };
     });
-    const photographyArtistIds = new Set(artworks.filter((item) => item.category === 'Photography').map((item) => String(item.artist_id || '')));
+    const inventoryEnrichedArtworks = await enrichPhotographyInventory(supabase, artworks);
+    const photographyArtistIds = new Set(inventoryEnrichedArtworks.filter((item) => item.category === 'Photography').map((item) => String(item.artist_id || '')));
     const pricingArtists = (artistsResult.data || []).filter((artist) => artist.creator_role === 'Photographer' && photographyArtistIds.has(String(artist.id))).map((artist) => ({ id: artist.id, artist_name: artist.artist_name }));
-    return NextResponse.json({ global, global_grades: globalGrades, artworks, pricing_artists: pricingArtists, bundle_discounts: bundleResult.data || [] }, { headers: { 'Cache-Control': 'no-store, max-age=0' } });
+    return NextResponse.json({ global, global_grades: globalGrades, artworks: inventoryEnrichedArtworks, pricing_artists: pricingArtists, bundle_discounts: bundleResult.data || [] }, { headers: { 'Cache-Control': 'no-store, max-age=0' } });
   } catch (error) {
     console.error('Owner commerce settings load failed:', error.message);
     return NextResponse.json({ error: error.message || 'Could not load private commerce settings.' }, { status: 500 });

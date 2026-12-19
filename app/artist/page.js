@@ -1974,12 +1974,11 @@ export default function ArtistPage() {
 
                       {/* STOCK, EDITION AND PRINT DETAILS */}
 
+                      {photographerStudio && <p className="rounded-xl border border-[#D5C5AA] bg-[#F7F2E7] p-3 text-xs leading-5 text-muted">Fine-Art Photography stock is managed automatically from the launched Grade I–IV editions (30 / 20 / 10 / 5). No manual stock quantity is required.</p>}
                       {[
                         [
                           'stock_quantity',
-                          form.category === 'Photography'
-                            ? 'Available print quantity'
-                            : 'Stock quantity',
+                          'Stock quantity',
                         ],
                         [
                           'edition_details',
@@ -1993,7 +1992,7 @@ export default function ArtistPage() {
                           'weight_kg',
                           'Packed weight (kg)',
                         ],
-                      ].filter(([name]) => photographerStudio || name !== 'weight_kg').map(([name, label]) => (
+                      ].filter(([name]) => photographerStudio ? !['weight_kg', 'stock_quantity'].includes(name) : name !== 'weight_kg').map(([name, label]) => (
                         <label className="label" key={name}>
                           {label}
 
@@ -2224,12 +2223,11 @@ export default function ArtistPage() {
 
                                 {' · '}
 
-                                {Number(
-                                  painting.stock_quantity ??
-                                  (painting.is_sold ? 0 : 1)
-                                ) <= 0
+                                {Number(painting.stock_quantity ?? (painting.is_sold ? 0 : 1)) <= 0
                                   ? 'SOLD OUT'
-                                  : `${Number(painting.stock_quantity ?? 1)} in stock`}
+                                  : painting.category === 'Photography'
+                                    ? `${Number(painting.stock_quantity || 0)} in stock · G1 / G2 / G3 / G4 remaining: ${(painting.edition_inventory?.grade_breakdown || [0, 0, 0, 0]).join(' / ')}`
+                                    : `${Number(painting.stock_quantity ?? 1)} in stock`}
 
                                 {' · '}
 
@@ -2542,108 +2540,23 @@ export default function ArtistPage() {
 
                               {/* STOCK MANAGEMENT */}
 
-                              <div className="mt-3 flex flex-wrap items-center gap-2">
-
-                                <button
-                                  type="button"
-                                  className="action-btn"
-                                  disabled={
-                                    busy ||
-                                    isSuspended ||
-                                    Number(
-                                      painting.stock_quantity ??
-                                      (painting.is_sold ? 0 : 1)
-                                    ) <= 0
-                                  }
-                                  onClick={() => updateStock(
-                                    painting,
-                                    Math.max(
-                                      0,
-                                      Number(painting.stock_quantity ?? 1) - 1
-                                    )
-                                  )}
-                                >
-                                  − Stock
-                                </button>
-
-                                <input
-                                  aria-label={`Stock quantity for ${painting.title}`}
-                                  className="field !w-20 !px-2 !py-1 text-center"
-                                  type="number"
-                                  min="0"
-                                  max="10000"
-                                  step="1"
-                                  value={
-                                    painting.stock_quantity ??
-                                    (painting.is_sold ? 0 : 1)
-                                  }
-                                  disabled={busy || isSuspended}
-                                  onChange={(event) => setArtworks((current) =>
-                                    current.map((item) =>
-                                      item.id === painting.id
-                                        ? {
-                                            ...item,
-                                            stock_quantity: event.target.value,
-                                          }
-                                        : item
-                                    )
-                                  )}
-                                />
-
-                                <button
-                                  type="button"
-                                  className="action-btn"
-                                  disabled={busy || isSuspended}
-                                  onClick={() => updateStock(
-                                    painting,
-                                    painting.stock_quantity
-                                  )}
-                                >
-                                  Save stock
-                                </button>
-
-                                <button
-                                  type="button"
-                                  className="action-btn"
-                                  disabled={
-                                    busy ||
-                                    isSuspended ||
-                                    Number(painting.stock_quantity ?? 0) >= 10000
-                                  }
-                                  onClick={() => updateStock(
-                                    painting,
-                                    Math.min(
-                                      10000,
-                                      Number(painting.stock_quantity ?? 0) + 1
-                                    )
-                                  )}
-                                >
-                                  + Restock
-                                </button>
-
-                                <button
-                                  type="button"
-                                  className="action-btn"
-                                  disabled={
-                                    busy ||
-                                    isSuspended ||
-                                    Number(painting.stock_quantity ?? 1) === 0
-                                  }
-                                  onClick={() => updateStock(painting, 0)}
-                                >
-                                  Withdraw / Delist
-                                </button>
-
-                                <button
-                                  type="button"
-                                  className="action-btn danger"
-                                  disabled={busy}
-                                  onClick={() => remove(painting)}
-                                >
-                                  Delete
-                                </button>
-
-                              </div>
+                              {painting.category === 'Photography' ? (
+                                <div className="mt-3 rounded-xl border border-[#D5C5AA] bg-[#F7F2E7] p-3 text-xs leading-5 text-muted">
+                                  <p className="font-semibold text-[#2F4239]">Live edition inventory · Grades I–IV only</p>
+                                  <p>{Number(painting.stock_quantity || 0)} in stock · G1 / G2 / G3 / G4 remaining: {(painting.edition_inventory?.grade_breakdown || [0, 0, 0, 0]).join(' / ')}</p>
+                                  <p className="mt-1">Stock is updated automatically from sold edition counts. Manual stock controls are disabled for Fine-Art Photography.</p>
+                                  <button type="button" className="action-btn danger mt-2" disabled={busy} onClick={() => remove(painting)}>Delete</button>
+                                </div>
+                              ) : (
+                                <div className="mt-3 flex flex-wrap items-center gap-2">
+                                  <button type="button" className="action-btn" disabled={busy || isSuspended || Number(painting.stock_quantity ?? (painting.is_sold ? 0 : 1)) <= 0} onClick={() => updateStock(painting, Math.max(0, Number(painting.stock_quantity ?? 1) - 1))}>− Stock</button>
+                                  <input aria-label={`Stock quantity for ${painting.title}`} className="field !w-20 !px-2 !py-1 text-center" type="number" min="0" max="10000" step="1" value={painting.stock_quantity ?? (painting.is_sold ? 0 : 1)} disabled={busy || isSuspended} onChange={(event) => setArtworks((current) => current.map((item) => item.id === painting.id ? { ...item, stock_quantity: event.target.value } : item))}/>
+                                  <button type="button" className="action-btn" disabled={busy || isSuspended} onClick={() => updateStock(painting, painting.stock_quantity)}>Save stock</button>
+                                  <button type="button" className="action-btn" disabled={busy || isSuspended || Number(painting.stock_quantity ?? 0) >= 10000} onClick={() => updateStock(painting, Math.min(10000, Number(painting.stock_quantity ?? 0) + 1))}>+ Restock</button>
+                                  <button type="button" className="action-btn" disabled={busy || isSuspended || Number(painting.stock_quantity ?? 1) === 0} onClick={() => updateStock(painting, 0)}>Withdraw / Delist</button>
+                                  <button type="button" className="action-btn danger" disabled={busy} onClick={() => remove(painting)}>Delete</button>
+                                </div>
+                              )}
                             </div>
                           </article>
                         ))}

@@ -70,6 +70,9 @@ export async function PATCH(request, { params }) {
     const contentType = request.headers.get('content-type') || '';
     if (!contentType.includes('application/json')) return NextResponse.json({ error: 'Artwork files must be uploaded directly to Storage before saving listing details.' }, { status: 415 });
     const body = await request.json();
+    if (artist.creator_role === 'Photographer' && (body.stock_quantity !== undefined || body.is_sold !== undefined)) {
+      return NextResponse.json({ error: 'Fine-Art Photography stock is managed automatically from Grade I–IV edition sales and cannot be edited manually.' }, { status: 400 });
+    }
     let uploads = Array.isArray(body.uploads) ? body.uploads : [];
     let requestedGalleryImages = body.gallery_images ?? null;
     if (requestedGalleryImages !== null && !Array.isArray(requestedGalleryImages)) return NextResponse.json({ error: 'The photo gallery selection is invalid.' }, { status: 400 });

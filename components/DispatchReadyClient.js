@@ -55,7 +55,7 @@ export default function DispatchReadyClient({ orderId, shipmentId, token }) {
     }
   }
 
-  const shipmentScheduled = Boolean(details?.awb_code) || ['pickup_scheduled', 'out_for_pickup', 'shipped', 'in_transit', 'out_for_delivery', 'delivered'].includes(String(details?.fulfillment_status || '').toLowerCase());
+  const shipmentScheduled = ['pickup_scheduled', 'shipped', 'in_transit', 'out_for_delivery', 'delivered'].includes(String(details?.fulfillment_status || '').toLowerCase());
   const labelUrl = result?.shipping_label_url || details?.shipping_label_url;
   const awb = result?.awb_code || details?.awb_code;
 
