@@ -9,134 +9,599 @@ export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 const clean = (value) => String(value ?? '').trim();
-const allowedPrePacking = new Set(['awaiting_packing', 'in_preparation', 'in preparation']);
-const terminalPacked = new Set(['pickup_scheduled', 'packed', 'shipped', 'delivered']);
+const lower = (value) => clean(value).toLowerCase();
+const allowedPrePacking = new Set(['', 'awaiting_packing', 'in_preparation', 'in preparation']);
+const PRE_PACKING_CLAIM_GRACE_MS = 5 * 60 * 1000;
+const CANCELLATION_REASON = 'Customer pre-packing cancellation';
+
+function httpError(message, status = 500) {
+  const error = new Error(message);
+  error.status = status;
+  return error;
+}
+
+function orderAmountInPaise(order = {}) {
+  const rupees = Number(order.total_amount);
+  const amount = Number.isFinite(rupees) && rupees > 0
+    ? Math.round(rupees * 100)
+    : Math.round(Number(order.amount_paise || 0));
+  return Number.isSafeInteger(amount) && amount > 0 ? amount : 0;
+}
+
+function storedRefundId(order = {}) {
+  const direct = clean(order.refund_id);
+  if (direct) return direct;
+  const markerText = [order.cancellation_reason, order.shipment_note].map(clean).filter(Boolean).join(' ');
+  return markerText.match(/razorpay\s+refund\s+(?:id|reference)\s*[:#=]\s*([A-Za-z0-9_-]+)/i)?.[1] || '';
+}
+
+function isPrePackingRecord(record = {}) {
+  const fulfillment = lower(record.fulfillment_status);
+  if (!allowedPrePacking.has(fulfillment)) return false;
+
+  if (
+    clean(record.awb_code)
+    || clean(record.shiprocket_awb_code)
+    || clean(record.packed_at)
+    || clean(record.pickup_requested_at)
+  ) return false;
+
+  const operationalState = [
+    record.shipment_status,
+    record.tracking_status,
+    record.pickup_operation_status,
+  ].map(lower).join(' ');
+
+  if (/(?:pickup[_ ]+(?:scheduled|generated)|awb[_ ]+(?:assigning|assigned)|packed|shipped|in[_ ]transit|out[_ ]for[_ ]delivery|delivered|in[_ ]production|collection[_ ]+completed)/i.test(operationalState)) {
+    return false;
+  }
+
+  if (['awb_assigning', 'awb_assigned', 'pickup_submitting', 'uncertain', 'pickup_scheduled'].includes(lower(record.pickup_operation_status))) {
+    return false;
+  }
+
+  return true;
+}
+
+function isOrderEligibleForPrePackingCancellation(order = {}, shipments = []) {
+  if (lower(order.status) !== 'paid') return false;
+  if (['cancelled', 'canceled'].includes(lower(order.fulfillment_status))) return false;
+  if (!isPrePackingRecord(order)) return false;
+  const rows = Array.isArray(shipments) && shipments.length ? shipments : [order];
+  return rows.every((shipment) => isPrePackingRecord(shipment));
+}
+
+function collectShiprocketDraftIds(order = {}, shipments = []) {
+  const values = [order.shiprocket_order_id, ...(Array.isArray(shipments) ? shipments.map((row) => row.shiprocket_order_id) : [])];
+  return [...new Set(values.map((value) => Number(value)).filter((value) => Number.isSafeInteger(value) && value > 0))];
+}
+
+function razorpayCredentials() {
+  const keyId = clean(process.env.RAZORPAY_KEY_ID);
+  const keySecret = clean(process.env.RAZORPAY_KEY_SECRET);
+  if (!keyId || !keySecret) throw httpError('Razorpay refund credentials are not configured on the server.', 500);
+  return Buffer.from(`${keyId}:${keySecret}`).toString('base64');
+}
+
+async function razorpayRequest(path, { method = 'GET', body } = {}) {
+  const authorization = `Basic ${razorpayCredentials()}`;
+  let response;
+  try {
+    response = await fetch(`https://api.razorpay.com/v1${path}`, {
+      method,
+      headers: {
+        Authorization: authorization,
+        Accept: 'application/json',
+        ...(body ? { 'Content-Type': 'application/json' } : {}),
+      },
+      ...(body ? { body: JSON.stringify(body) } : {}),
+      cache: 'no-store',
+      signal: AbortSignal.timeout(20000),
+    });
+  } catch (error) {
+    const wrapped = httpError(`Razorpay could not be reached: ${error?.message || 'network error'}`, 502);
+    wrapped.cause = error;
+    throw wrapped;
+  }
+
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const detail = data?.error?.description || data?.error?.reason || data?.message || `Razorpay returned HTTP ${response.status}.`;
+    throw httpError(`Razorpay request failed: ${detail}`, response.status >= 500 ? 502 : 409);
+  }
+  return data;
+}
+
+async function resolveRazorpayPaymentId(order, amountPaise) {
+  const savedPaymentId = clean(order.razorpay_payment_id);
+  if (savedPaymentId) return savedPaymentId;
+
+  const razorpayOrderId = clean(order.razorpay_order_id);
+  if (!razorpayOrderId) {
+    throw httpError('This legacy paid order has no Razorpay payment or order reference. Artiste™ support must verify the payment before cancellation.', 409);
+  }
+
+  const paymentCollection = await razorpayRequest(`/orders/${encodeURIComponent(razorpayOrderId)}/payments?count=100`);
+  const payments = Array.isArray(paymentCollection.items) ? paymentCollection.items : [];
+  const captured = payments
+    .filter((payment) => (
+      lower(payment.status) === 'captured'
+      || payment.captured === true
+    ) && (!payment.order_id || String(payment.order_id) === razorpayOrderId)
+      && Number(payment.amount) === amountPaise)
+    .sort((a, b) => Number(b.created_at || 0) - Number(a.created_at || 0));
+
+  if (!captured.length || !clean(captured[0]?.id)) {
+    throw httpError('Razorpay could not identify a captured payment matching this order total. No cancellation or inventory change was committed.', 409);
+  }
+  return clean(captured[0].id);
+}
+
+async function getPaymentRefunds(paymentId) {
+  const result = await razorpayRequest(`/payments/${encodeURIComponent(paymentId)}/refunds?count=100`);
+  return Array.isArray(result.items) ? result.items : [];
+}
+
+function matchingCancellationRefund(refunds, order, amountPaise) {
+  const orderRef = clean(order.merchant_order_ref || order.id);
+  return (Array.isArray(refunds) ? refunds : []).find((refund) => {
+    const notes = refund?.notes || {};
+    return clean(refund.id)
+      && Number(refund.amount) === amountPaise
+      && clean(notes.order_ref) === orderRef
+      && clean(notes.reason) === CANCELLATION_REASON
+      && lower(refund.status) !== 'failed';
+  }) || null;
+}
+
+function hasOtherSuccessfulRefund(refunds) {
+  return (Array.isArray(refunds) ? refunds : []).some((refund) => (
+    lower(refund?.status) !== 'failed'
+    && Number(refund?.amount) > 0
+  ));
+}
+
+async function verifyCapturedPayment(paymentId, order, amountPaise) {
+  const payment = await razorpayRequest(`/payments/${encodeURIComponent(paymentId)}`);
+  if (lower(payment.status) !== 'captured' || Number(payment.amount) !== amountPaise) {
+    throw httpError('The Razorpay payment is not in a refundable captured state for the full order amount. Please contact Artiste™ support.', 409);
+  }
+  if (order.razorpay_order_id && payment.order_id && String(payment.order_id) !== String(order.razorpay_order_id)) {
+    throw httpError('The saved Razorpay payment does not match this Artiste™ order.', 409);
+  }
+  return payment;
+}
+
+async function createOrRecoverFullRefund(paymentId, order, amountPaise, existingRefunds) {
+  const priorRefund = matchingCancellationRefund(existingRefunds, order, amountPaise);
+  if (priorRefund) return clean(priorRefund.id);
+
+  // Never add a full refund on top of a different existing partial/full refund.
+  // A matching cancellation refund is reusable above; other refunds require review.
+  if (hasOtherSuccessfulRefund(existingRefunds)) {
+    throw httpError('Razorpay already shows another refund for this payment. The order was not refunded again; Artiste™ support must reconcile the existing refund.', 409);
+  }
+
+  await verifyCapturedPayment(paymentId, order, amountPaise);
+  const payload = {
+    amount: amountPaise,
+    speed: 'normal',
+    notes: {
+      order_ref: clean(order.merchant_order_ref || order.id),
+      reason: CANCELLATION_REASON,
+    },
+  };
+
+  try {
+    const created = await razorpayRequest(`/payments/${encodeURIComponent(paymentId)}/refund`, {
+      method: 'POST',
+      body: payload,
+    });
+    if (clean(created.id)) return clean(created.id);
+    throw httpError('Razorpay did not return a refund reference.', 502);
+  } catch (refundError) {
+    // A timeout can occur after Razorpay has accepted the refund. Reconcile by
+    // the stable order_ref/reason notes before reporting failure or retrying.
+    try {
+      const recoveredRefunds = await getPaymentRefunds(paymentId);
+      const recovered = matchingCancellationRefund(recoveredRefunds, order, amountPaise);
+      if (recovered) return clean(recovered.id);
+    } catch (reconcileError) {
+      console.error('Razorpay refund result could not be reconciled:', reconcileError?.message || reconcileError);
+    }
+    throw refundError;
+  }
+}
+
+async function persistRefundReference(supabase, orderId, paymentId, refundId) {
+  const { error } = await supabase.from('orders')
+    .update({ refund_id: refundId, razorpay_payment_id: paymentId })
+    .eq('id', orderId);
+
+  if (!error) return { dedicatedRefundColumn: true };
+
+  // The checked-in V52 schema does not define orders.refund_id. Newer hosted
+  // databases may already have it; when they do not, retain the same reference
+  // in the existing cancellation_reason field so the operation remains
+  // recoverable without requiring an unrequested SQL migration.
+  if (!/refund_id|schema cache|column/i.test(error.message || '')) throw error;
+
+  const marker = `Customer pre-packing cancellation; Razorpay refund ID: ${refundId}`;
+  const { error: fallbackError } = await supabase.from('orders')
+    .update({ razorpay_payment_id: paymentId, cancellation_reason: marker })
+    .eq('id', orderId);
+  if (fallbackError) throw fallbackError;
+  return { dedicatedRefundColumn: false };
+}
+
+async function renewStaleCancellationClaim(supabase, orderId, previousClaimAt) {
+  const previousValue = clean(previousClaimAt);
+  if (!previousValue) {
+    throw httpError('This cancellation is already reserved for processing. Refresh My Orders or contact Artiste™ support.', 409);
+  }
+
+  // Compare-and-set the existing claim timestamp. When two retries arrive for
+  // the same old claim, only one can renew it and proceed to create a refund.
+  const renewedAt = new Date().toISOString();
+  const { data, error } = await supabase.from('orders')
+    .update({ cancellation_claimed_at: renewedAt })
+    .eq('id', orderId)
+    .eq('cancellation_claimed_at', previousValue)
+    .select('id,cancellation_claimed_at')
+    .maybeSingle();
+  if (error) throw error;
+  if (!data) {
+    throw httpError('Another cancellation retry has already taken ownership of this order. Refresh My Orders shortly.', 409);
+  }
+  return renewedAt;
+}
 
 function smtpTransport() {
   const host = process.env.SMTP_HOST;
   const port = Number(process.env.SMTP_PORT || 587);
   const user = process.env.SMTP_USER;
   const pass = process.env.SMTP_PASS;
-  if (!host || !user || !pass || !Number.isInteger(port) || port < 1 || port > 65535) throw new Error('SMTP is not configured for cancellation notices.');
-  return nodemailer.createTransport({ host, port, secure: port === 465, requireTLS: port !== 465, tls: { minVersion: 'TLSv1.2' }, auth: { user, pass }, connectionTimeout: 10000, greetingTimeout: 10000, socketTimeout: 20000 });
+  if (!host || !user || !pass || !Number.isInteger(port) || port < 1 || port > 65535) {
+    throw new Error('SMTP is not configured for cancellation notices.');
+  }
+  return nodemailer.createTransport({
+    host,
+    port,
+    secure: port === 465,
+    requireTLS: port !== 465,
+    tls: { minVersion: 'TLSv1.2' },
+    auth: { user, pass },
+    connectionTimeout: 10000,
+    greetingTimeout: 10000,
+    socketTimeout: 20000,
+  });
 }
 
-async function sendCancellationNotices(supabase, order, email) {
+async function sendCancellationNotices(supabase, order, email, refundId) {
   if (order.cancellation_email_sent_at) return false;
   const hostEmail = clean(process.env.HOST_ALERT_EMAIL || process.env.SMTP_USER);
   const collectorEmail = clean(email || order.customer_email || order.buyer_email);
   if (!collectorEmail && !hostEmail) return false;
+
   const ref = clean(order.merchant_order_ref || order.id);
   const body = [
     'Artiste™ — THE INDIAN ART HOUSE',
     `Order ${ref} has been cancelled by the collector before packing began.`,
     '',
-    'Collector cancellation confirmed. The full amount must be refunded to the original payment method within 5–7 business days.',
-    'Host action: trigger the full Razorpay refund from Host Vault → Orders or the Razorpay Dashboard. No partial refund is intended for this valid pre-packing cancellation.',
-    `Razorpay order: ${clean(order.razorpay_order_id || 'See Host Vault order record')}`,
-    `Razorpay payment: ${clean(order.razorpay_payment_id || 'See Host Vault order record')}`,
+    'The full Razorpay refund has been initiated to the original payment method. Banks generally reflect the amount within 5–7 business days.',
+    `Razorpay refund reference: ${clean(refundId || 'See Artiste™ order record')}`,
+    `Razorpay order: ${clean(order.razorpay_order_id || 'See Artiste™ order record')}`,
+    `Razorpay payment: ${clean(order.razorpay_payment_id || 'See Artiste™ order record')}`,
     `Order total: ₹${Number(order.total_amount ?? Number(order.amount_paise || 0) / 100).toLocaleString('en-IN')}`,
   ].join('\n');
+
   const transport = smtpTransport();
   if (collectorEmail) {
-    await transport.sendMail({ from: `"Artiste™ — The Indian Art House" <${process.env.SMTP_USER}>`, replyTo: process.env.SMTP_USER, to: collectorEmail, subject: `Cancellation confirmed · ${ref}`, text: body });
+    await transport.sendMail({
+      from: `"Artiste™ — The Indian Art House" <${process.env.SMTP_USER}>`,
+      replyTo: process.env.SMTP_USER,
+      to: collectorEmail,
+      subject: `Cancellation confirmed · ${ref}`,
+      text: body,
+    });
   }
   if (hostEmail && hostEmail.toLowerCase() !== collectorEmail.toLowerCase()) {
-    await transport.sendMail({ from: `"Artiste™ — The Indian Art House" <${process.env.SMTP_USER}>`, replyTo: process.env.SMTP_USER, to: hostEmail, subject: `REFUND DUE · Collector cancelled ${ref}`, text: body });
+    await transport.sendMail({
+      from: `"Artiste™ — The Indian Art House" <${process.env.SMTP_USER}>`,
+      replyTo: process.env.SMTP_USER,
+      to: hostEmail,
+      subject: `REFUND INITIATED · Collector cancelled ${ref}`,
+      text: body,
+    });
   }
-  const { error } = await supabase.from('orders').update({ cancellation_email_sent_at: new Date().toISOString() }).eq('id', order.id).is('cancellation_email_sent_at', null);
+
+  const { error } = await supabase.from('orders')
+    .update({ cancellation_email_sent_at: new Date().toISOString() })
+    .eq('id', order.id)
+    .is('cancellation_email_sent_at', null);
   if (error) console.warn('Cancellation notices were sent, but the sent marker could not be saved:', error.message);
   return true;
+}
+
+function inventoryItemsForOrder(order = {}, shipments = []) {
+  const byId = new Map();
+  const rows = [
+    ...(Array.isArray(order.items) ? order.items : []),
+    ...(Array.isArray(shipments) ? shipments.flatMap((shipment) => Array.isArray(shipment.items) ? shipment.items : []) : []),
+  ];
+
+  for (const item of rows) {
+    const id = clean(item?.id || item?.painting_id);
+    if (id) byId.set(id, { ...(byId.get(id) || {}), ...item, id });
+  }
+
+  if (!byId.size && order.painting_id) {
+    const id = clean(order.painting_id);
+    byId.set(id, {
+      id,
+      category: order.category,
+      medium: order.medium,
+      creator_role: order.creator_role,
+      print_lab_managed: order.print_lab_managed,
+      edition_grade: order.edition_grade,
+    });
+  }
+  return [...byId.values()];
+}
+
+async function restoreOriginalPaintingStock(supabase, order, shipments) {
+  const items = inventoryItemsForOrder(order, shipments);
+  const ids = items.map((item) => clean(item.id)).filter(Boolean);
+  if (!ids.length) return;
+
+  const { data: catalogueRows, error: catalogueError } = await supabase.from('paintings')
+    .select('id,category,medium,print_lab_managed')
+    .in('id', ids);
+  if (catalogueError) throw catalogueError;
+
+  const catalogueById = new Map((catalogueRows || []).map((row) => [clean(row.id), row]));
+  const originalIds = items.filter((item) => {
+    const catalogue = catalogueById.get(clean(item.id)) || {};
+    const category = lower(item.category || catalogue.category);
+    const medium = lower(item.medium || catalogue.medium);
+    const isPhotography = category.includes('photography')
+      || medium.includes('photography')
+      || lower(item.creator_role) === 'photographer'
+      || Boolean(item.print_lab_managed || catalogue.print_lab_managed)
+      || Number(item.edition_grade || 0) >= 1;
+    return !isPhotography;
+  }).map((item) => clean(item.id));
+
+  if (!originalIds.length) return;
+  const { error } = await supabase.from('paintings').update({
+    is_sold: false,
+    stock_quantity: 1,
+    updated_at: new Date().toISOString(),
+  }).in('id', originalIds);
+  if (error) throw error;
+}
+
+async function cancelShiprocketDraftsBestEffort(order, shipments) {
+  const ids = collectShiprocketDraftIds(order, shipments);
+  if (!ids.length) return;
+  try {
+    await shiprocketRequest('/orders/cancel', {
+      method: 'POST',
+      body: JSON.stringify({ ids }),
+    });
+  } catch (error) {
+    // An already-cancelled or unavailable Shiprocket draft must never prevent
+    // the customer from receiving the valid full Razorpay refund.
+    console.warn(`Shiprocket draft cancellation was not confirmed for order ${order.id}; continuing with the full refund:`, error?.message || error);
+  }
 }
 
 export async function POST(request) {
   try {
     const user = await getUserFromRequest(request, { accountType: 'customer' });
-    const body = await request.json();
-    const orderId = clean(body.orderId);
-    if (!orderId) return NextResponse.json({ error: 'Order ID is required.' }, { status: 400 });
-    const supabase = requireServiceRole();
-    const { data: order, error: orderError } = await supabase.from('orders').select('*').eq('id', orderId).maybeSingle();
-    if (orderError) throw orderError;
-    if (!order) return NextResponse.json({ error: 'Order not found.' }, { status: 404 });
-    const userEmail = clean(user.email).toLowerCase();
-    const orderEmail = clean(order.customer_email || order.buyer_email).toLowerCase();
-    const belongsToCollector = String(order.user_id || '') === String(user.id) || Boolean(userEmail && orderEmail && userEmail === orderEmail);
-    if (!belongsToCollector) return NextResponse.json({ error: 'This order does not belong to your collector account.' }, { status: 403 });
-
-    if (String(order.status || '').toLowerCase() === 'cancelled') {
-      try { await sendCancellationNotices(supabase, order, user.email); } catch (emailError) { console.error('Cancellation reminder email failed:', emailError.message); }
-      return NextResponse.json({ ok: true, alreadyCancelled: true, message: 'This order is already cancelled. The Host has been notified to complete the refund.' });
-    }
-    if (String(order.status || '').toLowerCase() !== 'paid') return NextResponse.json({ error: 'Only a paid order can be cancelled from My Orders.' }, { status: 409 });
-
-    const { data: shipments, error: shipmentsError } = await supabase.from('order_shipments').select('*').eq('order_id', order.id).order('group_index', { ascending: true });
-    if (shipmentsError) throw shipmentsError;
-    const orderFulfillment = String(order.fulfillment_status || 'awaiting_packing').toLowerCase();
-    const hasPackedShipment = (shipments || []).some((shipment) => {
-      const status = String(shipment.fulfillment_status || 'awaiting_packing').toLowerCase();
-      return Boolean(shipment.packed_at || shipment.pickup_requested_at)
-        || !allowedPrePacking.has(status)
-        || terminalPacked.has(status)
-        || /pickup scheduled/i.test(String(shipment.shipment_status || ''));
-    });
-    if (order.packed_at || !allowedPrePacking.has(orderFulfillment) || terminalPacked.has(orderFulfillment) || hasPackedShipment) {
-      return NextResponse.json({ error: 'This artwork has already been packed or scheduled for courier pickup and can no longer be cancelled under the gallery policy.' }, { status: 409 });
-    }
-
-    // Reserve the order under a database row lock before calling Shiprocket.
-    // The same lock is taken by the pack-confirmation claim, preventing a pickup/cancel race.
-    const { data: cancellationClaim, error: cancellationClaimError } = await supabase.rpc('claim_artiste_order_cancellation', { p_order_id: order.id });
-    if (cancellationClaimError) throw new Error(`Could not safely reserve this cancellation: ${cancellationClaimError.message}`);
-    if (cancellationClaim === 'blocked_packed') return NextResponse.json({ error: 'This artwork has already been packed or scheduled for courier pickup and can no longer be cancelled.' }, { status: 409 });
-    if (cancellationClaim === 'not_paid') return NextResponse.json({ error: 'Only paid orders can be cancelled from My Orders.' }, { status: 409 });
-    if (cancellationClaim === 'not_found') return NextResponse.json({ error: 'Order not found.' }, { status: 404 });
-    if (cancellationClaim === 'dispatch_in_progress') return NextResponse.json({ error: 'Shiprocket is still registering this shipment. Please retry cancellation after the shipment draft is confirmed, or contact Artiste™ support if the status does not update.' }, { status: 409 });
-    if (!['claimed', 'already_claimed'].includes(cancellationClaim)) throw new Error(`Unexpected cancellation claim result: ${cancellationClaim}`);
-
-    // Cancel any Shiprocket draft before restoring inventory. Network uncertainty is never replayed automatically.
-    for (const shipment of shipments || []) {
-      const shiprocketOrderId = Number(shipment.shiprocket_order_id);
-      if (!Number.isSafeInteger(shiprocketOrderId) || shiprocketOrderId <= 0) continue;
-      const cancelState = String(shipment.shiprocket_cancel_status || 'pending').toLowerCase();
-      if (cancelState === 'completed') continue;
-      if (['submitting', 'uncertain'].includes(cancelState)) {
-        return NextResponse.json({ error: 'Shiprocket cancellation is awaiting verification. Please contact Artiste™ support before retrying this cancellation.' }, { status: 409 });
-      }
-      const { data: claim, error: claimError } = await supabase.from('order_shipments')
-        .update({ shiprocket_cancel_status: 'submitting', shiprocket_cancel_requested_at: new Date().toISOString() })
-        .eq('id', shipment.id).in('shiprocket_cancel_status', ['pending', 'failed', ''])
-        .select('id').maybeSingle();
-      if (claimError) throw claimError;
-      if (!claim) return NextResponse.json({ error: 'Another request is processing Shiprocket cancellation. Refresh My Orders before trying again.' }, { status: 409 });
-      try {
-        await shiprocketRequest('/orders/cancel', { method: 'POST', body: JSON.stringify({ ids: [shiprocketOrderId] }) });
-        const { error: saveError } = await supabase.from('order_shipments').update({ shiprocket_cancel_status: 'completed' }).eq('id', shipment.id);
-        if (saveError) throw saveError;
-      } catch (shiprocketError) {
-        await supabase.from('order_shipments').update({ shiprocket_cancel_status: 'uncertain', last_fulfillment_error: `Shiprocket draft cancellation requires verification: ${shiprocketError.message}`.slice(0, 1800) }).eq('id', shipment.id);
-        return NextResponse.json({ error: 'Shiprocket did not confirm draft cancellation. The order has not been cancelled in Artiste™; Host verification is required before retrying.' }, { status: 502 });
-      }
-    }
-
-    const { data: cancellationResult, error: cancelError } = await supabase.rpc('cancel_artiste_order_before_packing', { p_order_id: order.id });
-    if (cancelError) throw new Error(`The cancellation could not be committed safely: ${cancelError.message}`);
-    if (cancellationResult === 'blocked_packed') return NextResponse.json({ error: 'This artwork has already been packed or scheduled for courier pickup and can no longer be cancelled.' }, { status: 409 });
-    if (cancellationResult === 'not_paid') return NextResponse.json({ error: 'Only paid orders can be cancelled from My Orders.' }, { status: 409 });
-    if (cancellationResult === 'not_found') return NextResponse.json({ error: 'Order not found.' }, { status: 404 });
-    if (!['cancelled', 'already_cancelled'].includes(cancellationResult)) throw new Error(`Unexpected cancellation result: ${cancellationResult}`);
-
-    const { data: freshOrder } = await supabase.from('orders').select('*').eq('id', order.id).maybeSingle();
+    let body = {};
     try {
-      await syncPhotographyStockForOrder(supabase, freshOrder || order, shipments || []);
-    } catch (stockError) {
-      console.error('Photography Grade I–IV stock projection needs repair after cancellation:', stockError?.message || stockError);
+      body = await request.json();
+    } catch {
+      throw httpError('A valid cancellation request body is required.', 400);
     }
-    try { await sendCancellationNotices(supabase, freshOrder || order, user.email); }
-    catch (emailError) { console.error('Cancellation completed but notification email failed:', emailError.message); }
-    return NextResponse.json({ ok: true, message: 'Your order has been cancelled. A full refund to your original payment method will be processed within 5–7 business days.' });
+
+    const orderId = clean(body.orderId);
+    if (!orderId) throw httpError('Order ID is required.', 400);
+
+    const supabase = requireServiceRole();
+    const { data: order, error: orderError } = await supabase.from('orders')
+      .select('*')
+      .eq('id', orderId)
+      .maybeSingle();
+    if (orderError) throw orderError;
+    if (!order) throw httpError('Order not found.', 404);
+
+    const userEmail = lower(user.email);
+    const orderEmail = lower(order.customer_email || order.buyer_email);
+    const belongsToCollector = String(order.user_id || '') === String(user.id)
+      || Boolean(userEmail && orderEmail && userEmail === orderEmail);
+    if (!belongsToCollector) throw httpError('This order does not belong to your collector account.', 403);
+
+    if (lower(order.status) === 'cancelled' || lower(order.fulfillment_status) === 'cancelled') {
+      throw httpError('This order has already been cancelled. No second cancellation or refund will be created.', 409);
+    }
+    if (lower(order.status) !== 'paid') {
+      throw httpError('Only a paid order can be cancelled from My Orders.', 409);
+    }
+
+    const { data: initialShipments, error: initialShipmentsError } = await supabase.from('order_shipments')
+      .select('*')
+      .eq('order_id', order.id)
+      .order('group_index', { ascending: true });
+    if (initialShipmentsError) throw initialShipmentsError;
+
+    if (!isOrderEligibleForPrePackingCancellation(order, initialShipments || [])) {
+      throw httpError('This order can only be cancelled before packing begins. An AWB, packing timestamp, pickup request, or later shipment status prevents cancellation.', 409);
+    }
+
+    // This existing database claim shares the order-row lock used by dispatch
+    // and production-start operations. It prevents a pack/pickup action from
+    // starting after this cancellation has been reserved.
+    const { data: cancellationClaim, error: claimError } = await supabase.rpc(
+      'claim_artiste_order_cancellation',
+      { p_order_id: order.id },
+    );
+    if (claimError) throw new Error(`Could not safely reserve this cancellation: ${claimError.message}`);
+    if (cancellationClaim === 'blocked_packed') {
+      throw httpError('Packing or courier pickup has already started. This order can no longer be cancelled under the gallery policy.', 409);
+    }
+    if (cancellationClaim === 'not_paid') throw httpError('Only a paid order can be cancelled from My Orders.', 409);
+    if (cancellationClaim === 'not_found') throw httpError('Order not found.', 404);
+    if (cancellationClaim === 'dispatch_in_progress') {
+      throw httpError('Shiprocket is still registering this shipment. Please retry once the shipment draft is confirmed.', 409);
+    }
+    if (!['claimed', 'already_claimed'].includes(cancellationClaim)) {
+      throw new Error(`Unexpected cancellation claim result: ${cancellationClaim}`);
+    }
+
+    const [{ data: freshOrder, error: freshOrderError }, { data: shipments, error: freshShipmentsError }] = await Promise.all([
+      supabase.from('orders').select('*').eq('id', order.id).maybeSingle(),
+      supabase.from('order_shipments').select('*').eq('order_id', order.id).order('group_index', { ascending: true }),
+    ]);
+    if (freshOrderError) throw freshOrderError;
+    if (freshShipmentsError) throw freshShipmentsError;
+    if (!freshOrder) throw httpError('Order not found.', 404);
+    if (lower(freshOrder.status) !== 'paid' || !isOrderEligibleForPrePackingCancellation(freshOrder, shipments || [])) {
+      throw httpError('Packing, pickup, or another order-state change has already started. The order was not cancelled.', 409);
+    }
+
+    const amountPaise = orderAmountInPaise(freshOrder);
+    if (!amountPaise) throw httpError('The paid order total is missing or invalid. Artiste™ support must verify the order before issuing a refund.', 409);
+
+    const paymentId = await resolveRazorpayPaymentId(freshOrder, amountPaise);
+    let refundId = storedRefundId(freshOrder);
+    let knownRefunds = null;
+
+    if (!refundId) {
+      // Check Razorpay before creating a refund. The notes form a stable recovery
+      // key if the network drops after Razorpay accepts a refund but before the
+      // refund reference reaches the Artiste database.
+      knownRefunds = await getPaymentRefunds(paymentId);
+      const priorRefund = matchingCancellationRefund(knownRefunds, freshOrder, amountPaise);
+      if (priorRefund) refundId = clean(priorRefund.id);
+    }
+
+    if (cancellationClaim === 'already_claimed' && !refundId) {
+      const claimedAt = Date.parse(freshOrder.cancellation_claimed_at || order.cancellation_claimed_at || '');
+      const claimIsRecent = Number.isFinite(claimedAt) && (Date.now() - claimedAt) < PRE_PACKING_CLAIM_GRACE_MS;
+      if (claimIsRecent) {
+        throw httpError('This cancellation is already being processed. Refresh My Orders shortly to see the confirmed result.', 409);
+      }
+      await renewStaleCancellationClaim(
+        supabase,
+        freshOrder.id,
+        freshOrder.cancellation_claimed_at || order.cancellation_claimed_at,
+      );
+    }
+
+    await cancelShiprocketDraftsBestEffort(freshOrder, shipments || []);
+
+    if (!refundId) {
+      if (!knownRefunds) knownRefunds = await getPaymentRefunds(paymentId);
+      refundId = await createOrRecoverFullRefund(paymentId, freshOrder, amountPaise, knownRefunds);
+    }
+    if (!refundId) throw httpError('Razorpay did not confirm a refund reference. The order has not been marked cancelled.', 502);
+
+    const refundStorage = await persistRefundReference(supabase, freshOrder.id, paymentId, refundId);
+
+    // The V52 database function performs the stock-counter restoration and the
+    // order/shipment cancellation under a single row-locked transaction. Its
+    // status wording is normalized below to the customer-facing contract.
+    const { data: cancellationResult, error: cancelError } = await supabase.rpc(
+      'cancel_artiste_order_before_packing',
+      { p_order_id: freshOrder.id },
+    );
+    if (cancelError) {
+      throw new Error(`Razorpay refund ${refundId} was initiated, but the database cancellation could not be committed: ${cancelError.message}`);
+    }
+    if (cancellationResult === 'blocked_packed') {
+      throw httpError(`Razorpay refund ${refundId} was initiated, but the latest database state reports packing or pickup has started. Contact Artiste™ support immediately.`, 409);
+    }
+    if (cancellationResult === 'not_paid') throw httpError('The order is no longer in a paid state. Contact Artiste™ support with the refund reference.', 409);
+    if (cancellationResult === 'not_found') throw httpError('Order not found after the refund was initiated. Contact Artiste™ support with the refund reference.', 404);
+    if (!['cancelled', 'already_cancelled'].includes(cancellationResult)) {
+      throw new Error(`Razorpay refund ${refundId} was initiated, but the database returned an unexpected cancellation result: ${cancellationResult}`);
+    }
+
+    const cancelledAt = new Date().toISOString();
+    let inventoryWarning = '';
+    if (cancellationResult === 'cancelled') {
+      const { data: inventoryOrder, error: inventoryOrderError } = await supabase.from('orders')
+        .select('*')
+        .eq('id', freshOrder.id)
+        .maybeSingle();
+      if (inventoryOrderError) throw inventoryOrderError;
+      const restoredOrder = inventoryOrder || freshOrder;
+
+      try {
+        await syncPhotographyStockForOrder(supabase, restoredOrder, shipments || []);
+      } catch (stockError) {
+        inventoryWarning = 'Photography stock counters were restored by the database transaction, but the legacy paintings stock projection needs a refresh.';
+        console.error('Photography Grade I–IV stock projection needs repair after cancellation:', stockError?.message || stockError);
+      }
+
+      try {
+        await restoreOriginalPaintingStock(supabase, restoredOrder, shipments || []);
+      } catch (stockError) {
+        inventoryWarning = [inventoryWarning, 'Original painting stock projection needs a refresh.'].filter(Boolean).join(' ');
+        console.error('Original painting stock restoration needs repair after cancellation:', stockError?.message || stockError);
+      }
+    }
+
+    const cancellationReason = refundStorage.dedicatedRefundColumn
+      ? 'Customer pre-packing cancellation; full Razorpay refund initiated.'
+      : `Customer pre-packing cancellation; full Razorpay refund initiated. Razorpay refund ID: ${refundId}`;
+    const { error: orderUpdateError } = await supabase.from('orders').update({
+      status: 'cancelled',
+      fulfillment_status: 'cancelled',
+      shipment_status: 'Cancelled by Customer',
+      shipment_note: 'Cancelled by customer prior to packing; full refund initiated.',
+      cancelled_at: cancelledAt,
+      cancellation_reason: cancellationReason,
+      razorpay_payment_id: paymentId,
+    }).eq('id', freshOrder.id);
+    if (orderUpdateError) throw orderUpdateError;
+
+    const { error: shipmentUpdateError } = await supabase.from('order_shipments').update({
+      fulfillment_status: 'cancelled',
+      shipment_status: 'Cancelled by Customer',
+      shipment_note: 'Cancelled by customer prior to packing; full refund initiated.',
+      updated_at: cancelledAt,
+    }).eq('order_id', freshOrder.id);
+    if (shipmentUpdateError) throw shipmentUpdateError;
+
+    const finalOrder = {
+      ...freshOrder,
+      status: 'cancelled',
+      fulfillment_status: 'cancelled',
+      shipment_status: 'Cancelled by Customer',
+      cancelled_at: cancelledAt,
+      razorpay_payment_id: paymentId,
+      refund_id: refundId,
+      cancellation_reason: cancellationReason,
+    };
+    try {
+      await sendCancellationNotices(supabase, finalOrder, user.email, refundId);
+    } catch (emailError) {
+      console.error('Cancellation completed but notification email failed:', emailError?.message || emailError);
+    }
+
+    return NextResponse.json({
+      ok: true,
+      refund_id: refundId,
+      cancelled_at: cancelledAt,
+      message: `Your order has been cancelled and the full Razorpay refund has been initiated to your original payment method. Please allow 5–7 business days for your bank to reflect the refund.${inventoryWarning ? ` ${inventoryWarning}` : ''}`,
+      ...(inventoryWarning ? { inventory_warning: inventoryWarning } : {}),
+    });
   } catch (error) {
     console.error('Collector cancellation failed:', error?.message || error);
-    return NextResponse.json({ error: error?.message || 'Could not cancel this order.' }, { status: 400 });
+    const status = Number(error?.status) || 500;
+    return NextResponse.json({ error: error?.message || 'Could not cancel this order.' }, { status });
   }
 }

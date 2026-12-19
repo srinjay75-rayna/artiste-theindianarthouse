@@ -11,6 +11,7 @@ import {
   RefreshCw,
   ShieldCheck,
   UserRound,
+  XCircle,
 } from 'lucide-react';
 import {
   clearPortalSession,
@@ -136,6 +137,47 @@ function isActivePaidOrder(order = {}) {
   return status === 'paid' && !['cancelled', 'canceled'].includes(fulfillment);
 }
 
+const PRE_PACKING_FULFILLMENT_STATES = new Set([
+  '',
+  'awaiting_packing',
+  'in_preparation',
+  'in preparation',
+]);
+
+function isPrePackingRecord(record = {}) {
+  const fulfillment = String(record.fulfillment_status || '').trim().toLowerCase();
+  if (!PRE_PACKING_FULFILLMENT_STATES.has(fulfillment)) return false;
+
+  if (
+    record.awb_code
+    || record.shiprocket_awb_code
+    || record.packed_at
+    || record.pickup_requested_at
+  ) return false;
+
+  const operationalState = [
+    record.shipment_status,
+    record.tracking_status,
+    record.pickup_operation_status,
+  ].map((value) => String(value || '').trim().toLowerCase()).join(' ');
+
+  const pickupOperation = String(record.pickup_operation_status || '').trim().toLowerCase();
+  if (['awb_assigning', 'awb_assigned', 'pickup_submitting', 'uncertain', 'pickup_scheduled'].includes(pickupOperation)) return false;
+
+  return !/(?:pickup[_ ]+(?:scheduled|generated)|awb[_ ]+(?:assigning|assigned)|packed|shipped|in[_ ]transit|out[_ ]for[_ ]delivery|delivered|in[_ ]production|collection[_ ]+completed)/i.test(operationalState);
+}
+
+function canCancelOrder(order = {}) {
+  if (String(order.status || '').trim().toLowerCase() !== 'paid') return false;
+  if (['cancelled', 'canceled'].includes(String(order.fulfillment_status || '').trim().toLowerCase())) return false;
+  if (!isPrePackingRecord(order)) return false;
+
+  const shipments = Array.isArray(order.shipments) ? order.shipments : [];
+  return shipments.length
+    ? shipments.every((shipment) => isPrePackingRecord(shipment))
+    : isPrePackingRecord(order);
+}
+
 function customerShipmentStatus(shipment = {}) {
   const state = String(shipment.fulfillment_status || '').trim().toLowerCase();
   const raw = String(shipment.tracking_status || shipment.shipment_status || '').trim();
@@ -161,6 +203,7 @@ export default function AccountPage() {
   const [busy, setBusy] = useState(false);
   const [collectionBusyId, setCollectionBusyId] = useState('');
   const [trackingSyncBusyId, setTrackingSyncBusyId] = useState('');
+  const [cancelBusyId, setCancelBusyId] = useState('');
   const [editingAddress, setEditingAddress] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -305,6 +348,40 @@ export default function AccountPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [session?.user?.id, loadAccount]);
 
+  useEffect(() => {
+    if (!session?.user?.id || tab !== 'Existing Orders & Tracking') return undefined;
+
+    let active = true;
+    let requestInFlight = false;
+    const refreshOrderStatuses = async () => {
+      if (!active || requestInFlight || document.visibilityState === 'hidden') return;
+      requestInFlight = true;
+      try {
+        const response = await portalFetch('/api/account');
+        const data = await response.json().catch(() => ({}));
+        if (active && response.ok && Array.isArray(data.orders)) setOrders(data.orders);
+      } catch {
+        // A background status refresh must never interrupt the account page.
+      } finally {
+        requestInFlight = false;
+      }
+    };
+
+    const interval = window.setInterval(refreshOrderStatuses, 5000);
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') refreshOrderStatuses();
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+    window.addEventListener('focus', refreshOrderStatuses);
+
+    return () => {
+      active = false;
+      window.clearInterval(interval);
+      document.removeEventListener('visibilitychange', handleVisibility);
+      window.removeEventListener('focus', refreshOrderStatuses);
+    };
+  }, [session?.user?.id, tab]);
+
   async function refreshLiveTracking(order, shipment) {
     const shipmentId = String(shipment?.id || order?.id || '').trim();
     const orderId = String(order?.id || '').trim();
@@ -327,6 +404,49 @@ export default function AccountPage() {
       setError(syncError.message || 'Could not refresh live courier tracking.');
     } finally {
       setTrackingSyncBusyId('');
+    }
+  }
+
+  async function cancelOrder(order) {
+    const orderId = String(order?.id || '').trim();
+    if (!orderId || cancelBusyId || !canCancelOrder(order)) return;
+
+    const confirmed = window.confirm(
+      'Cancel this order before packing? Your full payment will be refunded automatically to your original payment method within 5–7 business days, and the artwork will return to gallery inventory.'
+    );
+    if (!confirmed) return;
+
+    setCancelBusyId(orderId);
+    setError('');
+    setNotice('');
+    try {
+      const response = await portalFetch('/api/orders/cancel', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ orderId }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || 'Could not cancel this order.');
+
+      const cancelledAt = data.cancelled_at || new Date().toISOString();
+      setOrders((current) => current.map((row) => String(row.id) === orderId ? {
+        ...row,
+        status: 'cancelled',
+        fulfillment_status: 'cancelled',
+        shipment_status: 'Cancelled by Customer',
+        cancelled_at: cancelledAt,
+        shipments: (Array.isArray(row.shipments) ? row.shipments : []).map((shipment) => ({
+          ...shipment,
+          fulfillment_status: 'cancelled',
+          shipment_status: 'Cancelled by Customer',
+          shipment_note: 'Cancelled by customer prior to packing; full refund initiated.',
+        })),
+      } : row));
+      setNotice(data.message || 'Your order is cancelled. The full refund has been initiated to your original payment method.');
+    } catch (cancelError) {
+      setError(cancelError.message || 'Could not cancel this order.');
+    } finally {
+      setCancelBusyId('');
     }
   }
 
@@ -539,19 +659,35 @@ export default function AccountPage() {
 
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="pill">
-                          {order.status || 'Pending'}
+                          {String(order.status || '').toLowerCase() === 'cancelled'
+                            ? 'Cancelled — Full Refund Initiated'
+                            : (order.status || 'Pending')}
                         </span>
 
                         {String(order.status || '').toLowerCase() === 'paid' ? (
-                          <a
-                            href={`/invoice/${order.id}`}
-                            className="btn-primary inline-flex items-center gap-2 text-[10px]"
-                            target="_blank"
-                            rel="noreferrer"
-                          >
-                            <FileText size={14} />
-                            Download Bill of Supply ({order.bill_number || 'serial number pending'})
-                          </a>
+                          <>
+                            <a
+                              href={`/invoice/${order.id}`}
+                              className="btn-primary inline-flex items-center gap-2 text-[10px]"
+                              target="_blank"
+                              rel="noreferrer"
+                            >
+                              <FileText size={14} />
+                              Download Bill of Supply ({order.bill_number || 'serial number pending'})
+                            </a>
+                            {canCancelOrder(order) && (
+                              <button
+                                type="button"
+                                onClick={() => cancelOrder(order)}
+                                disabled={Boolean(cancelBusyId)}
+                                className="inline-flex items-center gap-2 rounded-full border border-[#B88746] bg-white px-4 py-2 text-[10px] font-bold uppercase tracking-wider text-[#7A332A] transition-colors hover:bg-[#F8EEE9] disabled:cursor-not-allowed disabled:opacity-50"
+                              >
+                                {cancelBusyId === String(order.id)
+                                  ? <><RefreshCw size={13} className="animate-spin" /> Cancelling…</>
+                                  : <><XCircle size={13} /> Cancel Order</>}
+                              </button>
+                            )}
+                          </>
                         ) : (
                           <span className="text-[10px] text-muted">
                             Bill of Supply available after payment confirmation
