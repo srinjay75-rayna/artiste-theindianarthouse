@@ -142,6 +142,7 @@ const PRE_PACKING_FULFILLMENT_STATES = new Set([
   'awaiting_packing',
   'in_preparation',
   'in preparation',
+  'in_production',
 ]);
 
 function isPrePackingRecord(record = {}) {

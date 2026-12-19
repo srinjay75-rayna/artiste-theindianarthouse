@@ -10,7 +10,7 @@ export const dynamic = 'force-dynamic';
 
 const clean = (value) => String(value ?? '').trim();
 const lower = (value) => clean(value).toLowerCase();
-const allowedPrePacking = new Set(['', 'awaiting_packing', 'in_preparation', 'in preparation']);
+const allowedPrePacking = new Set(['', 'awaiting_packing', 'in_preparation', 'in preparation', 'in_production']);
 const PRE_PACKING_CLAIM_GRACE_MS = 5 * 60 * 1000;
 const CANCELLATION_REASON = 'Customer pre-packing cancellation';
 
