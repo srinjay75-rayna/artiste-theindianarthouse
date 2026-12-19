@@ -123,14 +123,6 @@ function estimatedDeliveryLabel(shipment = {}) {
   return shipment.edd ? formatPickupDate(shipment.edd) : 'Awaiting real-time Shiprocket confirmation';
 }
 
-function collectorDispatchNote(shipment = {}) {
-  const note = String(shipment.dispatch_note || shipment.shipment_note || '').trim();
-  if (/previous shipment cancelled in shiprocket|shipment cancelled in shiprocket|choose a new pickup date/i.test(note)) {
-    return 'Courier pickup is being rescheduled — updated AWB tracking and delivery date will appear shortly.';
-  }
-  return note;
-}
-
 function isActivePaidOrder(order = {}) {
   const status = String(order.status || '').trim().toLowerCase();
   const fulfillment = String(order.fulfillment_status || '').trim().toLowerCase();
@@ -782,9 +774,6 @@ export default function AccountPage() {
                                 </div>
                               )}
 
-                              {collectorDispatchNote(shipment) && (
-                                <p className="mt-1 text-muted">{collectorDispatchNote(shipment)}</p>
-                              )}
                             </div>
                           ))}
                         </div>
@@ -800,17 +789,11 @@ export default function AccountPage() {
                         <p>Latest Live Status: <b>{customerShipmentStatus(order)}</b></p>
                         {order.latest_scan_location && <p>Latest scan location: {order.latest_scan_location}{order.latest_scan_at ? ` · ${formatIstDateTime(order.latest_scan_at)}` : ''}</p>}
                         {(order.delivery_executive_name || order.delivery_executive_phone) && <p>Delivery executive: <b>{order.delivery_executive_name || 'Courier rider assigned'}</b>{order.delivery_executive_phone ? ` · ${order.delivery_executive_phone}` : ''}</p>}
-                        {collectorDispatchNote(order) && <p className="mt-1 text-amber-900">{collectorDispatchNote(order)}</p>}
                         {Array.isArray(order.tracking_history) && order.tracking_history.length > 0 && <ol className="mt-2 grid gap-1.5">{sortedTrackingHistory(order.tracking_history).map((scan, scanIndex) => <li key={`${scan?.timestamp || scan?.date || scanIndex}-${scan?.status || 'scan'}`} className="border-l-2 border-[#B88746]/50 pl-2"><b>{scan?.status || scan?.activity || 'Tracking update'}</b>{scan?.location ? ` · ${scan.location}` : ''}{(scan?.timestamp || scan?.date || scan?.activity_date) ? <span className="block text-[10px] text-muted">{formatIstDateTime(scan.timestamp || scan.date || scan.activity_date)}</span> : null}{scan?.remarks ? <span className="block text-[10px] text-muted">{scan.remarks}</span> : null}</li>)}</ol>}
                         {isActivePaidOrder(order) && !isLocalCollection(order) && <button type="button" onClick={() => refreshLiveTracking(order, order)} disabled={trackingSyncBusyId === String(order.id)} className="mt-2 inline-flex items-center gap-2 rounded-full border border-[#B88746] bg-white px-3 py-2 text-[10px] font-bold uppercase tracking-wider text-[#2F4239] disabled:opacity-50">{trackingSyncBusyId === String(order.id) ? <><RefreshCw size={12} className="animate-spin"/> Refreshing…</> : <><RefreshCw size={12}/> Refresh Live Tracking</>}</button>}
                       </div>
                     )}
 
-                    {collectorDispatchNote(order) && (
-                      <p className="mt-3 text-xs text-muted">
-                        Shipping update: {collectorDispatchNote(order)}
-                      </p>
-                    )}
                   </article>
                 ))}
 
