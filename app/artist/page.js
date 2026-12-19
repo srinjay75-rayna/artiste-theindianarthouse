@@ -219,6 +219,64 @@ function achievementPhotoStoragePath(value) {
   }
 }
 
+const FRAME_MARGIN_CHOICES = Object.freeze([
+  { value: '0', label: 'No Margin (0 in)' },
+  { value: '1', label: '1 in Margin (each side · +2 in total)' },
+  { value: '2', label: '2 in Margin (each side · +4 in total)' },
+]);
+const FRAME_BORDER_CHOICES = Object.freeze([
+  { value: '1', label: '1 in Frame (each side · +2 in total)' },
+  { value: '1.5', label: '1.5 in Frame (each side · +3 in total)' },
+  { value: '2', label: '2 in Frame (each side · +4 in total)' },
+]);
+
+function calculateFrameOuterDimensions(source = {}) {
+  const width = Number(source.artwork_width_in);
+  const height = Number(source.artwork_height_in);
+  const margin = Number(source.frame_margin_in);
+  const border = Number(source.frame_border_in);
+  if (![width, height, margin, border].every(Number.isFinite) || width <= 0 || height <= 0 || margin < 0 || border <= 0) return null;
+  const addition = 2 * (margin + border);
+  return {
+    framed_outer_width_in: String(Number((width + addition).toFixed(2))),
+    framed_outer_height_in: String(Number((height + addition).toFixed(2))),
+  };
+}
+
+function applyFrameOuterCalculation(current = {}, patch = {}) {
+  const next = { ...current, ...patch };
+  if (next.frame_margin_in === 'custom' || next.frame_border_in === 'custom') return next;
+  const calculated = calculateFrameOuterDimensions(next);
+  return calculated ? { ...next, ...calculated } : next;
+}
+
+function inferFrameChoicesFromSavedDimensions(artworkWidth, artworkHeight, outerWidth, outerHeight) {
+  const w = Number(artworkWidth);
+  const h = Number(artworkHeight);
+  const ow = Number(outerWidth);
+  const oh = Number(outerHeight);
+  if (![w, h, ow, oh].every(Number.isFinite) || w <= 0 || h <= 0 || ow <= 0 || oh <= 0) {
+    return { frame_margin_in: '2', frame_border_in: '1' };
+  }
+  const horizontalEachSide = (ow - w) / 2;
+  const verticalEachSide = (oh - h) / 2;
+  if (horizontalEachSide < 0 || verticalEachSide < 0 || Math.abs(horizontalEachSide - verticalEachSide) > 0.06) {
+    return { frame_margin_in: 'custom', frame_border_in: 'custom' };
+  }
+  const matches = [];
+  for (const margin of FRAME_MARGIN_CHOICES) {
+    for (const border of FRAME_BORDER_CHOICES) {
+      if (Math.abs(Number(margin.value) + Number(border.value) - horizontalEachSide) <= 0.06) {
+        matches.push({ frame_margin_in: margin.value, frame_border_in: border.value });
+      }
+    }
+  }
+  return matches.find((choice) => choice.frame_margin_in === '2' && choice.frame_border_in === '1')
+    || matches.find((choice) => choice.frame_margin_in === '2' && choice.frame_border_in === '1.5')
+    || matches[0]
+    || { frame_margin_in: 'custom', frame_border_in: 'custom' };
+}
+
 const artworkBlank = {
   category: 'Painting',
   title: '',
@@ -244,6 +302,8 @@ const artworkBlank = {
   packaging_depth_in: '1.5',
   framed_outer_width_in: '',
   framed_outer_height_in: '',
+  frame_margin_in: '2',
+  frame_border_in: '1',
   manual_packed_weight_kg: '',
   // Artist-facing manual carton dimensions are inches; API/storage fields remain centimetres.
   manual_packed_length_in: '',
@@ -1215,13 +1275,15 @@ export default function ArtistPage() {
         payload.presentation_options = {
           ...payload.presentation_options,
           ...framedOuterDimensions,
+          frame_margin_in: form.frame_margin_in || '2',
+          frame_border_in: form.frame_border_in || '1',
           self_packing_cost: Number(form.self_packing_cost || 0),
           packaging_method: form.packaging_method || getDefaultPainterPackagingMethod({ framedStatus: form.framed_status, deliveryFormat: form.delivery_format }),
           packaging_depth_in: Number(form.packaging_depth_in || getDefaultPainterPackagingDepth(form.packaging_method)),
-          manual_packed_weight_kg: form.manual_packed_weight_kg === '' ? null : Number(form.manual_packed_weight_kg),
-          manual_packed_length_cm: form.manual_packed_length_in === '' ? null : Number(inchesAsCentimetres(form.manual_packed_length_in)),
-          manual_packed_breadth_cm: form.manual_packed_breadth_in === '' ? null : Number(inchesAsCentimetres(form.manual_packed_breadth_in)),
-          manual_packed_height_cm: form.manual_packed_height_in === '' ? null : Number(inchesAsCentimetres(form.manual_packed_height_in)),
+          manual_packed_weight_kg: !String(form.manual_packed_weight_kg ?? '').trim() ? null : Number(form.manual_packed_weight_kg),
+          manual_packed_length_cm: !String(form.manual_packed_length_in ?? '').trim() ? null : Number(inchesAsCentimetres(form.manual_packed_length_in)),
+          manual_packed_breadth_cm: !String(form.manual_packed_breadth_in ?? '').trim() ? null : Number(inchesAsCentimetres(form.manual_packed_breadth_in)),
+          manual_packed_height_cm: !String(form.manual_packed_height_in ?? '').trim() ? null : Number(inchesAsCentimetres(form.manual_packed_height_in)),
           manual_packed_for_key: paired ? 'unframed' : singleKey,
         };
       }
@@ -1388,7 +1450,7 @@ export default function ArtistPage() {
         };
         payload.framed_outer_width_in = framedOuterDimensions.framed_outer_width_in;
         payload.framed_outer_height_in = framedOuterDimensions.framed_outer_height_in;
-        payload.manual_packed_weight_kg = draft.manual_packed_weight_kg === '' ? '' : Number(draft.manual_packed_weight_kg);
+        payload.manual_packed_weight_kg = !String(draft.manual_packed_weight_kg ?? '').trim() ? '' : Number(draft.manual_packed_weight_kg);
         payload.manual_packed_length_cm = !String(draft.manual_packed_length_in ?? '').trim() ? '' : Number(inchesAsCentimetres(draft.manual_packed_length_in));
         payload.manual_packed_breadth_cm = !String(draft.manual_packed_breadth_in ?? '').trim() ? '' : Number(inchesAsCentimetres(draft.manual_packed_breadth_in));
         payload.manual_packed_height_cm = !String(draft.manual_packed_height_in ?? '').trim() ? '' : Number(inchesAsCentimetres(draft.manual_packed_height_in));
@@ -1396,6 +1458,8 @@ export default function ArtistPage() {
         payload.presentation_options = {
           ...(payload.presentation_options || {}),
           ...framedOuterDimensions,
+          frame_margin_in: draft.frame_margin_in || '2',
+          frame_border_in: draft.frame_border_in || '1',
           packaging_method: draft.packaging_method,
           packaging_depth_in: draft.packaging_depth_in,
           manual_packed_weight_kg: payload.manual_packed_weight_kg,
@@ -1434,6 +1498,9 @@ export default function ArtistPage() {
       presentation_options: painting.presentation_options || {},
     });
     const hasFrameChoice = painting.framed_status === 'Framed' || painting.delivery_format === PAINTING_FRAMED_FORMAT || hasFramedPresentation(painting.presentation_options);
+    const inferredFrameChoices = painting.presentation_options?.frame_margin_in || painting.presentation_options?.frame_border_in
+      ? { frame_margin_in: String(painting.presentation_options.frame_margin_in || 'custom'), frame_border_in: String(painting.presentation_options.frame_border_in || 'custom') }
+      : inferFrameChoicesFromSavedDimensions(savedArtworkDimensions.widthIn, savedArtworkDimensions.heightIn, savedFrameDimensions.framed_outer_width_in, savedFrameDimensions.framed_outer_height_in);
 
     setPaintingEditForm({
       title: painting.title || '',
@@ -1452,6 +1519,8 @@ export default function ArtistPage() {
       presentation_options: painting.presentation_options && Array.isArray(painting.presentation_options.options) ? JSON.parse(JSON.stringify(painting.presentation_options)) : null,
       framed_outer_width_in: hasFrameChoice && savedFrameDimensions.framed_outer_width_in != null ? String(savedFrameDimensions.framed_outer_width_in) : '',
       framed_outer_height_in: hasFrameChoice && savedFrameDimensions.framed_outer_height_in != null ? String(savedFrameDimensions.framed_outer_height_in) : '',
+      frame_margin_in: inferredFrameChoices.frame_margin_in,
+      frame_border_in: inferredFrameChoices.frame_border_in,
       framed_status: painting.framed_status === 'Framed' || painting.delivery_format === PAINTING_FRAMED_FORMAT ? 'Framed' : 'Unframed',
       delivery_format: painting.framed_status === 'Framed' || painting.delivery_format === PAINTING_FRAMED_FORMAT
         ? PAINTING_FRAMED_FORMAT
@@ -1968,7 +2037,7 @@ export default function ArtistPage() {
                       <section className="rounded-2xl border border-[#D5C5AA] bg-white/60 p-5">
                         <div><h3 className="font-display text-xl">Artwork presentation &amp; delivery format</h3><p className="mt-1 text-xs leading-5 text-muted">Choose how this artwork will be presented and prepared for delivery.</p></div>
                         <label className="label mt-3 block">Presentation format
-                          <select className="field mt-1" value={form.delivery_format} onChange={(e) => setForm((current) => { const framedStatus = e.target.value === PAINTING_FRAMED_FORMAT ? 'Framed' : 'Unframed'; const packagingMethod = getDefaultPainterPackagingMethod({ framedStatus, deliveryFormat: e.target.value }); return { ...current, delivery_format: e.target.value, framed_status: framedStatus, packaging_method: packagingMethod, packaging_depth_in: String(getDefaultPainterPackagingDepth(packagingMethod)) }; })}>
+                          <select className="field mt-1" value={form.delivery_format} onChange={(e) => setForm((current) => { const framedStatus = e.target.value === PAINTING_FRAMED_FORMAT ? 'Framed' : 'Unframed'; const packagingMethod = getDefaultPainterPackagingMethod({ framedStatus, deliveryFormat: e.target.value }); const next = { ...current, delivery_format: e.target.value, framed_status: framedStatus, packaging_method: packagingMethod, packaging_depth_in: String(getDefaultPainterPackagingDepth(packagingMethod)) }; return framedStatus === 'Framed' ? applyFrameOuterCalculation(next) : next; })}>
                             <option>Canvas Board</option>
                                         <option>Stretched Canvas (Gallery-Wrapped, Unframed)</option>
                             {form.presentation_mode !== 'both' && <option>Framed Artwork (Canvas or Paper, Ready to Hang)</option>}
@@ -1992,19 +2061,34 @@ export default function ArtistPage() {
                         </div>
                         {(form.framed_status === 'Framed' || form.presentation_mode === 'both') && <section className="mt-3 rounded-xl border border-[#B88746]/55 bg-[#FAF7F1] p-3 sm:col-span-2">
                           <p className="text-[10px] font-bold uppercase tracking-[.14em] text-[#51483F]">Outer framed dimensions</p>
-                          <div className="mt-2 grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] sm:items-end">
+                          <div className="mt-2 grid grid-cols-1 gap-3 sm:grid-cols-2">
+                            <label className="label">Mat / Margin around artwork
+                              <select className="field mt-1" value={form.frame_margin_in || '2'} onChange={(event) => setForm((current) => applyFrameOuterCalculation(current, { frame_margin_in: event.target.value }))}>
+                                {FRAME_MARGIN_CHOICES.map((choice) => <option key={choice.value} value={choice.value}>{choice.label}</option>)}
+                                <option value="custom">Custom measured outer dimensions</option>
+                              </select>
+                            </label>
+                            <label className="label">Frame moulding width
+                              <select className="field mt-1" value={form.frame_border_in || '1'} onChange={(event) => setForm((current) => applyFrameOuterCalculation(current, { frame_border_in: event.target.value }))}>
+                                {FRAME_BORDER_CHOICES.map((choice) => <option key={choice.value} value={choice.value}>{choice.label}</option>)}
+                                <option value="custom">Custom measured outer dimensions</option>
+                              </select>
+                            </label>
                             <label className="label">Outer Framed Width (in)
-                              <input className="field mt-1" type="number" step="0.01" min="0" max="1000" value={form.framed_outer_width_in} onChange={(event) => setForm((current) => ({ ...current, framed_outer_width_in: event.target.value }))} placeholder="Enter outer width" />
+                              <input className="field mt-1" type="number" step="0.01" min="0" max="1000" value={form.framed_outer_width_in} onChange={(event) => setForm((current) => ({ ...current, frame_margin_in: 'custom', framed_outer_width_in: event.target.value }))} placeholder="Enter outer width" />
                             </label>
                             <label className="label">Outer Framed Height (in)
-                              <input className="field mt-1" type="number" step="0.01" min="0" max="1000" value={form.framed_outer_height_in} onChange={(event) => setForm((current) => ({ ...current, framed_outer_height_in: event.target.value }))} placeholder="Enter outer height" />
+                              <input className="field mt-1" type="number" step="0.01" min="0" max="1000" value={form.framed_outer_height_in} onChange={(event) => setForm((current) => ({ ...current, frame_margin_in: 'custom', framed_outer_height_in: event.target.value }))} placeholder="Enter outer height" />
                             </label>
-                            <button type="button" className="btn-secondary min-h-[42px] whitespace-normal text-xs" disabled={!getSuggestedFramedOuterDimensions(form.artwork_width_in, form.artwork_height_in)} onClick={() => {
-                              const suggested = getSuggestedFramedOuterDimensions(form.artwork_width_in, form.artwork_height_in);
-                              if (suggested) setForm((current) => ({ ...current, ...suggested }));
+                            <button type="button" className="btn-secondary min-h-[42px] whitespace-normal text-xs sm:col-span-2" disabled={!getSuggestedFramedOuterDimensions(form.artwork_width_in, form.artwork_height_in)} onClick={() => {
+                              const width = Number(form.artwork_width_in);
+                              const height = Number(form.artwork_height_in);
+                              const small = width <= 9 && height <= 12.5;
+                              setForm((current) => applyFrameOuterCalculation(current, { frame_margin_in: '2', frame_border_in: small ? '1' : '1.5' }));
                             }}>Auto-fill (+6 in A4 mat &amp; 1&quot; frame / +7 in canvas mat &amp; 1.5&quot; frame)</button>
                           </div>
-                          <small className="mt-2 block text-muted">Enter the complete outside dimensions of the framed artwork. Auto-fill uses +6 inches for artwork up to 9 × 12.5 inches, otherwise +7 inches.</small>
+                          <p className="mt-2 rounded-lg border border-[#B88746]/35 bg-white px-3 py-2 text-xs font-semibold leading-5 text-[#2F4239]">Artwork ({form.artwork_width_in || 'W'} × {form.artwork_height_in || 'H'} in) + Margin {form.frame_margin_in === 'custom' ? '(custom)' : `${form.frame_margin_in || '2'} in each side`} + Frame {form.frame_border_in === 'custom' ? '(custom)' : `${form.frame_border_in || '1'} in each side`} = Final Framed Size ({form.framed_outer_width_in || '—'} × {form.framed_outer_height_in || '—'} in) → Auto Shiprocket Carton &amp; Billable Weight</p>
+                          <small className="mt-2 block text-muted">Set the mat and moulding sizes to calculate the outer frame, or type tape-measured dimensions directly. Manual dimensions are preserved until an automatic option is selected.</small>
                         </section>}
                       </section>
 
@@ -2132,15 +2216,15 @@ export default function ArtistPage() {
                         <label className="label mt-3 block">Quick-select canvas board size
                           <select className="field mt-1" value={MARKET_CANVAS_SIZES.some(([width, height]) => Number(form.artwork_width_in) === width && Number(form.artwork_height_in) === height) ? `${form.artwork_width_in}x${form.artwork_height_in}` : 'custom'} onChange={(event) => {
                             const selected = MARKET_CANVAS_SIZES.find(([width, height]) => `${width}x${height}` === event.target.value);
-                            if (selected) setForm((current) => ({ ...current, artwork_width_in: String(selected[0]), artwork_height_in: String(selected[1]) }));
+                            if (selected) setForm((current) => applyFrameOuterCalculation(current, { artwork_width_in: String(selected[0]), artwork_height_in: String(selected[1]) }));
                           }}>
                             <option value="custom">Custom inches</option>
                             {MARKET_CANVAS_SIZES.map(([width, height]) => <option key={`${width}x${height}`} value={`${width}x${height}`}>{width} × {height} in{approximatePaperSizeLabel(width, height) ? ` · approx. ${approximatePaperSizeLabel(width, height)}` : ''}</option>)}
                           </select>
                         </label>
                         <div className="mt-3 grid grid-cols-2 gap-3">
-                          <label className="label">Width (in)<input className="field mt-1" type="number" min="0.1" max="1000" step="0.01" required value={form.artwork_width_in} onChange={(event) => setForm((current) => ({ ...current, artwork_width_in: event.target.value }))}/></label>
-                          <label className="label">Height (in)<input className="field mt-1" type="number" min="0.1" max="1000" step="0.01" required value={form.artwork_height_in} onChange={(event) => setForm((current) => ({ ...current, artwork_height_in: event.target.value }))}/></label>
+                          <label className="label">Width (in)<input className="field mt-1" type="number" min="0.1" max="1000" step="0.01" required value={form.artwork_width_in} onChange={(event) => setForm((current) => applyFrameOuterCalculation(current, { artwork_width_in: event.target.value }))}/></label>
+                          <label className="label">Height (in)<input className="field mt-1" type="number" min="0.1" max="1000" step="0.01" required value={form.artwork_height_in} onChange={(event) => setForm((current) => applyFrameOuterCalculation(current, { artwork_height_in: event.target.value }))}/></label>
                         </div>
                         {approximatePaperSizeLabel(form.artwork_width_in, form.artwork_height_in) && <p className="mt-2 text-[10px] font-medium text-[#2F4239]">Your entered dimensions are close to standard {approximatePaperSizeLabel(form.artwork_width_in, form.artwork_height_in)} paper size. The exact dimensions above remain unchanged.</p>}
                       </section>
@@ -2447,15 +2531,15 @@ export default function ArtistPage() {
                                     <label className="label sm:col-span-2">Quick-select canvas board size
                                       <select className="field mt-1" value={MARKET_CANVAS_SIZES.some(([width, height]) => Number(paintingEditForm.artwork_width_in) === width && Number(paintingEditForm.artwork_height_in) === height) ? `${paintingEditForm.artwork_width_in}x${paintingEditForm.artwork_height_in}` : 'custom'} onChange={(event) => {
                                         const selected = MARKET_CANVAS_SIZES.find(([width, height]) => `${width}x${height}` === event.target.value);
-                                        if (selected) setPaintingEditForm((current) => ({ ...current, artwork_width_in: String(selected[0]), artwork_height_in: String(selected[1]) }));
+                                        if (selected) setPaintingEditForm((current) => applyFrameOuterCalculation(current, { artwork_width_in: String(selected[0]), artwork_height_in: String(selected[1]) }));
                                       }}>
                                         <option value="custom">Custom inches</option>
                                         {MARKET_CANVAS_SIZES.map(([width, height]) => <option key={`${width}x${height}`} value={`${width}x${height}`}>{width} × {height} in{approximatePaperSizeLabel(width, height) ? ` · approx. ${approximatePaperSizeLabel(width, height)}` : ''}</option>)}
                                       </select>
                                     </label>
                                     <div className="grid grid-cols-2 gap-2 sm:col-span-2">
-                                      <label className="label">Width (in)<input className="field mt-1" type="number" min="0.1" max="1000" step="0.01" required value={paintingEditForm.artwork_width_in || ''} onChange={(event) => setPaintingEditForm((current) => ({ ...current, artwork_width_in: event.target.value }))}/></label>
-                                      <label className="label">Height (in)<input className="field mt-1" type="number" min="0.1" max="1000" step="0.01" required value={paintingEditForm.artwork_height_in || ''} onChange={(event) => setPaintingEditForm((current) => ({ ...current, artwork_height_in: event.target.value }))}/></label>
+                                      <label className="label">Width (in)<input className="field mt-1" type="number" min="0.1" max="1000" step="0.01" required value={paintingEditForm.artwork_width_in || ''} onChange={(event) => setPaintingEditForm((current) => applyFrameOuterCalculation(current, { artwork_width_in: event.target.value }))}/></label>
+                                      <label className="label">Height (in)<input className="field mt-1" type="number" min="0.1" max="1000" step="0.01" required value={paintingEditForm.artwork_height_in || ''} onChange={(event) => setPaintingEditForm((current) => applyFrameOuterCalculation(current, { artwork_height_in: event.target.value }))}/></label>
                                     </div>
                                     {approximatePaperSizeLabel(paintingEditForm.artwork_width_in, paintingEditForm.artwork_height_in) && <p className="text-[10px] font-medium text-[#2F4239] sm:col-span-2">These dimensions are close to standard {approximatePaperSizeLabel(paintingEditForm.artwork_width_in, paintingEditForm.artwork_height_in)} paper size. The exact dimensions remain unchanged.</p>}
 
@@ -2486,7 +2570,7 @@ export default function ArtistPage() {
                                     </label>
 
                                     <label className="label">Presentation &amp; delivery format
-                                      <select className="field mt-1" value={paintingEditForm.delivery_format || 'Stretched Canvas (Gallery-Wrapped, Unframed)'} onChange={(e) => setPaintingEditForm((current) => { const framedStatus = e.target.value === PAINTING_FRAMED_FORMAT ? 'Framed' : 'Unframed'; const packagingMethod = getDefaultPainterPackagingMethod({ framedStatus, deliveryFormat: e.target.value }); return { ...current, delivery_format: e.target.value, framed_status: framedStatus, packaging_method: packagingMethod, packaging_depth_in: String(getDefaultPainterPackagingDepth(packagingMethod)) }; })}>
+                                      <select className="field mt-1" value={paintingEditForm.delivery_format || 'Stretched Canvas (Gallery-Wrapped, Unframed)'} onChange={(e) => setPaintingEditForm((current) => { const framedStatus = e.target.value === PAINTING_FRAMED_FORMAT ? 'Framed' : 'Unframed'; const packagingMethod = getDefaultPainterPackagingMethod({ framedStatus, deliveryFormat: e.target.value }); const next = { ...current, delivery_format: e.target.value, framed_status: framedStatus, packaging_method: packagingMethod, packaging_depth_in: String(getDefaultPainterPackagingDepth(packagingMethod)) }; return framedStatus === 'Framed' ? applyFrameOuterCalculation(next) : next; })}>
                                         <option>Canvas Board</option>
                                         <option>Stretched Canvas (Gallery-Wrapped, Unframed)</option>
                                         <option>Framed Artwork (Canvas or Paper, Ready to Hang)</option>
@@ -2509,19 +2593,34 @@ export default function ArtistPage() {
                                     </div>
                                     {(paintingEditForm.framed_status === 'Framed' || hasFramedPresentation(paintingEditForm.presentation_options)) && <section className="rounded-xl border border-[#B88746]/55 bg-[#FAF7F1] p-3 sm:col-span-2">
                                       <p className="text-[10px] font-bold uppercase tracking-[.14em] text-[#51483F]">Outer framed dimensions</p>
-                                      <div className="mt-2 grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] sm:items-end">
+                                      <div className="mt-2 grid grid-cols-1 gap-3 sm:grid-cols-2">
+                                        <label className="label">Mat / Margin around artwork
+                                          <select className="field mt-1" value={paintingEditForm.frame_margin_in || '2'} onChange={(event) => setPaintingEditForm((current) => applyFrameOuterCalculation(current, { frame_margin_in: event.target.value }))}>
+                                            {FRAME_MARGIN_CHOICES.map((choice) => <option key={choice.value} value={choice.value}>{choice.label}</option>)}
+                                            <option value="custom">Custom measured outer dimensions</option>
+                                          </select>
+                                        </label>
+                                        <label className="label">Frame moulding width
+                                          <select className="field mt-1" value={paintingEditForm.frame_border_in || '1'} onChange={(event) => setPaintingEditForm((current) => applyFrameOuterCalculation(current, { frame_border_in: event.target.value }))}>
+                                            {FRAME_BORDER_CHOICES.map((choice) => <option key={choice.value} value={choice.value}>{choice.label}</option>)}
+                                            <option value="custom">Custom measured outer dimensions</option>
+                                          </select>
+                                        </label>
                                         <label className="label">Outer Framed Width (in)
-                                          <input className="field mt-1" type="number" step="0.01" min="0" max="1000" value={paintingEditForm.framed_outer_width_in || ''} onChange={(event) => setPaintingEditForm((current) => ({ ...current, framed_outer_width_in: event.target.value }))} placeholder="Enter outer width" />
+                                          <input className="field mt-1" type="number" step="0.01" min="0" max="1000" value={paintingEditForm.framed_outer_width_in || ''} onChange={(event) => setPaintingEditForm((current) => ({ ...current, frame_margin_in: 'custom', framed_outer_width_in: event.target.value }))} placeholder="Enter outer width" />
                                         </label>
                                         <label className="label">Outer Framed Height (in)
-                                          <input className="field mt-1" type="number" step="0.01" min="0" max="1000" value={paintingEditForm.framed_outer_height_in || ''} onChange={(event) => setPaintingEditForm((current) => ({ ...current, framed_outer_height_in: event.target.value }))} placeholder="Enter outer height" />
+                                          <input className="field mt-1" type="number" step="0.01" min="0" max="1000" value={paintingEditForm.framed_outer_height_in || ''} onChange={(event) => setPaintingEditForm((current) => ({ ...current, frame_margin_in: 'custom', framed_outer_height_in: event.target.value }))} placeholder="Enter outer height" />
                                         </label>
-                                        <button type="button" className="btn-secondary min-h-[42px] whitespace-normal text-xs" disabled={!getSuggestedFramedOuterDimensions(paintingEditForm.artwork_width_in, paintingEditForm.artwork_height_in)} onClick={() => {
-                                          const suggested = getSuggestedFramedOuterDimensions(paintingEditForm.artwork_width_in, paintingEditForm.artwork_height_in);
-                                          if (suggested) setPaintingEditForm((current) => ({ ...current, ...suggested }));
+                                        <button type="button" className="btn-secondary min-h-[42px] whitespace-normal text-xs sm:col-span-2" disabled={!getSuggestedFramedOuterDimensions(paintingEditForm.artwork_width_in, paintingEditForm.artwork_height_in)} onClick={() => {
+                                          const width = Number(paintingEditForm.artwork_width_in);
+                                          const height = Number(paintingEditForm.artwork_height_in);
+                                          const small = width <= 9 && height <= 12.5;
+                                          setPaintingEditForm((current) => applyFrameOuterCalculation(current, { frame_margin_in: '2', frame_border_in: small ? '1' : '1.5' }));
                                         }}>Auto-fill (+6 in A4 mat &amp; 1&quot; frame / +7 in canvas mat &amp; 1.5&quot; frame)</button>
                                       </div>
-                                      <small className="mt-2 block text-muted">Enter the complete outside dimensions of the framed artwork. Auto-fill uses +6 inches for artwork up to 9 × 12.5 inches, otherwise +7 inches.</small>
+                                      <p className="mt-2 rounded-lg border border-[#B88746]/35 bg-white px-3 py-2 text-xs font-semibold leading-5 text-[#2F4239]">Artwork ({paintingEditForm.artwork_width_in || 'W'} × {paintingEditForm.artwork_height_in || 'H'} in) + Margin {paintingEditForm.frame_margin_in === 'custom' ? '(custom)' : `${paintingEditForm.frame_margin_in || '2'} in each side`} + Frame {paintingEditForm.frame_border_in === 'custom' ? '(custom)' : `${paintingEditForm.frame_border_in || '1'} in each side`} = Final Framed Size ({paintingEditForm.framed_outer_width_in || '—'} × {paintingEditForm.framed_outer_height_in || '—'} in) → Auto Shiprocket Carton &amp; Billable Weight</p>
+                                      <small className="mt-2 block text-muted">Saved tape-measured outer dimensions remain unchanged when a legacy custom size is detected. Choose a margin or frame value to switch back to calculated dimensions.</small>
                                     </section>}
                                     {artist?.creator_role !== 'Photographer' && <section className="rounded-xl border border-[#D5C5AA] bg-[#FAF7F1] p-3 sm:col-span-2">
                                       <p className="text-[10px] font-bold uppercase tracking-wider text-[#51483F]">Packaging method &amp; courier parcel calculation</p>

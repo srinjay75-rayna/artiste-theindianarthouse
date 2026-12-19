@@ -30,7 +30,7 @@ export async function GET(request) {
     const shipmentsByOrder = new Map();
     if (orderIds.length) {
       const { data: shipments, error: shipmentError } = await supabase.from('order_shipments')
-        .select('id,order_id,artist_name,courier_id,courier_name,shiprocket_order_id,shiprocket_shipment_id,awb_code,shipping_label_url,packed_at,fulfillment_status,pickup_scheduled_date,edd,pickup_requested_at,shipment_status,shipment_note,tracking_status,tracking_history,latest_scan_location,latest_scan_at,delivery_executive_name,delivery_executive_phone,dispatch_note,pickup_contact_name,pickup_phone,pickup_address,pickup_landmark,pickup_locality,pickup_city,pickup_state,pickup_pincode,pickup_location,pickup_instructions,customer_picked_up_at,host_handed_over_at,created_at')
+        .select('id,order_id,artist_name,dispatch_type,shipping_amount,items,courier_id,courier_name,shiprocket_order_id,shiprocket_shipment_id,awb_code,shipping_label_url,packed_at,fulfillment_status,pickup_scheduled_date,edd,pickup_requested_at,pickup_operation_status,shipment_creation_status,shipment_status,shipment_note,tracking_status,tracking_history,latest_scan_location,latest_scan_at,delivery_executive_name,delivery_executive_phone,dispatch_note,pickup_contact_name,pickup_phone,pickup_address,pickup_landmark,pickup_locality,pickup_city,pickup_state,pickup_pincode,pickup_location,pickup_instructions,customer_picked_up_at,host_handed_over_at,created_at')
         .in('order_id', orderIds).order('group_index', { ascending: true });
       if (shipmentError) throw shipmentError;
       const paidOrderIds = new Set(orders.filter((row) => String(row.status || '').toLowerCase() === 'paid').map((row) => row.id));
@@ -40,6 +40,20 @@ export async function GET(request) {
         rows.push({
           id: shipment.id,
           artist_name: shipment.artist_name,
+          dispatch_type: shipment.dispatch_type || 'artist',
+          shipping_amount: Number(shipment.shipping_amount || 0),
+          items: Array.isArray(shipment.items) ? shipment.items.map((item) => ({
+            id: item.id || item.painting_id || '',
+            title: item.title || item.painting_title || 'Artwork',
+            price: item.price ?? 0,
+            category: item.category || '',
+            creator_role: item.creator_role || '',
+            print_lab_managed: item.print_lab_managed === true,
+            edition_grade: item.edition_grade ?? null,
+            edition_grade_name: item.edition_grade_name || '',
+            edition_size: item.edition_size || '',
+            framed_status: item.framed_status || 'Unframed',
+          })) : [],
           courier_id: showCollectionDetails ? shipment.courier_id : null,
           courier_name: shipment.courier_name,
           shiprocket_order_id: shipment.shiprocket_order_id,
@@ -51,6 +65,8 @@ export async function GET(request) {
           pickup_scheduled_date: shipment.pickup_scheduled_date,
           edd: shipment.edd,
           pickup_requested_at: shipment.pickup_requested_at,
+          pickup_operation_status: shipment.pickup_operation_status,
+          shipment_creation_status: shipment.shipment_creation_status,
           shipment_status: shipment.shipment_status,
           shipment_note: shipment.shipment_note,
           tracking_status: shipment.tracking_status,

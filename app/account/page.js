@@ -148,6 +148,8 @@ function isPrePackingRecord(record = {}) {
     || record.pickup_requested_at
   ) return false;
 
+  if (['submitting', 'uncertain'].includes(String(record.shipment_creation_status || '').trim().toLowerCase())) return false;
+
   const operationalState = [
     record.shipment_status,
     record.tracking_status,
@@ -157,7 +159,7 @@ function isPrePackingRecord(record = {}) {
   const pickupOperation = String(record.pickup_operation_status || '').trim().toLowerCase();
   if (['awb_assigning', 'awb_assigned', 'pickup_submitting', 'uncertain', 'pickup_scheduled'].includes(pickupOperation)) return false;
 
-  return !/(?:pickup[_ ]+(?:scheduled|generated)|awb[_ ]+(?:assigning|assigned)|packed|shipped|in[_ ]transit|out[_ ]for[_ ]delivery|delivered|collection[_ ]+completed)/i.test(operationalState);
+  return !/(?:cancellation[_ ]+processing|pickup[_ ]+(?:scheduled|generated)|awb[_ ]+(?:assigning|assigned)|packed|shipped|in[_ ]transit|out[_ ]for[_ ]delivery|delivered|collection[_ ]+completed)/i.test(operationalState);
 }
 
 const PHOTOGRAPHY_CANCELLATION_WINDOW_MS = 2 * 60 * 60 * 1000;
@@ -217,6 +219,31 @@ function canCancelOrder(order = {}) {
   return shipments.length
     ? shipments.every((shipment) => isEligiblePrePackingRecord(shipment))
     : isEligiblePrePackingRecord(order);
+}
+
+function isPhotographyShipment(shipment = {}) {
+  if (String(shipment.dispatch_type || '').trim().toLowerCase() === 'print_lab') return true;
+  return (Array.isArray(shipment.items) ? shipment.items : []).some((item) => {
+    const category = String(item?.category || '').trim().toLowerCase();
+    const editionGrade = item?.edition_grade !== undefined && item?.edition_grade !== null && String(item.edition_grade).trim() !== '';
+    return category.includes('photography')
+      || String(item?.creator_role || '').trim().toLowerCase() === 'photographer'
+      || item?.print_lab_managed === true
+      || editionGrade;
+  });
+}
+
+function canCancelShipment(order = {}, shipment = {}) {
+  const shipmentItems = Array.isArray(shipment.items) ? shipment.items : [];
+  if (!shipmentItems.length || shipmentItems.some((item) => !String(item?.id || item?.painting_id || '').trim())) return false;
+  if (String(order.status || '').trim().toLowerCase() !== 'paid') return false;
+  if (['cancelled', 'canceled'].includes(String(order.fulfillment_status || '').trim().toLowerCase())) return false;
+  if (['cancelled', 'canceled'].includes(String(shipment.fulfillment_status || '').trim().toLowerCase())) return false;
+  if (['cancelled', 'canceled', 'cancelled by customer', 'cancelled by collector'].includes(String(shipment.shipment_status || '').trim().toLowerCase())) return false;
+
+  const isPhotography = isPhotographyShipment(shipment);
+  if (!isWithinOrderCancellationWindow(order, isPhotography)) return false;
+  return isPhotography ? isPrePackingRecord(shipment) : isOriginalPaintingAwaitingPackingRecord(shipment);
 }
 
 function customerShipmentStatus(shipment = {}) {
@@ -448,42 +475,62 @@ export default function AccountPage() {
     }
   }
 
-  async function cancelOrder(order) {
+  async function cancelOrder(order, shipment = null) {
     const orderId = String(order?.id || '').trim();
-    if (!orderId || cancelBusyId || !canCancelOrder(order)) return;
+    const shipmentId = String(shipment?.id || '').trim();
+    const busyKey = shipmentId || orderId;
+    if (!orderId || cancelBusyId || (shipment ? !canCancelShipment(order, shipment) : !canCancelOrder(order))) return;
 
-    const confirmed = window.confirm(
-      'Cancel this order before packing? Your full payment will be refunded automatically to your original payment method within 5–7 business days, and the artwork will return to gallery inventory.'
-    );
+    const isPhotography = shipment ? isPhotographyShipment(shipment) : orderContainsFineArtPhotography(order);
+    const confirmed = window.confirm(shipment
+      ? `Cancel this ${isPhotography ? 'Fine-Art Photography' : 'Original Painting'} shipment before packing? Only this shipment will be cancelled. Its artwork price and allocated shipping amount will be refunded to your original payment method within 5–7 business days; any other active shipment in this order will remain unchanged.`
+      : 'Cancel this order before packing? Your full payment will be refunded automatically to your original payment method within 5–7 business days, and the artwork will return to gallery inventory.');
     if (!confirmed) return;
 
-    setCancelBusyId(orderId);
+    setCancelBusyId(busyKey);
     setError('');
     setNotice('');
     try {
       const response = await portalFetch('/api/orders/cancel', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ orderId }),
+        body: JSON.stringify({ orderId, ...(shipmentId ? { shipmentId } : {}) }),
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error || 'Could not cancel this order.');
 
       const cancelledAt = data.cancelled_at || new Date().toISOString();
-      setOrders((current) => current.map((row) => String(row.id) === orderId ? {
-        ...row,
-        status: 'cancelled',
-        fulfillment_status: 'cancelled',
-        shipment_status: 'Cancelled by Customer',
-        cancelled_at: cancelledAt,
-        shipments: (Array.isArray(row.shipments) ? row.shipments : []).map((shipment) => ({
-          ...shipment,
-          fulfillment_status: 'cancelled',
-          shipment_status: 'Cancelled by Customer',
-          shipment_note: 'Cancelled by customer prior to packing; full refund initiated.',
-        })),
-      } : row));
-      setNotice(data.message || 'Your order is cancelled. The full refund has been initiated to your original payment method.');
+      const cancelledShipmentIds = new Set((Array.isArray(data.cancelled_shipment_ids) ? data.cancelled_shipment_ids : (shipmentId ? [shipmentId] : [])).map(String));
+      const cancelledItemIds = new Set((Array.isArray(data.cancelled_item_ids) ? data.cancelled_item_ids : []).map(String));
+      setOrders((current) => current.map((row) => {
+        if (String(row.id) !== orderId) return row;
+        const isWholeOrderCancelled = Boolean(data.order_cancelled) || (!shipmentId && !Array.isArray(data.cancelled_shipment_ids));
+        const tagItems = (items) => (Array.isArray(items) ? items : []).map((item) => {
+          const itemId = String(item?.id || item?.painting_id || '');
+          return cancelledItemIds.has(itemId) ? { ...item, cancelled_at: cancelledAt, refund_id: data.refund_id || item.refund_id || '' } : item;
+        });
+        return {
+          ...row,
+          status: isWholeOrderCancelled ? 'cancelled' : row.status,
+          fulfillment_status: isWholeOrderCancelled ? 'cancelled' : row.fulfillment_status,
+          shipment_status: isWholeOrderCancelled ? 'Cancelled by Customer' : 'Partially Cancelled',
+          cancelled_at: isWholeOrderCancelled ? cancelledAt : row.cancelled_at,
+          items: tagItems(row.items),
+          shipments: (Array.isArray(row.shipments) ? row.shipments : []).map((currentShipment) => {
+            if (!cancelledShipmentIds.has(String(currentShipment.id))) return currentShipment;
+            return {
+              ...currentShipment,
+              fulfillment_status: 'cancelled',
+              shipment_status: 'Cancelled by Customer',
+              shipment_note: 'Cancelled by customer before packing; refund initiated.',
+              cancelled_at: cancelledAt,
+              refund_id: data.refund_id || currentShipment.refund_id || '',
+              items: tagItems(currentShipment.items),
+            };
+          }),
+        };
+      }));
+      setNotice(data.message || (data.order_cancelled ? 'Your order has been cancelled and the full remaining refund initiated.' : 'The selected shipment has been cancelled and its refund has been initiated. Other shipments remain active.'));
     } catch (cancelError) {
       setError(cancelError.message || 'Could not cancel this order.');
     } finally {
@@ -587,6 +634,8 @@ export default function AccountPage() {
     );
   }
 
+  const visibleOrders = orders.filter((order) => ['paid', 'cancelled', 'canceled', 'refunded'].includes(String(order.status || '').trim().toLowerCase()));
+
   return (
     <main className="paper-grain min-h-screen px-5 py-8 md:px-10">
       <div className="mx-auto max-w-6xl">
@@ -677,9 +726,7 @@ export default function AccountPage() {
 
             {tab === 'Existing Orders & Tracking' ? (
               <section id="orders" className="mt-5 grid scroll-mt-28 gap-4">
-                {orders
-                  .filter((order) => ['paid', 'cancelled', 'canceled', 'refunded'].includes(String(order.status || '').trim().toLowerCase()))
-                  .map((order) => (
+                {visibleOrders.map((order) => (
                   <article
                     key={order.id}
                     className="rounded-2xl border border-[#D5C5AA] bg-[#F9F4EA] p-5"
@@ -704,7 +751,9 @@ export default function AccountPage() {
                         <span className="pill">
                           {String(order.status || '').toLowerCase() === 'cancelled'
                             ? 'Cancelled — Full Refund Initiated'
-                            : (order.status || 'Pending')}
+                            : (String(order.shipment_status || '').toLowerCase() === 'partially cancelled'
+                              ? 'Partially Cancelled — Other Shipments Active'
+                              : (order.status || 'Pending'))}
                         </span>
 
                         {String(order.status || '').toLowerCase() === 'paid' ? (
@@ -718,7 +767,7 @@ export default function AccountPage() {
                               <FileText size={14} />
                               Download Bill of Supply ({order.bill_number || 'serial number pending'})
                             </a>
-                            {canCancelOrder(order) && (
+                            {!order.shipments?.length && canCancelOrder(order) && (
                               <button
                                 type="button"
                                 onClick={() => cancelOrder(order)}
@@ -768,7 +817,9 @@ export default function AccountPage() {
                               key={`${shipment.shiprocket_shipment_id || shipment.awb_code || index}`}
                               className="rounded-xl bg-[#F9F4EA] p-3 text-xs leading-5"
                             >
-                              <p>Courier Partner: <b>{shipment.courier_name || 'Courier being assigned'}</b></p>
+                              <p className="font-semibold text-[#2F4239]">{(Array.isArray(shipment.items) ? shipment.items : []).map((item) => item.title || 'Artwork').join(' · ') || 'Artwork shipment'}</p>
+                              <span className="mt-1 inline-flex rounded-full border border-[#B88746]/45 bg-white px-2 py-1 text-[9px] font-bold uppercase tracking-wider text-[#51483F]">{isPhotographyShipment(shipment) ? 'Fine-Art Photography · 2h Cancel Window' : 'Original Painting · 24h Cancel Window'}</span>
+                              <p className="mt-2">Courier Partner: <b>{shipment.courier_name || 'Courier being assigned'}</b></p>
 
                               <p>
                                 AWB Tracking Number:{' '}
@@ -795,7 +846,10 @@ export default function AccountPage() {
                                   ))}</ol> : <p className="mt-2 text-xs text-muted">Shiprocket has not supplied scan events for this shipment yet.</p>}
                                 </details>
                               )}
-                              {isActivePaidOrder(order) && !isLocalCollection(shipment) && <button type="button" onClick={() => refreshLiveTracking(order, shipment)} disabled={trackingSyncBusyId === String(shipment.id || order.id)} className="mt-2 inline-flex items-center gap-2 rounded-full border border-[#B88746] bg-white px-3 py-2 text-[10px] font-bold uppercase tracking-wider text-[#2F4239] disabled:opacity-50">{trackingSyncBusyId === String(shipment.id || order.id) ? <><RefreshCw size={12} className="animate-spin"/> Refreshing…</> : <><RefreshCw size={12}/> Refresh Live Tracking</>}</button>}
+                              <div className="mt-2 flex flex-wrap gap-2">
+                                {isActivePaidOrder(order) && !isLocalCollection(shipment) && <button type="button" onClick={() => refreshLiveTracking(order, shipment)} disabled={trackingSyncBusyId === String(shipment.id || order.id)} className="inline-flex items-center gap-2 rounded-full border border-[#B88746] bg-white px-3 py-2 text-[10px] font-bold uppercase tracking-wider text-[#2F4239] disabled:opacity-50">{trackingSyncBusyId === String(shipment.id || order.id) ? <><RefreshCw size={12} className="animate-spin"/> Refreshing…</> : <><RefreshCw size={12}/> Refresh Live Tracking</>}</button>}
+                                {canCancelShipment(order, shipment) && <button type="button" onClick={() => cancelOrder(order, shipment)} disabled={Boolean(cancelBusyId)} className="inline-flex items-center gap-2 rounded-full border border-[#A64D3A] bg-white px-3 py-2 text-[10px] font-bold uppercase tracking-wider text-[#8A332A] disabled:opacity-50">{cancelBusyId === String(shipment.id) ? <><RefreshCw size={12} className="animate-spin"/> Cancelling…</> : <><XCircle size={12}/> {isPhotographyShipment(shipment) ? 'Cancel Photography' : 'Cancel Painting'}</>}</button>}
+                              </div>
 
                               {Number(shipment.courier_id) === -102 && ['Studio pickup selected', 'Studio collection completed'].includes(shipment.shipment_status) && (
                                 <div className="mt-2 rounded-lg border border-[#D5C5AA] bg-white/70 p-2">
@@ -847,7 +901,7 @@ export default function AccountPage() {
                   </article>
                 ))}
 
-                {!orders.filter((order) => ['paid', 'cancelled', 'canceled', 'refunded'].includes(String(order.status || '').trim().toLowerCase())).length && (
+                {!visibleOrders.length && (
                   <div className="rounded-2xl border border-dashed border-[#cfc2b1] p-12 text-center">
                     <PackageCheck className="mx-auto text-clay" size={28} />
 
