@@ -5,7 +5,7 @@ import { getUserFromRequest } from '@/lib/auth-server';
 import { isArtistFoundingApproved } from '@/lib/artist-approval';
 import { calculatePhotographyGrade, validateGradeOneArtistFee } from '@/lib/pricingEngine';
 import { PAINTING_DELIVERY_FORMATS, validateArtistVideoUrls, validatePaintingPresentationOptions } from '@/lib/artist-presentation';
-import { calculatePainterParcel, getDefaultPainterPackagingDepth, getDefaultPainterPackagingMethod } from '@/lib/painter-packaging';
+import { calculatePainterParcel, getDefaultPainterPackagingDepth, getDefaultPainterPackagingMethod, resolveFramedOuterDimensions } from '@/lib/painter-packaging';
 import { enrichPhotographyInventory } from '@/lib/photography-inventory';
 
 export const runtime = 'nodejs';
@@ -215,25 +215,35 @@ export async function POST(request) {
       numeric.artwork_height_cm = Number((artworkHeightIn * 2.54).toFixed(2));
       numeric.price = Number(body.price);
       if (!Number.isFinite(numeric.price) || numeric.price <= 0 || numeric.price > 100000000) return NextResponse.json({ error: 'Artwork price must be a positive number.' }, { status: 400 });
-      const framedOptionExists = presentationOptions.options.some((option) => option.key === 'framed');
-      const outerFramedWidthIn = body.framed_outer_width_in ?? body.presentation_options?.framed_outer_width_in;
-      const outerFramedHeightIn = body.framed_outer_height_in ?? body.presentation_options?.framed_outer_height_in;
-      if (framedOptionExists && (![outerFramedWidthIn, outerFramedHeightIn].every((value) => value !== '' && value !== null && value !== undefined && Number.isFinite(Number(value)) && Number(value) > 0 && Number(value) <= 1000))) {
-        return NextResponse.json({ error: 'Enter positive Outer Framed Width (in) and Outer Framed Height (in) for the framed presentation.' }, { status: 400 });
-      }
-      const isFramedListing = framedStatus === 'Framed';
-      const packagingMethod = isFramedListing
+      const framedOptionExists = presentationOptions.options.some((option) => option.key === 'framed' || option.framed_status === 'Framed');
+      const framedRequired = framedStatus === 'Framed' || framedOptionExists;
+      const outerDimensions = framedRequired ? resolveFramedOuterDimensions({
+        artwork_width_in: artworkWidthIn,
+        artwork_height_in: artworkHeightIn,
+        framed_outer_width_in: body.framed_outer_width_in,
+        framed_outer_height_in: body.framed_outer_height_in,
+        presentation_options: body.presentation_options,
+      }) : { framed_outer_width_in: null, framed_outer_height_in: null };
+      const outerFramedWidthIn = outerDimensions.framed_outer_width_in;
+      const outerFramedHeightIn = outerDimensions.framed_outer_height_in;
+      const packagingMethod = framedStatus === 'Framed'
         ? 'reinforced_framed_box'
         : String(body.packaging_method || body.presentation_options?.packaging_method || getDefaultPainterPackagingMethod({ framedStatus, deliveryFormat }));
       const packagingDepth = packagingMethod === 'heavy_duty_rolled_tube'
         ? null
-        : (body.packaging_depth_in ?? body.presentation_options?.packaging_depth_in ?? getDefaultPainterPackagingDepth(packagingMethod));
+        : (framedStatus === 'Framed' ? 2.2 : (body.packaging_depth_in ?? body.presentation_options?.packaging_depth_in ?? getDefaultPainterPackagingDepth(packagingMethod)));
+      const manualPackedWeightKg = body.manual_packed_weight_kg ?? body.presentation_options?.manual_packed_weight_kg ?? null;
+      const manualPackedDimensionsCm = {
+        length_cm: body.manual_packed_length_cm ?? body.presentation_options?.manual_packed_length_cm ?? null,
+        breadth_cm: body.manual_packed_breadth_cm ?? body.presentation_options?.manual_packed_breadth_cm ?? null,
+        height_cm: body.manual_packed_height_cm ?? body.presentation_options?.manual_packed_height_cm ?? null,
+      };
       try {
         const parcel = calculatePainterParcel({
           artworkWidthIn, artworkHeightIn, framedStatus, outerFramedWidthIn, outerFramedHeightIn,
-          packagingMethod, packagingDepthIn: packagingDepth,
+          packagingMethod, packagingDepthIn: packagingDepth, manualPackedWeightKg, manualPackedDimensionsCm,
         });
-        const framedParcel = framedOptionExists ? calculatePainterParcel({
+        const framedParcel = framedRequired ? calculatePainterParcel({
           artworkWidthIn, artworkHeightIn, framedStatus: 'Framed', outerFramedWidthIn, outerFramedHeightIn,
           packagingMethod: 'reinforced_framed_box', packagingDepthIn: 2.2,
         }) : null;
@@ -243,19 +253,25 @@ export async function POST(request) {
         numeric.height_cm = parcel.height_cm;
         presentationOptions = {
           ...presentationOptions,
+          ...outerDimensions,
           self_packing_cost: Number(presentationOptions.self_packing_cost),
           packaging_method: parcel.packaging_method,
           packaging_method_label: parcel.packaging_method_label,
           packaging_depth_in: parcel.packaging_depth_in,
-          manual_packed_weight_kg: null,
+          manual_packed_weight_kg: parcel.manual_packed_weight_kg,
+          manual_packed_length_cm: parcel.manual_packed_length_cm,
+          manual_packed_breadth_cm: parcel.manual_packed_breadth_cm,
+          manual_packed_height_cm: parcel.manual_packed_height_cm,
+          manual_packed_for_key: String(body.presentation_options?.manual_packed_for_key || presentationOptions.default_key || (framedStatus === 'Framed' ? 'framed' : 'unframed')).toLowerCase(),
+          dimensions_basis: parcel.dimensions_basis,
           volumetric_weight_kg: parcel.volumetric_weight_kg,
           billable_weight_kg: parcel.billable_weight_kg,
           dead_weight_kg: parcel.dead_weight_kg,
           weight_basis: parcel.weight_basis,
-          framed_outer_width_in: framedOptionExists ? Number(outerFramedWidthIn) : null,
-          framed_outer_height_in: framedOptionExists ? Number(outerFramedHeightIn) : null,
-          framed_packaging_method: framedOptionExists ? 'reinforced_framed_box' : null,
-          framed_packaging_depth_in: framedOptionExists ? 2.2 : null,
+          framed_outer_width_in: framedRequired ? Number(outerFramedWidthIn) : null,
+          framed_outer_height_in: framedRequired ? Number(outerFramedHeightIn) : null,
+          framed_packaging_method: framedRequired ? 'reinforced_framed_box' : null,
+          framed_packaging_depth_in: framedRequired ? 2.2 : null,
           framed_parcel_preview: framedParcel ? { length_cm: framedParcel.length_cm, breadth_cm: framedParcel.breadth_cm, height_cm: framedParcel.height_cm, dead_weight_kg: framedParcel.dead_weight_kg, billable_weight_kg: framedParcel.billable_weight_kg } : null,
         };
       } catch (packagingError) { return NextResponse.json({ error: packagingError.message }, { status: 400 }); }

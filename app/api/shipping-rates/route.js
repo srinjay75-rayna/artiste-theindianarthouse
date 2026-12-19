@@ -198,6 +198,7 @@ export async function POST(request) {
             framed_status: selectedPresentation.framed_status,
             delivery_format: selectedPresentation.delivery_format,
             delivery_format_other: selectedPresentation.delivery_format_other,
+            presentation_key: selectedPresentation.key,
           } : {}),
         };
         const parcel = calculatePainterShipmentParcel(parcelSource);
