@@ -164,7 +164,7 @@ function isPrePackingRecord(record = {}) {
   const pickupOperation = String(record.pickup_operation_status || '').trim().toLowerCase();
   if (['awb_assigning', 'awb_assigned', 'pickup_submitting', 'uncertain', 'pickup_scheduled'].includes(pickupOperation)) return false;
 
-  return !/(?:pickup[_ ]+(?:scheduled|generated)|awb[_ ]+(?:assigning|assigned)|packed|shipped|in[_ ]transit|out[_ ]for[_ ]delivery|delivered|in[_ ]production|collection[_ ]+completed)/i.test(operationalState);
+  return !/(?:pickup[_ ]+(?:scheduled|generated)|awb[_ ]+(?:assigning|assigned)|packed|shipped|in[_ ]transit|out[_ ]for[_ ]delivery|delivered|collection[_ ]+completed)/i.test(operationalState);
 }
 
 function canCancelOrder(order = {}) {
