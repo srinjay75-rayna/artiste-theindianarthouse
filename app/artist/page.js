@@ -2100,7 +2100,6 @@ export default function ArtistPage() {
                       </section>
 
 
-
                       {/* LISTING PRICE */}
 
                       {form.presentation_mode !== 'both' && <label className="label">
@@ -2680,10 +2679,23 @@ export default function ArtistPage() {
                                           step="0.01"
                                           required
                                           value={paintingEditForm.price || ''}
-                                          onChange={(e) => setPaintingEditForm((current) => ({
-                                            ...current,
-                                            price: e.target.value,
-                                          }))}
+                                          onChange={(e) => setPaintingEditForm((current) => {
+                                            const nextPrice = e.target.value;
+                                            const nextPresentation = current.presentation_options && Array.isArray(current.presentation_options.options)
+                                              ? {
+                                                  ...current.presentation_options,
+                                                  options: current.presentation_options.options.map((entry) => ({
+                                                    ...entry,
+                                                    price: nextPrice,
+                                                  })),
+                                                }
+                                              : current.presentation_options;
+                                            return {
+                                              ...current,
+                                              price: nextPrice,
+                                              presentation_options: nextPresentation,
+                                            };
+                                          })}
                                         />
                                       </label>
                                     )}
