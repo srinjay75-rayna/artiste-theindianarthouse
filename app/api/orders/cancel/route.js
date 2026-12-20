@@ -376,64 +376,6 @@ async function sendCancellationNotices(supabase, order, email, refundId) {
   return true;
 }
 
-function inventoryItemsForOrder(order = {}, shipments = []) {
-  const byId = new Map();
-  const rows = [
-    ...(Array.isArray(order.items) ? order.items : []),
-    ...(Array.isArray(shipments) ? shipments.flatMap((shipment) => Array.isArray(shipment.items) ? shipment.items : []) : []),
-  ];
-
-  for (const item of rows) {
-    const id = clean(item?.id || item?.painting_id);
-    if (id) byId.set(id, { ...(byId.get(id) || {}), ...item, id });
-  }
-
-  if (!byId.size && order.painting_id) {
-    const id = clean(order.painting_id);
-    byId.set(id, {
-      id,
-      category: order.category,
-      medium: order.medium,
-      creator_role: order.creator_role,
-      print_lab_managed: order.print_lab_managed,
-      edition_grade: order.edition_grade,
-    });
-  }
-  return [...byId.values()];
-}
-
-async function restoreOriginalPaintingStock(supabase, order, shipments) {
-  const items = inventoryItemsForOrder(order, shipments);
-  const ids = items.map((item) => clean(item.id)).filter(Boolean);
-  if (!ids.length) return;
-
-  const { data: catalogueRows, error: catalogueError } = await supabase.from('paintings')
-    .select('id,category,medium,print_lab_managed')
-    .in('id', ids);
-  if (catalogueError) throw catalogueError;
-
-  const catalogueById = new Map((catalogueRows || []).map((row) => [clean(row.id), row]));
-  const originalIds = items.filter((item) => {
-    const catalogue = catalogueById.get(clean(item.id)) || {};
-    const category = lower(item.category || catalogue.category);
-    const medium = lower(item.medium || catalogue.medium);
-    const isPhotography = category.includes('photography')
-      || medium.includes('photography')
-      || lower(item.creator_role) === 'photographer'
-      || Boolean(item.print_lab_managed || catalogue.print_lab_managed)
-      || Number(item.edition_grade || 0) >= 1;
-    return !isPhotography;
-  }).map((item) => clean(item.id));
-
-  if (!originalIds.length) return;
-  const { error } = await supabase.from('paintings').update({
-    is_sold: false,
-    stock_quantity: 1,
-    updated_at: new Date().toISOString(),
-  }).in('id', originalIds);
-  if (error) throw error;
-}
-
 async function cancelShiprocketDraftsBestEffort(order, shipments) {
   const ids = collectShiprocketDraftIds(order, shipments);
   if (!ids.length) return;
@@ -588,7 +530,6 @@ async function restoreGradeFivePhotographyPaintingStock(supabase, items = []) {
   const { error } = await supabase.from('paintings').update({
     is_sold: false,
     stock_quantity: 1,
-    updated_at: new Date().toISOString(),
   }).in('id', ids);
   if (error) throw error;
 }
@@ -839,7 +780,6 @@ async function cancelShipmentLevelOrder({ supabase, order, shipments, user, ship
   }
   const cancelledItems = targetShipments.flatMap((shipment) => Array.isArray(shipment.items) ? shipment.items : []);
   const photographyItems = cancelledItems.filter((item) => isPhotographyOrderItem(item));
-  const originalPaintingItems = cancelledItems.filter((item) => !isPhotographyOrderItem(item));
 
   if (photographyItems.length) {
     try {
@@ -863,22 +803,6 @@ async function cancelShipmentLevelOrder({ supabase, order, shipments, user, ship
     }
   }
 
-  if (originalPaintingItems.length) {
-    try {
-      const paintingShipments = targetShipments.map((shipment) => ({
-        ...shipment,
-        items: (shipment.items || []).filter((item) => !isPhotographyOrderItem(item)),
-      })).filter((shipment) => shipment.items.length);
-      await restoreOriginalPaintingStock(
-        supabase,
-        { ...order, items: originalPaintingItems },
-        paintingShipments,
-      );
-    } catch (stockError) {
-      inventoryWarning = [inventoryWarning, 'Original painting stock restoration needs a refresh.'].filter(Boolean).join(' ');
-      console.error('Original painting stock restoration needs refresh after shipment cancellation:', stockError?.message || stockError);
-    }
-  }
 
   const { data: latestOrder } = await supabase.from('orders').select('*').eq('id', order.id).maybeSingle();
   const finalOrder = latestOrder || { ...order, status: finalized.order_cancelled ? 'cancelled' : 'paid' };
@@ -1074,12 +998,6 @@ export async function POST(request) {
         console.error('Photography Grade I–IV stock projection needs repair after cancellation:', stockError?.message || stockError);
       }
 
-      try {
-        await restoreOriginalPaintingStock(supabase, restoredOrder, shipments || []);
-      } catch (stockError) {
-        inventoryWarning = [inventoryWarning, 'Original painting stock projection needs a refresh.'].filter(Boolean).join(' ');
-        console.error('Original painting stock restoration needs repair after cancellation:', stockError?.message || stockError);
-      }
     }
 
     const cancellationReason = refundStorage.dedicatedRefundColumn
