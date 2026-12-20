@@ -404,6 +404,7 @@ export default function ArtistPage() {
   const [verifiedIfsc, setVerifiedIfsc] = useState(null);
 
   const [artworks, setArtworks] = useState([]);
+  const [stockDrafts, setStockDrafts] = useState({});
   const [ledger, setLedger] = useState([]);
   const [fulfilmentOrders, setFulfilmentOrders] = useState([]);
   const [ordersExpanded, setOrdersExpanded] = useState(false);
@@ -773,6 +774,7 @@ export default function ArtistPage() {
       setArtist(null);
       setApplication(null);
       setArtworks([]);
+      setStockDrafts({});
       setLedger([]);
       setAchievements([]);
       setSignatureFile(null);
@@ -1325,27 +1327,14 @@ export default function ArtistPage() {
       return;
     }
 
-    const previous = artworks.find(
-      (item) => item.id === painting.id
-    );
+    const feedbackKey = `stock-${painting.id}`;
 
     setError('');
     setNotice('');
-
-    setArtworks((current) =>
-      current.map((item) =>
-        item.id === painting.id
-          ? {
-              ...item,
-              stock_quantity: next,
-              is_sold: next === 0,
-            }
-          : item
-      )
-    );
+    setActionResult(feedbackKey, 'loading', 'Saving stock quantity…');
 
     try {
-      await api(`/api/artist/paintings/${painting.id}`, {
+      const result = await api(`/api/artist/paintings/${painting.id}`, {
         method: 'PATCH',
         headers: {
           'Content-Type': 'application/json',
@@ -1354,22 +1343,22 @@ export default function ArtistPage() {
           stock_quantity: next,
         }),
       });
+      if (!result?.painting) throw new Error('The server did not confirm the saved stock quantity. Refresh your studio before retrying.');
+      setArtworks((current) => current.map((item) => item.id === painting.id ? result.painting : item));
+      setStockDrafts((current) => {
+        const nextDrafts = { ...current };
+        delete nextDrafts[painting.id];
+        return nextDrafts;
+      });
 
-      setNotice(
-        next > 0
-          ? 'Stock updated. This listing is available again.'
-          : 'Listing withdrawn / delisted. Stock is zero.'
-      );
+      const successMessage = next > 0
+        ? `Stock saved. ${next} ${next === 1 ? 'unit is' : 'units are'} now available.`
+        : 'Stock saved as zero. This listing is now sold out / unavailable.';
+      setNotice(successMessage);
+      setActionResult(feedbackKey, 'success', successMessage);
     } catch (err) {
-      if (previous) {
-        setArtworks((current) =>
-          current.map((item) =>
-            item.id === painting.id ? previous : item
-          )
-        );
-      }
-
-      setError(err.message);
+      setError(err.message || 'Could not save the stock quantity.');
+      setActionResult(feedbackKey, 'error', err.message || 'Could not save the stock quantity.');
     }
   }
 
@@ -1439,6 +1428,7 @@ export default function ArtistPage() {
           }
         : {
             ...draft,
+            stock_quantity: Number(draft.stock_quantity),
             gallery_images: paintingEditGalleryImages,
             uploads,
           };
@@ -1548,6 +1538,7 @@ export default function ArtistPage() {
       breadth_cm: painting.breadth_cm == null ? '' : String(painting.breadth_cm),
       height_cm: painting.height_cm == null ? '' : String(painting.height_cm),
       self_packing_cost: String(painting.presentation_options?.self_packing_cost ?? 0),
+      stock_quantity: String(painting.stock_quantity ?? (painting.is_sold ? 0 : 1)),
       price: String(painting.price || ''),
     });
 
@@ -1580,6 +1571,7 @@ export default function ArtistPage() {
       setSession(null);
       setArtist(null);
       setArtworks([]);
+      setStockDrafts({});
       setLedger([]);
       setAchievements([]);
       setSignatureFile(null);
@@ -2533,7 +2525,23 @@ export default function ArtistPage() {
                                       />
                                     </label>
 
-
+                                    <label className="label">
+                                      Stock quantity
+                                      <input
+                                        className="field mt-1"
+                                        type="number"
+                                        min="0"
+                                        max="10000"
+                                        step="1"
+                                        required
+                                        value={paintingEditForm.stock_quantity ?? ''}
+                                        onChange={(event) => setPaintingEditForm((current) => ({
+                                          ...current,
+                                          stock_quantity: event.target.value,
+                                        }))}
+                                      />
+                                      <small className="mt-1 block text-muted">Enter 1 for a one-off original, more than 1 for multiple available works, or 0 when sold out.</small>
+                                    </label>
 
                                     <label className="label sm:col-span-2">Quick-select canvas board size
                                       <select className="field mt-1" value={MARKET_CANVAS_SIZES.some(([width, height]) => Number(paintingEditForm.artwork_width_in) === width && Number(paintingEditForm.artwork_height_in) === height) ? `${paintingEditForm.artwork_width_in}x${paintingEditForm.artwork_height_in}` : 'custom'} onChange={(event) => {
@@ -2796,12 +2804,13 @@ export default function ArtistPage() {
                                 </div>
                               ) : (
                                 <div className="mt-3 flex flex-wrap items-center gap-2">
-                                  <button type="button" className="action-btn" disabled={busy || isSuspended || Number(painting.stock_quantity ?? (painting.is_sold ? 0 : 1)) <= 0} onClick={() => updateStock(painting, Math.max(0, Number(painting.stock_quantity ?? 1) - 1))}>− Stock</button>
-                                  <input aria-label={`Stock quantity for ${painting.title}`} className="field !w-20 !px-2 !py-1 text-center" type="number" min="0" max="10000" step="1" value={painting.stock_quantity ?? (painting.is_sold ? 0 : 1)} disabled={busy || isSuspended} onChange={(event) => setArtworks((current) => current.map((item) => item.id === painting.id ? { ...item, stock_quantity: event.target.value } : item))}/>
-                                  <button type="button" className="action-btn" disabled={busy || isSuspended} onClick={() => updateStock(painting, painting.stock_quantity)}>Save stock</button>
-                                  <button type="button" className="action-btn" disabled={busy || isSuspended || Number(painting.stock_quantity ?? 0) >= 10000} onClick={() => updateStock(painting, Math.min(10000, Number(painting.stock_quantity ?? 0) + 1))}>+ Restock</button>
-                                  <button type="button" className="action-btn" disabled={busy || isSuspended || Number(painting.stock_quantity ?? 1) === 0} onClick={() => updateStock(painting, 0)}>Withdraw / Delist</button>
+                                  <button type="button" className="action-btn" disabled={busy || isSuspended || Number(stockDrafts[painting.id] ?? painting.stock_quantity ?? (painting.is_sold ? 0 : 1)) <= 0} onClick={() => updateStock(painting, Math.max(0, Number(stockDrafts[painting.id] ?? painting.stock_quantity ?? 1) - 1))}>− Stock</button>
+                                  <input aria-label={`Stock quantity for ${painting.title}`} className="field !w-20 !px-2 !py-1 text-center" type="number" min="0" max="10000" step="1" value={stockDrafts[painting.id] ?? painting.stock_quantity ?? (painting.is_sold ? 0 : 1)} disabled={busy || isSuspended} onChange={(event) => setStockDrafts((current) => ({ ...current, [painting.id]: event.target.value }))}/>
+                                  <button type="button" className="action-btn" disabled={busy || isSuspended} onClick={() => updateStock(painting, stockDrafts[painting.id] ?? painting.stock_quantity ?? (painting.is_sold ? 0 : 1))}>Save stock</button>
+                                  <button type="button" className="action-btn" disabled={busy || isSuspended || Number(stockDrafts[painting.id] ?? painting.stock_quantity ?? 0) >= 10000} onClick={() => updateStock(painting, Math.min(10000, Number(stockDrafts[painting.id] ?? painting.stock_quantity ?? 0) + 1))}>+ Restock</button>
+                                  <button type="button" className="action-btn" disabled={busy || isSuspended || Number(stockDrafts[painting.id] ?? painting.stock_quantity ?? (painting.is_sold ? 0 : 1)) === 0} onClick={() => updateStock(painting, 0)}>Withdraw / Delist</button>
                                   <button type="button" className="action-btn danger" disabled={busy} onClick={() => remove(painting)}>Delete</button>
+                                  <InlineActionFeedback feedback={actionFeedback[`stock-${painting.id}`]}/>
                                 </div>
                               )}
                             </div>

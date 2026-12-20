@@ -66,6 +66,19 @@ export async function POST(request) {
     const copyrightConsentAcceptedAt = new Date().toISOString();
     const user = await getUserFromRequest(request, { accountType: 'customer' });
     const requestedItems = Array.isArray(body.items) ? body.items : [{ paintingId: body.paintingId || '' }];
+    const requestedQuantityById = new Map();
+    for (const item of requestedItems) {
+      const itemId = String(item?.paintingId || item?.id || '').trim();
+      if (!itemId) continue;
+      const rawQuantity = item.quantity ?? item.qty ?? 1;
+      const quantity = Number(rawQuantity);
+      if (!Number.isSafeInteger(quantity) || quantity < 1 || quantity > 10000) {
+        return NextResponse.json({ error: 'Each Original Painting quantity must be a whole number from 1 to 10,000.' }, { status: 400 });
+      }
+      const totalQuantity = (requestedQuantityById.get(itemId) || 0) + quantity;
+      if (totalQuantity > 10000) return NextResponse.json({ error: 'The requested quantity for an artwork exceeds the supported limit of 10,000.' }, { status: 400 });
+      requestedQuantityById.set(itemId, totalQuantity);
+    }
     const ids = [...new Set(requestedItems.map((item) => String(item.paintingId || item.id || '').trim()))];
     const archivalPrintById = new Map(requestedItems.map((item) => [String(item.paintingId || item.id || '').trim(), Boolean(item.archival_print_requested)]));
     const photographyGradeById = new Map(requestedItems.map((item) => [String(item.paintingId || item.id || '').trim(), Number(item.edition_grade || 1)]));
@@ -145,6 +158,9 @@ export async function POST(request) {
         if (!artist || !artist.is_approved) throw new Error(`The Artist “${painting.title}” is not currently approved.`);
         const payout = payoutMap.get(painting.artist_id) || null;
         const isPhotographer = artist.creator_role === 'Photographer' && painting.category === 'Photography';
+        const requestedQuantity = requestedQuantityById.get(String(painting.id)) || 1;
+        if (isPhotographer && requestedQuantity !== 1) throw new Error('Fine-Art Photography quantity is managed by its Grade I–IV edition counters. Select one edition at a time.');
+        if (!isPhotographer && requestedQuantity > Number(painting.stock_quantity ?? 1)) throw new Error(`Only ${Number(painting.stock_quantity ?? 1)} unit(s) of “${painting.title}” remain in stock.`);
         if (isPhotographer) {
           const captureYear = Number(painting.capture_year);
           if (!Number.isInteger(captureYear) || captureYear < 1800 || captureYear > 3000) {
@@ -270,6 +286,7 @@ export async function POST(request) {
         const paintingPricing = painting.category === 'Photography' ? null : calculatePaintingDiscountedPrice(baseArtworkPrice, commissionRate, discountSettings, new Date(), painting.host_profit_markup_pct);
         return {
           ...painting,
+          quantity: requestedQuantity,
           ...(selectedPresentation ? { framed_status: selectedPresentation.framed_status, delivery_format: selectedPresentation.delivery_format, delivery_format_other: selectedPresentation.delivery_format_other, presentation_key: selectedPresentation.key, presentation_label: selectedPresentation.label } : {}),
           ...(paintingPricing ? {
             // Discounts and Artist/Platform shares apply only to the base artwork.
@@ -304,7 +321,9 @@ export async function POST(request) {
       const pickupPincode = legacy?.pickup_pincode || process.env.PICKUP_PINCODE || '';
       const pickupLocation = legacy?.pickup_location || process.env.SHIPROCKET_PICKUP_LOCATION || 'Primary';
       if (!/^\d{6}$/.test(String(pickupPincode))) throw new Error(`No valid pickup PIN code is configured for “${painting.title}”.`);
-      return { ...painting, creator_role: 'Painter', artist_name: painting.artist_name || 'Artiste™ Studio', pickup_pincode: pickupPincode, pickup_location: pickupLocation, dispatchSnapshot: { artist_id: null, artist_name: 'Artiste™ Studio', pickup_contact_name: 'Artiste™ Studio', pickup_phone: process.env.PICKUP_PHONE || '', pickup_address: process.env.PICKUP_ADDRESS || '', pickup_landmark: '', pickup_locality: process.env.PICKUP_LOCALITY || '', pickup_city: process.env.PICKUP_CITY || '', pickup_state: process.env.PICKUP_STATE || '', pickup_pincode: pickupPincode, pickup_location: pickupLocation, payout_info: null } };
+      const requestedQuantity = requestedQuantityById.get(String(painting.id)) || 1;
+      if (requestedQuantity > Number(painting.stock_quantity ?? 1)) throw new Error(`Only ${Number(painting.stock_quantity ?? 1)} unit(s) of “${painting.title}” remain in stock.`);
+      return { ...painting, quantity: requestedQuantity, creator_role: 'Painter', artist_name: painting.artist_name || 'Artiste™ Studio', pickup_pincode: pickupPincode, pickup_location: pickupLocation, dispatchSnapshot: { artist_id: null, artist_name: 'Artiste™ Studio', pickup_contact_name: 'Artiste™ Studio', pickup_phone: process.env.PICKUP_PHONE || '', pickup_address: process.env.PICKUP_ADDRESS || '', pickup_landmark: '', pickup_locality: process.env.PICKUP_LOCALITY || '', pickup_city: process.env.PICKUP_CITY || '', pickup_state: process.env.PICKUP_STATE || '', pickup_pincode: pickupPincode, pickup_location: pickupLocation, payout_info: null } };
     }));
     const bundleAdjusted = applyCuratedBundleDiscounts(enrichedPaintings, bundleRules || []);
     enrichedPaintings.splice(0, enrichedPaintings.length, ...bundleAdjusted);
@@ -403,7 +422,7 @@ export async function POST(request) {
         pickup_instructions: group.print_lab_managed ? 'Print partner dispatch. Customer collection from the Artist studio is not available for photography.' : 'Please contact the Artist / studio using the details below to agree a private collection appointment. Bring your order reference and handle the artwork with care.',
         payout_info: snapshot.payout_info || {},
         items: group.items.map((item) => ({
-          id: item.id, title: item.title, category: item.category || 'Painting', capture_year: item.capture_year ?? null,
+          id: item.id, title: item.title, category: item.category || 'Painting', quantity: Number(item.quantity || 1), capture_year: item.capture_year ?? null,
           artist_id: item.artist_id || null, artist_name: item.artist_name || 'Artiste™ Studio',
           creator_role: item.creator_role || 'Painter', image_url: item.image_url || '',
           high_res_image_url: (Array.isArray(item.gallery_images) && item.gallery_images[0]) || item.image_url || '',
@@ -439,16 +458,20 @@ export async function POST(request) {
       });
     }
 
-    const artworkPrice = money(enrichedPaintings.reduce((sum, item) => sum + Number(item.price), 0));
+    const artworkPrice = money(enrichedPaintings.reduce((sum, item) => sum + Number(item.price) * Number(item.quantity || 1), 0));
     const orderItems = enrichedPaintings.map((painting) => {
       const price = money(painting.price);
       const creatorRole = painting.creator_role === 'Photographer' ? 'Photographer' : 'Painter';
       const isPhotographerPrint = painting.creator_role === 'Photographer' && painting.print_lab_managed && painting.photographyPricing;
+      const quantity = isPhotographerPrint ? 1 : Number(painting.quantity || 1);
       const commissionRate = isPhotographerPrint ? 0 : Number(painting.commission_rate ?? (painting.is_founding_artist ? 0.20 : 0.25));
       const selfPackingCost = !isPhotographerPrint && painting.packing_mode === 'self'
         ? money(painting.self_packing_cost || 0)
         : 0;
       const platformFee = isPhotographerPrint ? 0 : (painting.paintingPricing ? money(painting.paintingPricing.platform_fee) : money((price - selfPackingCost) * commissionRate));
+      const artistPayout = isPhotographerPrint
+        ? money(painting.photographyPricing.artist_payout)
+        : (painting.paintingPricing ? money(painting.paintingPricing.artist_payout + selfPackingCost) : money(price - platformFee));
       return {
         id: painting.id,
         title: painting.title,
@@ -467,18 +490,18 @@ export async function POST(request) {
         partner_packing_amount: 0,
         pickup_snapshot: { pickup_contact_name: painting.dispatchSnapshot?.pickup_contact_name || painting.artist_name || 'Artiste™ Studio', artist_name: painting.artist_name || 'Artiste™ Studio', pickup_phone: painting.dispatchSnapshot?.pickup_phone || '', pickup_address: painting.dispatchSnapshot?.pickup_address || '', pickup_landmark: painting.dispatchSnapshot?.pickup_landmark || '', pickup_locality: painting.dispatchSnapshot?.pickup_locality || '', pickup_city: painting.dispatchSnapshot?.pickup_city || '', pickup_state: painting.dispatchSnapshot?.pickup_state || '', pickup_pincode: painting.pickup_pincode, pickup_location: painting.pickup_location || '', partner_type: painting.dispatchSnapshot?.partner_type || '' },
         certificate_id: isPhotographerPrint ? (painting.certificate_id || '') : '',
-        price,
-        self_packing_cost: selfPackingCost,
-        platform_fee: platformFee,
-        artist_payout: isPhotographerPrint ? money(painting.photographyPricing.artist_payout) : (painting.paintingPricing ? money(painting.paintingPricing.artist_payout + selfPackingCost) : money(price - platformFee)),
-        painting_original_price: painting.paintingPricing ? money(painting.paintingPricing.original_price + selfPackingCost) : null,
-        painting_discount_amount: painting.paintingPricing ? money(painting.paintingPricing.discount_amount) : null,
+        price: money(price * quantity),
+        self_packing_cost: money(selfPackingCost * quantity),
+        platform_fee: money(platformFee * quantity),
+        artist_payout: money(artistPayout * quantity),
+        painting_original_price: painting.paintingPricing ? money((painting.paintingPricing.original_price + selfPackingCost) * quantity) : null,
+        painting_discount_amount: painting.paintingPricing ? money(painting.paintingPricing.discount_amount * quantity) : null,
         painting_discount_percent: painting.paintingPricing ? money(painting.paintingPricing.discount_percent) : null,
-        bundle_discount_amount: money(painting.bundleDiscountAmount),
+        bundle_discount_amount: money(Number(painting.bundleDiscountAmount || 0) * quantity),
         bundle_discount_percent: money(painting.bundleDiscountPercent),
         bundle_discount_rule_id: painting.bundleDiscountRuleId || null,
         bundle_discount_name: painting.bundleDiscountName || '',
-        coupon_discount_amount: money(painting.couponDiscountAmount || 0),
+        coupon_discount_amount: money(Number(painting.couponDiscountAmount || 0) * quantity),
         coupon_code: painting.couponCode || '',
         photography_artist_fee: isPhotographerPrint ? money(painting.photographyPricing.artist_payout) : null,
         photography_lab_cost: isPhotographerPrint ? money(painting.photographyPricing.lab_cost) : null,
@@ -527,7 +550,7 @@ export async function POST(request) {
         edition_details: painting.edition_details || '',
         print_details: painting.print_details || '',
         archival_print_requested: Boolean(archivalPrintById.get(String(painting.id))),
-        quantity: 1,
+        quantity,
       };
     });
     const platformFee = money(orderItems.reduce((sum, item) => sum + item.platform_fee, 0));

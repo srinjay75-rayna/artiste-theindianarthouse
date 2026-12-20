@@ -168,7 +168,7 @@ export async function PATCH(request, { params }) {
       update.stock_quantity = 0;
       update.is_sold = true;
     }
-    if (existing.is_sold && Object.keys(update).some((key) => !['stock_quantity', 'is_sold'].includes(key))) return NextResponse.json({ error: 'Restock this sold-out item before editing its details.' }, { status: 409 });
+    if (existing.is_sold && update.is_sold !== false && Object.keys(update).some((key) => !['stock_quantity', 'is_sold'].includes(key))) return NextResponse.json({ error: 'Restock this sold-out item before editing its details.' }, { status: 409 });
     for (const key of ['price', 'weight_kg', 'length_cm', 'breadth_cm', 'height_cm']) {
       if (update[key] !== undefined && (!Number.isFinite(Number(update[key])) || Number(update[key]) <= 0)) return NextResponse.json({ error: `${key.replaceAll('_', ' ')} must be a positive number.` }, { status: 400 });
     }
