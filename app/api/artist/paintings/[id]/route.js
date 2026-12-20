@@ -247,7 +247,7 @@ export async function PATCH(request, { params }) {
           packagingDepthIn: packagingDepth,
           manualPackedWeightKg,
           manualPackedDimensionsCm,
-          legacyPackedWeightKg: !savedOptions.weight_basis && Number(existing.weight_kg) > 0 ? existing.weight_kg : null,
+          legacyPackedWeightKg: !savedOptions.weight_basis && Number(existing.weight_kg) >= 0.2 ? existing.weight_kg : null,
         });
         const framedParcel = framedRequired ? calculatePainterParcel({
           artworkWidthIn: artworkWidth,

@@ -1491,24 +1491,31 @@ export default function ArtistPage() {
     setActionFeedback((current) => ({ ...current, [`edit-${painting.id}`]: undefined }));
     setEditingPaintingId(painting.id);
     const savedArtworkDimensions = getArtworkDimensionsIn(painting);
+    const legacyDimensionsMatch = String(painting.dimensions || '').match(/(\d+(?:\.\d+)?)\s*[x×*]\s*(\d+(?:\.\d+)?)/i);
+    const artworkWidthIn = Number.isFinite(savedArtworkDimensions.widthIn) && savedArtworkDimensions.widthIn > 0
+      ? savedArtworkDimensions.widthIn
+      : legacyDimensionsMatch ? Number(legacyDimensionsMatch[1]) : null;
+    const artworkHeightIn = Number.isFinite(savedArtworkDimensions.heightIn) && savedArtworkDimensions.heightIn > 0
+      ? savedArtworkDimensions.heightIn
+      : legacyDimensionsMatch ? Number(legacyDimensionsMatch[2]) : null;
     const savedFrameDimensions = resolveFramedOuterDimensions({
       ...painting,
-      artwork_width_in: savedArtworkDimensions.widthIn,
-      artwork_height_in: savedArtworkDimensions.heightIn,
+      artwork_width_in: artworkWidthIn,
+      artwork_height_in: artworkHeightIn,
       presentation_options: painting.presentation_options || {},
     });
     const hasFrameChoice = painting.framed_status === 'Framed' || painting.delivery_format === PAINTING_FRAMED_FORMAT || hasFramedPresentation(painting.presentation_options);
     const inferredFrameChoices = painting.presentation_options?.frame_margin_in || painting.presentation_options?.frame_border_in
       ? { frame_margin_in: String(painting.presentation_options.frame_margin_in || 'custom'), frame_border_in: String(painting.presentation_options.frame_border_in || 'custom') }
-      : inferFrameChoicesFromSavedDimensions(savedArtworkDimensions.widthIn, savedArtworkDimensions.heightIn, savedFrameDimensions.framed_outer_width_in, savedFrameDimensions.framed_outer_height_in);
+      : inferFrameChoicesFromSavedDimensions(artworkWidthIn, artworkHeightIn, savedFrameDimensions.framed_outer_width_in, savedFrameDimensions.framed_outer_height_in);
 
     setPaintingEditForm({
       title: painting.title || '',
       description: painting.description || '',
       medium: painting.medium || '',
       dimensions: painting.dimensions || '',
-      artwork_width_in: Number.isFinite(savedArtworkDimensions.widthIn) ? String(Number(savedArtworkDimensions.widthIn.toFixed(2))) : '',
-      artwork_height_in: Number.isFinite(savedArtworkDimensions.heightIn) ? String(Number(savedArtworkDimensions.heightIn.toFixed(2))) : '',
+      artwork_width_in: Number.isFinite(artworkWidthIn) ? String(Number(artworkWidthIn.toFixed(2))) : '',
+      artwork_height_in: Number.isFinite(artworkHeightIn) ? String(Number(artworkHeightIn.toFixed(2))) : '',
       photo_aspect_ratio: painting.photo_aspect_ratio || '',
       series_collection: painting.series_collection || '',
       capture_location: painting.capture_location || '',
@@ -1535,7 +1542,7 @@ export default function ArtistPage() {
       manual_packed_breadth_in: centimetresAsInches(painting.presentation_options?.manual_packed_breadth_cm),
       manual_packed_height_in: centimetresAsInches(painting.presentation_options?.manual_packed_height_cm),
       manual_packed_for_key: painting.presentation_options?.manual_packed_for_key || painting.presentation_options?.default_key || (painting.framed_status === 'Framed' ? 'framed' : 'unframed'),
-      legacy_packed_weight_kg: !painting.presentation_options?.weight_basis && painting.weight_kg != null ? String(painting.weight_kg) : '',
+      legacy_packed_weight_kg: !painting.presentation_options?.weight_basis && Number(painting.weight_kg) >= 0.2 ? String(painting.weight_kg) : '',
       weight_kg: painting.weight_kg == null ? '' : String(painting.weight_kg),
       length_cm: painting.length_cm == null ? '' : String(painting.length_cm),
       breadth_cm: painting.breadth_cm == null ? '' : String(painting.breadth_cm),
@@ -2459,6 +2466,7 @@ export default function ArtistPage() {
                                   onSubmit={(event) =>
                                     savePaintingDetails(event, painting)
                                   }
+                                  onInvalid={() => setActionResult(`edit-${painting.id}`, 'error', 'Check required artwork dimensions or fields above before saving.')}
                                   className="mt-3 grid gap-2 rounded-xl border border-[#D5C5AA] bg-[#F9F4EA] p-3"
                                 >
                                   <label className="label">
