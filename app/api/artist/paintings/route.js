@@ -204,7 +204,7 @@ export async function POST(request) {
       numeric.weight_kg = 1; numeric.length_cm = 48; numeric.breadth_cm = 36; numeric.height_cm = 6;
       const { error: artistFeeSaveError } = await supabase.from('artists').update({ grade_1_artist_fee: artistFeeGrade1 }).eq('id', artist.id);
       if (artistFeeSaveError) throw artistFeeSaveError;
-      dimensions = 'Grade I · 12 × 18 Inches · Edition of 30';
+      dimensions = 'Grades I–IV · Limited Editions (30 / 20 / 10 / 5)';
     } else {
       artworkWidthIn = Number(body.artwork_width_in);
       artworkHeightIn = Number(body.artwork_height_in);

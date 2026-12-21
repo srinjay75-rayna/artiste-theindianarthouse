@@ -19,6 +19,11 @@ import { approximatePaperSizeLabel } from '@/lib/standard-paper-size';
 const inr = (v) => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }).format(Number(v || 0));
 const cmToInchesLabel = (value) => { const number = Number(value); return Number.isFinite(number) && number > 0 ? String(Number((number / 2.54).toFixed(2))) : ''; };
 const dimensionLabel = (artwork) => {
+  const storedDimensions = String(artwork?.dimensions || '');
+  if (artwork?.category === 'Photography' && (
+    storedDimensions === 'Grade I · 12 × 18 Inches · Edition of 30' ||
+    storedDimensions.includes('12 × 18')
+  )) return 'Grades I–IV · Limited Editions (30 / 20 / 10 / 5)';
   const widthIn = Number(artwork?.artwork_width_in ?? (artwork?.artwork_width_cm != null ? Number(artwork.artwork_width_cm) / 2.54 : 0));
   const heightIn = Number(artwork?.artwork_height_in ?? (artwork?.artwork_height_cm != null ? Number(artwork.artwork_height_cm) / 2.54 : 0));
   if (Number.isFinite(widthIn) && widthIn > 0 && Number.isFinite(heightIn) && heightIn > 0) {

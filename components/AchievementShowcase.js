@@ -4,8 +4,22 @@ import { Award, X } from 'lucide-react';
 
 export default function AchievementShowcase({ achievements = [], compact = false }) {
   const [activeImage, setActiveImage] = useState('');
-  const entries = Array.isArray(achievements) ? achievements : [];
-  if (!entries.length) return null;
+  if (!Array.isArray(achievements) || achievements.length === 0) return null;
+  const entries = achievements;
+
+  if (compact) {
+    return <div className="mt-4 border-t border-[#E5DAC8] pt-3 text-left">
+      <p className="text-[9px] font-bold uppercase tracking-[.16em] text-[#A8793D]">Honours &amp; Exhibitions</p>
+      <ul className="mt-2 space-y-1 text-xs text-[#4A4035]">
+        {entries.slice(0, 3).map((award) => <li key={award.id || `${award.title}-${award.achievement_year || ''}`} className="flex min-w-0 items-center gap-2">
+          <span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#B88746]" />
+          <span className="min-w-0 flex-1 truncate">{award.title}</span>
+          <span className="shrink-0">{award.achievement_year ? ` (${award.achievement_year})` : ''}</span>
+        </li>)}
+      </ul>
+      {entries.length > 3 && <p className="mt-2 text-[10px] text-[#8A7B65]">+ {entries.length - 3} more on profile</p>}
+    </div>;
+  }
 
   return <>
     <div className={compact
