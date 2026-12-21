@@ -14,7 +14,7 @@ export default async function ArtistsPage() {
   try {
     const supabase = getPublicServerSupabaseClient();
     const projections = [
-      'id,artist_name,full_name,name,avatar_url,profile_photo_url,updated_at,city,state,bio,creator_role,discipline,is_approved,is_suspended',
+      'id,artist_name,full_name,name,avatar_url,profile_photo_url,city,state,bio,creator_role,discipline,is_approved,is_suspended',
       'id,artist_name,full_name,name,avatar_url,profile_photo_url,city,state,bio,creator_role,discipline,is_approved,is_suspended',
       'id,artist_name,profile_photo_url,avatar_url,city,state,bio,is_approved,is_suspended',
       'id,artist_name,avatar_url,city,state,bio,creator_role,is_approved,is_suspended',
@@ -45,16 +45,35 @@ export default async function ArtistsPage() {
       }
       if (!result) throw lastError || new Error('No compatible public artist profile fields were found.');
     }
-    visible = await Promise.all((result.data || [])
-      .filter((artist) => artist.is_approved !== false && artist.is_suspended !== true)
+    const approvedArtists = (result.data || [])
+      .filter((artist) => artist.is_approved !== false && artist.is_suspended !== true);
+    const photographerArtistIds = new Set();
+    if (approvedArtists.length) {
+      try {
+        const { data: artworkRows, error: artworkError } = await supabase
+          .from('paintings')
+          .select('artist_id,category')
+          .in('artist_id', approvedArtists.map((artist) => artist.id));
+        if (artworkError) throw artworkError;
+        for (const artwork of artworkRows || []) {
+          if (artwork.category === 'Photography' && artwork.artist_id != null) {
+            photographerArtistIds.add(String(artwork.artist_id));
+          }
+        }
+      } catch (artworkError) {
+        console.error('Artist directory artwork categories unavailable:', artworkError.message);
+      }
+    }
+    visible = await Promise.all(approvedArtists
       .map(async (artist) => {
         const artistName = artist.artist_name || artist.full_name || artist.name || 'Artiste™ Artist';
-        const role = artist.creator_role || artist.discipline || 'painter';
+        const declaredRole = String(artist.creator_role || artist.discipline || '').trim();
+        const role = declaredRole || (photographerArtistIds.has(String(artist.id)) ? 'Photographer' : 'Painter');
         return {
           ...artist,
           artist_name: artistName,
           avatar_url: await resolveArtistProfilePhotoUrl(supabase, artist),
-          discipline: artist.discipline || role || 'painter',
+          discipline: artist.discipline || role || 'Painter',
           creator_role: String(role).toLowerCase().includes('photo') ? 'Photographer' : 'Painter',
           bio: artist.bio || '',
           achievements: [],

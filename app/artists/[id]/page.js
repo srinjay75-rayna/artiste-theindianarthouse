@@ -40,7 +40,6 @@ export default async function ArtistCollectionPage({ params }) {
   }
   if (!artist) notFound();
   artist.avatar_url = await resolveArtistProfilePhotoUrl(supabase, artist);
-  artist.creator_role = artist.creator_role === 'Photographer' ? 'Photographer' : 'Painter';
   artist.bio = cleanPublicArtworkCopy(artist.bio);
 
   const fullColumns = 'id,title,medium,dimensions,artwork_width_in,artwork_height_in,price,weight_kg,length_cm,breadth_cm,height_cm,image_url,is_sold,artist_id,artist_name,avatar_url,is_approved,category,stock_quantity,edition_details,print_details,gallery_images,framed_status,certificate_id,description,delivery_format,delivery_format_other,created_at';
@@ -85,6 +84,10 @@ export default async function ArtistCollectionPage({ params }) {
     console.error('Artist portfolio query failed:', error?.message || error);
     portfolioError = 'This collection is temporarily unavailable. Please refresh shortly.';
   }
+  const declaredCreatorRole = String(artist.creator_role || '').trim();
+  artist.creator_role = declaredCreatorRole
+    ? (declaredCreatorRole.toLowerCase().includes('photo') ? 'Photographer' : 'Painter')
+    : (matchedPaintings.some((painting) => painting.category === 'Photography') ? 'Photographer' : 'Painter');
   try {
     const { data: achievements, error: achievementError } = await supabase.from('artist_achievements').select('id,artist_id,title,achievement_year,description,photo_urls,created_at').eq('artist_id', artist.id).order('achievement_year', { ascending: false });
     if (achievementError) throw achievementError;
