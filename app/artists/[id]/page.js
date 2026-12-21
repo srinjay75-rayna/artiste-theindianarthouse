@@ -10,10 +10,36 @@ import { enrichPhotographyInventory } from '@/lib/photography-inventory';
 
 export const dynamic = 'force-dynamic';
 
+const ARTIST_UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function toArtistSlug(name) {
+  return String(name || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+}
+
+async function findArtistByRouteId(supabase, id, columns) {
+  const query = supabase
+    .from('artists')
+    .select(columns)
+    .eq('is_approved', true)
+    .eq('is_suspended', false);
+
+  if (ARTIST_UUID_PATTERN.test(id)) {
+    return query.eq('id', id).maybeSingle();
+  }
+
+  const result = await query;
+  if (result.error) return result;
+
+  const artist = (result.data || []).find(
+    (row) => toArtistSlug(row.artist_name) === id.toLowerCase()
+  );
+
+  return { ...result, data: artist || null };
+}
+
 export async function generateMetadata({ params }) {
   const resolvedParams = await params;
   const id = String(resolvedParams?.id || '').trim();
-  const profileUrl = `https://artiste-theindianarthouse.vercel.app/artists/${id}`;
 
   let supabase;
   let artist = null;
@@ -21,13 +47,11 @@ export async function generateMetadata({ params }) {
   try {
     supabase = getPublicServerSupabaseClient();
 
-    const { data, error } = await supabase
-      .from('artists')
-      .select('id,artist_name,avatar_url,profile_photo_url,bio,is_approved,is_suspended')
-      .eq('id', id)
-      .eq('is_approved', true)
-      .eq('is_suspended', false)
-      .maybeSingle();
+    const { data, error } = await findArtistByRouteId(
+      supabase,
+      id,
+      'id,artist_name,avatar_url,profile_photo_url,bio,is_approved,is_suspended'
+    );
 
     if (error) throw error;
 
@@ -37,6 +61,8 @@ export async function generateMetadata({ params }) {
   }
 
   const artistName = String(artist?.artist_name || 'Artist').trim();
+  const canonicalSlug = toArtistSlug(artist?.artist_name);
+  const profileUrl = `https://artiste-theindianarthouse.vercel.app/artists/${canonicalSlug || id}`;
 
   const cleanedBio = artist?.bio
     ? cleanPublicArtworkCopy(artist.bio)
@@ -99,26 +125,34 @@ export default async function ArtistCollectionPage({ params }) {
   try {
     supabase = getPublicServerSupabaseClient();
 
-    let artistResult = await supabase.from('artists')
-      .select('id,artist_name,profile_photo_url,avatar_url,updated_at,city,state,bio,creator_role,is_approved,is_suspended')
-      .eq('id', id).eq('is_approved', true).eq('is_suspended', false).maybeSingle();
+    let artistResult = await findArtistByRouteId(
+      supabase,
+      id,
+      'id,artist_name,profile_photo_url,avatar_url,updated_at,city,state,bio,creator_role,is_approved,is_suspended'
+    );
 
     if (artistResult.error && /updated_at|schema cache|does not exist/i.test(artistResult.error.message || '')) {
-      artistResult = await supabase.from('artists')
-        .select('id,artist_name,profile_photo_url,avatar_url,city,state,bio,is_approved,is_suspended')
-        .eq('id', id).eq('is_approved', true).eq('is_suspended', false).maybeSingle();
+      artistResult = await findArtistByRouteId(
+        supabase,
+        id,
+        'id,artist_name,profile_photo_url,avatar_url,city,state,bio,is_approved,is_suspended'
+      );
     }
 
     if (artistResult.error && /creator_role|schema cache|does not exist/i.test(artistResult.error.message || '')) {
-      artistResult = await supabase.from('artists')
-        .select('id,artist_name,profile_photo_url,avatar_url,city,state,bio,is_approved,is_suspended')
-        .eq('id', id).eq('is_approved', true).eq('is_suspended', false).maybeSingle();
+      artistResult = await findArtistByRouteId(
+        supabase,
+        id,
+        'id,artist_name,profile_photo_url,avatar_url,city,state,bio,is_approved,is_suspended'
+      );
     }
 
     if (artistResult.error && /profile_photo_url|schema cache|does not exist/i.test(artistResult.error.message || '')) {
-      artistResult = await supabase.from('artists')
-        .select('id,artist_name,avatar_url,city,state,bio,is_approved,is_suspended')
-        .eq('id', id).eq('is_approved', true).eq('is_suspended', false).maybeSingle();
+      artistResult = await findArtistByRouteId(
+        supabase,
+        id,
+        'id,artist_name,avatar_url,city,state,bio,is_approved,is_suspended'
+      );
     }
 
     if (artistResult.error) throw artistResult.error;

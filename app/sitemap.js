@@ -2,6 +2,10 @@ import { createClient } from '@supabase/supabase-js';
 
 const BASE_URL = 'https://artiste-theindianarthouse.vercel.app';
 
+function toArtistSlug(name) {
+  return String(name || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+}
+
 export default async function sitemap() {
   const staticEntries = [
     {
@@ -33,7 +37,7 @@ export default async function sitemap() {
 
       const { data, error } = await supabase
         .from('artists')
-        .select('id')
+        .select('id,artist_name')
         .eq('is_approved', true)
         .eq('is_suspended', false);
 
@@ -41,7 +45,7 @@ export default async function sitemap() {
         artistEntries = data
           .filter((artist) => artist?.id !== null && artist?.id !== undefined)
           .map((artist) => ({
-            url: `${BASE_URL}/artists/${artist.id}`,
+            url: `${BASE_URL}/artists/${toArtistSlug(artist.artist_name) || artist.id}`,
             changeFrequency: 'weekly',
             priority: 0.7,
           }));
