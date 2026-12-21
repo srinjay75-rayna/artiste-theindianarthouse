@@ -23,7 +23,7 @@ export async function generateMetadata({ params }) {
 
     const { data, error } = await supabase
       .from('artists')
-      .select('id,artist_name,full_name,name,avatar_url,profile_photo_url,bio,is_approved,is_suspended')
+      .select('id,artist_name,avatar_url,profile_photo_url,bio,is_approved,is_suspended')
       .eq('id', id)
       .eq('is_approved', true)
       .eq('is_suspended', false)
@@ -36,9 +36,7 @@ export async function generateMetadata({ params }) {
     console.error('Artist metadata query failed:', error?.message || error);
   }
 
-  const artistName = String(
-    artist?.artist_name || artist?.full_name || artist?.name || 'Artist'
-  ).trim();
+  const artistName = String(artist?.artist_name || 'Artist').trim();
 
   const cleanedBio = artist?.bio
     ? cleanPublicArtworkCopy(artist.bio)
@@ -69,9 +67,7 @@ export async function generateMetadata({ params }) {
     '';
 
   return {
-    // Absolute title prevents a parent title template from appending extra text.
     title: { absolute: artistName },
-
     description,
 
     openGraph: {
@@ -109,7 +105,7 @@ export default async function ArtistCollectionPage({ params }) {
 
     if (artistResult.error && /updated_at|schema cache|does not exist/i.test(artistResult.error.message || '')) {
       artistResult = await supabase.from('artists')
-        .select('id,artist_name,profile_photo_url,avatar_url,city,state,bio,creator_role,is_approved,is_suspended')
+        .select('id,artist_name,profile_photo_url,avatar_url,city,state,bio,is_approved,is_suspended')
         .eq('id', id).eq('is_approved', true).eq('is_suspended', false).maybeSingle();
     }
 
