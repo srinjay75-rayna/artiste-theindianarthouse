@@ -15,6 +15,7 @@ import ArtworkShareButtons from '@/components/ArtworkShareButtons';
 import InlineArrow from '@/components/InlineArrow';
 import { PHOTOGRAPHY_GRADES } from '@/lib/photography-pricing';
 import { approximatePaperSizeLabel } from '@/lib/standard-paper-size';
+import { ART_O_ADDA_NAME, ART_O_ADDA_PRESENTATIONS, INTERNATIONAL_DESTINATIONS, artOAddaOptionPrice, artOAddaSizeKey, expandArtOAddaDimensions } from '@/lib/art-o-adda';
 
 const inr = (v) => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }).format(Number(v || 0));
 const cmToInchesLabel = (value) => { const number = Number(value); return Number.isFinite(number) && number > 0 ? String(Number((number / 2.54).toFixed(2))) : ''; };
@@ -82,16 +83,19 @@ function photographySelectionFingerprint(items, couponCode = '') {
     presentation_key: String(item?.presentation_key || ''),
     frame_finish_id: String(item?.frame_finish_id || ''),
     frame_catalogue_category: String(item?.frame_catalogue_category || ''),
+    art_o_adda_presentation_key: String(item?.art_o_adda_presentation_key || ''),
+    art_o_adda_frame_id: String(item?.art_o_adda_frame_id || ''),
   })).sort((a, b) => a.id.localeCompare(b.id));
   return JSON.stringify({ coupon: String(couponCode || '').trim().toUpperCase(), items: selections });
 }
 
-function deliveryQuoteFingerprint(items, profile, addressVersion) {
+function deliveryQuoteFingerprint(items, profile, addressVersion, destinationCountry = 'IN', internationalAddress = {}) {
   return JSON.stringify({
     selection: photographySelectionFingerprint(items, ''),
-    pincode: String(profile?.pincode || ''),
-    city: String(profile?.city || ''),
-    state: String(profile?.state || ''),
+    destinationCountry: String(destinationCountry || 'IN'),
+    pincode: String(destinationCountry === 'IN' ? (profile?.pincode || '') : (internationalAddress?.postalCode || '')),
+    country: String(internationalAddress?.country || ''), city: String(destinationCountry === 'IN' ? (profile?.city || '') : (internationalAddress?.city || '')),
+    state: String(destinationCountry === 'IN' ? (profile?.state || '') : (internationalAddress?.state || '')),
     addressVersion: Number(addressVersion || 0),
   });
 }
@@ -220,6 +224,12 @@ export default function GalleryClient({ paintings = [], artists = [], galleryErr
   const [detail, setDetail] = useState(null);
   const [detailImageIndex, setDetailImageIndex] = useState(0);
   const [presentationChoice, setPresentationChoice] = useState('');
+  const [artOAddaPresentationChoice, setArtOAddaPresentationChoice] = useState('unframed');
+  const [artOAddaFrameChoice, setArtOAddaFrameChoice] = useState('');
+  const [artOAddaFrames, setArtOAddaFrames] = useState([]);
+  const [artOAddaRates, setArtOAddaRates] = useState({});
+  const [destinationCountry, setDestinationCountry] = useState('IN');
+  const [internationalAddress, setInternationalAddress] = useState({ fullName: '', phone: '', address: '', locality: '', city: '', state: '', postalCode: '', country: '' });
   const [zoomedArtwork, setZoomedArtwork] = useState(null);
   const [selectedArtist, setSelectedArtist] = useState('All');
   const [collectionSearch, setCollectionSearch] = useState('');
@@ -251,11 +261,22 @@ export default function GalleryClient({ paintings = [], artists = [], galleryErr
   const profileRequestRef = useRef(0);
 
   const canShop = commerceReady && !commerceRestricted;
+  useEffect(() => {
+    let active = true;
+    fetch('/api/art-o-adda-frames', { cache: 'no-store' }).then((response) => response.ok ? response.json() : null).then((data) => {
+      if (!active || !data) return;
+      setArtOAddaFrames(Array.isArray(data.frames) ? data.frames : []);
+      setArtOAddaRates(data.rates && typeof data.rates === 'object' ? data.rates : {});
+    }).catch(() => {});
+    return () => { active = false; };
+  }, []);
   const availableCart = useMemo(() => cart.filter((item) => item?.is_unavailable !== true), [cart]);
 
   function openArtworkDetails(item) {
     const options = Array.isArray(item?.presentation_options?.options) ? item.presentation_options.options : [];
     setPresentationChoice(item?.presentation_options?.default_key || options[0]?.key || '');
+    setArtOAddaPresentationChoice('unframed');
+    setArtOAddaFrameChoice('');
     setDetail(item);
     setDetailImageIndex(0);
     setZoomedArtwork(null);
@@ -645,29 +666,41 @@ export default function GalleryClient({ paintings = [], artists = [], galleryErr
     setPresentationChoice(detail.presentation_options?.default_key || options[0]?.key || '');
   }, [detail?.id]);
   const detailPresentationOptions = Array.isArray(detail?.presentation_options?.options) ? detail.presentation_options.options : [];
-  const selectedPresentation = detailPresentationOptions.find((option) => option.key === presentationChoice)
+  const isArtOAddaDetail = Boolean(detail && detail.category !== 'Photography' && String(detail.organization_name || '') === ART_O_ADDA_NAME);
+  const selectedArtOAddaOption = ART_O_ADDA_PRESENTATIONS.find((option) => option.key === artOAddaPresentationChoice) || ART_O_ADDA_PRESENTATIONS[0];
+  const selectedArtOAddaFrame = artOAddaFrames.find((frame) => String(frame.id) === String(artOAddaFrameChoice)) || null;
+  const selectedArtOAddaAddOn = isArtOAddaDetail ? artOAddaOptionPrice(artOAddaRates, artOAddaSizeKey(detail), selectedArtOAddaOption.key) : 0;
+  const selectedPresentation = isArtOAddaDetail ? null : (detailPresentationOptions.find((option) => option.key === presentationChoice)
     || detailPresentationOptions.find((option) => option.key === detail?.presentation_options?.default_key)
     || detailPresentationOptions[0]
-    || null;
+    || null);
   const selectedPresentationQuote = selectedPresentation && detail?.public_price?.presentation_key === selectedPresentation.key
     ? detail.public_price
     : null;
   const selectedPresentationPacking = Number(selectedPresentationQuote?.self_packing_cost ?? detail?.presentation_options?.self_packing_cost ?? 0);
-  const selectedPresentationArtworkPrice = Number(selectedPresentationQuote?.artwork_collector_price ?? selectedPresentation?.price ?? detail?.price ?? 0);
-  const selectedPresentationPrice = Number(selectedPresentationQuote?.collector_price ?? (selectedPresentationArtworkPrice + selectedPresentationPacking));
-  const selectedPainterItem = detail && selectedPresentation ? {
+  const selectedPresentationArtworkPrice = Number(selectedPresentationQuote?.artwork_collector_price ?? selectedPresentation?.price ?? detail?.public_price?.collector_price ?? detail?.price ?? 0) + selectedArtOAddaAddOn;
+  const selectedPresentationPrice = isArtOAddaDetail ? selectedPresentationArtworkPrice : Number(selectedPresentationQuote?.collector_price ?? (selectedPresentationArtworkPrice + selectedPresentationPacking));
+  const selectedPainterItem = isArtOAddaDetail && detail ? {
     ...detail,
-    presentation_key: selectedPresentation.key,
-    presentation_label: selectedPresentation.label,
-    framed_status: selectedPresentation.framed_status,
-    delivery_format: selectedPresentation.delivery_format,
-    delivery_format_other: selectedPresentation.delivery_format_other || '',
-    artwork_price: selectedPresentationArtworkPrice,
-    self_packing_cost: selectedPresentationPacking,
-    price: selectedPresentationPrice,
-  } : detail;
+    presentation_key: selectedArtOAddaOption.framed ? 'framed' : 'unframed',
+    presentation_label: selectedArtOAddaOption.label,
+    art_o_adda_presentation_key: selectedArtOAddaOption.key,
+    art_o_adda_presentation_label: selectedArtOAddaOption.label,
+    art_o_adda_frame_id: selectedArtOAddaFrame?.id || '',
+    art_o_adda_frame_name: selectedArtOAddaFrame?.name || '',
+    art_o_adda_frame_finish: selectedArtOAddaFrame?.finish || '',
+    art_o_adda_frame_color: selectedArtOAddaFrame?.color || '',
+    art_o_adda_frame_image_url: selectedArtOAddaFrame?.image_url || '',
+    framed_status: selectedArtOAddaOption.framed ? 'Framed' : 'Unframed',
+    delivery_format: selectedArtOAddaOption.framed ? 'Framed Artwork (Canvas or Paper, Ready to Hang)' : 'Rolled / Unframed Original Artwork',
+    artwork_price: selectedPresentationArtworkPrice, self_packing_cost: 0, price: selectedPresentationPrice,
+  } : (detail && selectedPresentation ? {
+    ...detail, presentation_key: selectedPresentation.key, presentation_label: selectedPresentation.label, framed_status: selectedPresentation.framed_status,
+    delivery_format: selectedPresentation.delivery_format, delivery_format_other: selectedPresentation.delivery_format_other || '',
+    artwork_price: selectedPresentationArtworkPrice, self_packing_cost: selectedPresentationPacking, price: selectedPresentationPrice,
+  } : detail);
   useEffect(() => {
-    if (!detail || detail.category === 'Photography') return undefined;
+    if (!detail || detail.category === 'Photography' || String(detail.organization_name || '') === ART_O_ADDA_NAME) return undefined;
     let active = true;
     const key = presentationChoice || detail.presentation_options?.default_key || '';
     const query = new URLSearchParams({ paintingId: String(detail.id) });
@@ -693,7 +726,7 @@ export default function GalleryClient({ paintings = [], artists = [], galleryErr
     fetch('/api/cart-bundle-pricing', {
       method: 'POST', cache: 'no-store', signal: controller.signal,
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ coupon_code: appliedCouponCode, items: availableCart.map((item) => ({ paintingId: item.id, edition_grade: Number(item.edition_grade || 1), edition_size_option: item.edition_size_option || '', edition_size: item.edition_size || '', photography_substrate_key: item.photography_substrate_key || '', photography_presentation_format: item.photography_presentation_format || '', presentation_key: item.presentation_key || '' })) }),
+      body: JSON.stringify({ coupon_code: appliedCouponCode, destinationCountry, items: availableCart.map((item) => ({ paintingId: item.id, edition_grade: Number(item.edition_grade || 1), edition_size_option: item.edition_size_option || '', edition_size: item.edition_size || '', photography_substrate_key: item.photography_substrate_key || '', photography_presentation_format: item.photography_presentation_format || '', presentation_key: item.presentation_key || '', art_o_adda_presentation_key: item.art_o_adda_presentation_key || '' })) }),
     }).then(async (response) => {
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error || 'Current cart offers are temporarily unavailable.');
@@ -711,7 +744,7 @@ export default function GalleryClient({ paintings = [], artists = [], galleryErr
       }
     }).finally(() => { if (!controller.signal.aborted) setBundlePricingBusy(false); });
     return () => controller.abort();
-  }, [availableCart, appliedCouponCode, savedItemsHydrated]);
+  }, [availableCart, appliedCouponCode, savedItemsHydrated, destinationCountry]);
   const rawBundleQuoteItems = bundleQuote?.items || {};
   const currentCartPricingFingerprint = photographySelectionFingerprint(availableCart, appliedCouponCode);
   const cartPricingReady = savedItemsHydrated && availableCart.length > 0 && Boolean(bundleQuote && bundleQuoteFingerprint === currentCartPricingFingerprint && !bundlePricingBusy && !bundlePricingError && availableCart.every((item) => rawBundleQuoteItems[String(item.id)]));
@@ -721,7 +754,7 @@ export default function GalleryClient({ paintings = [], artists = [], galleryErr
     .filter((offer) => Number(offer.remaining_quantity) > 0 && Number(offer.current_quantity) > 0)
     .sort((a, b) => Number(a.remaining_quantity) - Number(b.remaining_quantity))[0] || null;
   const bundleAppliedOffer = bundleProgress.find((offer) => offer.applied && Object.values(bundleQuoteItems).some((item) => item.bundle_discount_offer_id === offer.id && Number(item.bundle_discount_amount || 0) > 0)) || null;
-  const currentDeliveryQuoteFingerprint = deliveryQuoteFingerprint(availableCart, profile, addressRefreshVersion);
+  const currentDeliveryQuoteFingerprint = deliveryQuoteFingerprint(availableCart, profile, addressRefreshVersion, destinationCountry, internationalAddress);
   const ratesReady = rates.length > 0 && ratesQuoteFingerprint === currentDeliveryQuoteFingerprint && !ratesBusy && rates.every((group) => chosen[group.groupKey]);
   const subtotal = cartPricingReady ? Number(bundleQuote.subtotal) : null;
   const shippingTotal = ratesReady ? rates.reduce((sum, group) => sum + Number(chosen[group.groupKey]?.rate || 0), 0) : null;
@@ -1081,13 +1114,13 @@ export default function GalleryClient({ paintings = [], artists = [], galleryErr
   async function fetchRates(event) {
     event?.preventDefault();
     const deliveryPincode = String(profile.pincode || '').trim();
-    if (!/^\d{6}$/.test(deliveryPincode)) {
+    if (destinationCountry === 'IN' && !/^\d{6}$/.test(deliveryPincode)) {
       setRatesFeedback({ status: 'error', message: 'Enter a valid 6-digit delivery PIN code.' });
-      setRates([]);
-      setRatesQuoteFingerprint('');
-      setChosen({});
-      setError('Enter a valid 6-digit delivery PIN code.');
-      return;
+      setRates([]); setRatesQuoteFingerprint(''); setChosen({}); setError('Enter a valid 6-digit delivery PIN code.'); return;
+    }
+    if (destinationCountry !== 'IN' && (!internationalAddress.country.trim() || !internationalAddress.address.trim() || !internationalAddress.city.trim() || !internationalAddress.postalCode.trim() || !internationalAddress.phone.trim())) {
+      setRatesFeedback({ status: 'error', message: 'Complete the international delivery address before calculating export rates.' });
+      setRates([]); setRatesQuoteFingerprint(''); setChosen({}); return;
     }
     if (!savedItemsHydrated || !availableCart.length) {
       setRates([]);
@@ -1096,8 +1129,8 @@ export default function GalleryClient({ paintings = [], artists = [], galleryErr
       return;
     }
     const requestId = ++rateRequestRef.current;
-    const requestQuoteFingerprint = deliveryQuoteFingerprint(availableCart, profile, addressRefreshVersion);
-    const requestedItems = availableCart.map((p) => ({ paintingId: p.id, quantity: Number(p.quantity || 1), archival_print_requested: false, edition_grade: Number(p.edition_grade || 1), edition_size_option: p.edition_size_option || '', edition_size: p.edition_size || '', photography_substrate_key: p.photography_substrate_key || '', photography_presentation_format: p.photography_presentation_format || '', presentation_key: p.presentation_key || '', frame_finish_id: p.frame_finish_id || '', frame_catalogue_category: p.frame_catalogue_category || '', frame_finish_image_url: p.frame_finish_image_url || '', frame_finish_name: p.frame_finish_name || '', frame_finish_color: p.frame_finish_color || '' }));
+    const requestQuoteFingerprint = deliveryQuoteFingerprint(availableCart, profile, addressRefreshVersion, destinationCountry, internationalAddress);
+    const requestedItems = availableCart.map((p) => ({ paintingId: p.id, quantity: Number(p.quantity || 1), archival_print_requested: false, edition_grade: Number(p.edition_grade || 1), edition_size_option: p.edition_size_option || '', edition_size: p.edition_size || '', photography_substrate_key: p.photography_substrate_key || '', photography_presentation_format: p.photography_presentation_format || '', presentation_key: p.presentation_key || '', frame_finish_id: p.frame_finish_id || '', frame_catalogue_category: p.frame_catalogue_category || '', frame_finish_image_url: p.frame_finish_image_url || '', frame_finish_name: p.frame_finish_name || '', frame_finish_color: p.frame_finish_color || '', art_o_adda_presentation_key: p.art_o_adda_presentation_key || '', art_o_adda_frame_id: p.art_o_adda_frame_id || '', art_o_adda_frame_name: p.art_o_adda_frame_name || '', art_o_adda_frame_image_url: p.art_o_adda_frame_image_url || '' }));
     setError('');
     setMessage('');
     // Never leave an older quote selectable while a fresh PIN/package quote is loading.
@@ -1111,7 +1144,7 @@ export default function GalleryClient({ paintings = [], artists = [], galleryErr
         method: 'POST',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ items: requestedItems, deliveryPincode, deliveryCity: profile.city, deliveryState: profile.state }),
+        body: JSON.stringify({ items: requestedItems, deliveryPincode, deliveryCity: profile.city, deliveryState: profile.state, destinationCountry }),
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error || 'Could not fetch courier rates.');
@@ -1120,7 +1153,7 @@ export default function GalleryClient({ paintings = [], artists = [], galleryErr
       setRates(data.groups);
       setRatesQuoteFingerprint(requestQuoteFingerprint);
       setChosen(Object.fromEntries(data.groups.map((group) => [group.groupKey, group.couriers[0] || null])));
-      const rateMessage = `Live delivery options are ready for ${data.groups.length} dispatch location(s). The lowest-priced available courier is selected automatically.`;
+      const rateMessage = data.international ? `International export rate is ready. Flat zone courier rate · DDU customs.` : `Live delivery options are ready for ${data.groups.length} dispatch location(s). The lowest-priced available courier is selected automatically.`;
       setMessage(rateMessage);
       setRatesFeedback({ status: 'success', message: rateMessage });
     } catch (err) {
@@ -1133,12 +1166,14 @@ export default function GalleryClient({ paintings = [], artists = [], galleryErr
   // Quote as soon as a saved or manually entered PIN becomes valid. The key
   // prevents rerenders from sending duplicate Shiprocket requests.
   useEffect(() => {
-    if (!drawer || gateStep !== 'cart' || wishlistMode || !savedItemsHydrated || !availableCart.length || !/^\d{6}$/.test(String(profile.pincode || ''))) return;
-    const quoteKey = deliveryQuoteFingerprint(availableCart, profile, addressRefreshVersion);
+    if (!drawer || gateStep !== 'cart' || wishlistMode || !savedItemsHydrated || !availableCart.length) return;
+    if (destinationCountry === 'IN' && !/^\d{6}$/.test(String(profile.pincode || ''))) return;
+    if (destinationCountry !== 'IN' && (!internationalAddress.country.trim() || !internationalAddress.address.trim() || !internationalAddress.city.trim() || !internationalAddress.postalCode.trim() || !internationalAddress.phone.trim())) return;
+    const quoteKey = deliveryQuoteFingerprint(availableCart, profile, addressRefreshVersion, destinationCountry, internationalAddress);
     if (lastAutoRateKeyRef.current === quoteKey) return;
     lastAutoRateKeyRef.current = quoteKey;
     fetchRates();
-  }, [drawer, gateStep, wishlistMode, savedItemsHydrated, availableCart, profile.pincode, profile.city, profile.state, addressRefreshVersion]);
+  }, [drawer, gateStep, wishlistMode, savedItemsHydrated, availableCart, profile.pincode, profile.city, profile.state, addressRefreshVersion, destinationCountry, internationalAddress]);
 
   async function checkout() {
     if (checkoutInFlightRef.current) return;
@@ -1154,7 +1189,8 @@ export default function GalleryClient({ paintings = [], artists = [], galleryErr
     try {
       if (!savedItemsHydrated || !availableCart.length) throw new Error('Your Cart has no available works to purchase. Remove sold or unavailable works before proceeding to payment.');
       if (!cartPricingReady || bundlePricingBusy || bundlePricingError || !Number.isFinite(Number(subtotal))) throw new Error('The current artwork prices have not finished verifying. Please refresh the cart total before paying.');
-      if (!ratesReady || !rates.length || rates.some((group) => !chosen[group.groupKey])) throw new Error('Live courier prices are not current for this basket and delivery PIN. Recalculate delivery rates before paying.');
+      if (destinationCountry !== 'IN' && (!internationalAddress.country.trim() || !internationalAddress.address.trim() || !internationalAddress.city.trim() || !internationalAddress.postalCode.trim() || !internationalAddress.phone.trim())) throw new Error('Complete the international delivery address before checkout.');
+      if (!ratesReady || !rates.length || rates.some((group) => !chosen[group.groupKey])) throw new Error('Delivery prices are not current for this basket and destination. Recalculate delivery rates before paying.');
       const headers = { 'Content-Type': 'application/json' };
       const couriers = rates.map((group) => ({
         groupKey: group.groupKey,
@@ -1168,7 +1204,7 @@ export default function GalleryClient({ paintings = [], artists = [], galleryErr
         printLabManaged: Boolean(group.printLabManaged ?? (group.dispatchType === 'photography')),
         dispatchType: group.dispatchType || '',
       }));
-      const response = await portalFetch('/api/create-order', { method: 'POST', credentials: 'include', headers, body: JSON.stringify({ items: availableCart.map((p) => ({ paintingId: p.id, quantity: Number(p.quantity || 1), archival_print_requested: false, edition_grade: Number(p.edition_grade || 1), edition_size_option: p.edition_size_option || '', edition_size: p.edition_size || '', photography_substrate_key: p.photography_substrate_key || '', photography_presentation_format: p.photography_presentation_format || '', presentation_key: p.presentation_key || '', frame_finish_id: p.frame_finish_id || '', frame_catalogue_category: p.frame_catalogue_category || '', frame_finish_image_url: p.frame_finish_image_url || '', frame_finish_name: p.frame_finish_name || '', frame_finish_color: p.frame_finish_color || '' })), coupon_code: appliedCouponCode, deliveryPincode: profile.pincode, couriers, expectedTotals: { artworkSubtotal: subtotal, shippingTotal, packingTotal, totalPayable: total }, copyrightConsent: copyrightConsentAccepted }) });
+      const response = await portalFetch('/api/create-order', { method: 'POST', credentials: 'include', headers, body: JSON.stringify({ items: availableCart.map((p) => ({ paintingId: p.id, quantity: Number(p.quantity || 1), archival_print_requested: false, edition_grade: Number(p.edition_grade || 1), edition_size_option: p.edition_size_option || '', edition_size: p.edition_size || '', photography_substrate_key: p.photography_substrate_key || '', photography_presentation_format: p.photography_presentation_format || '', presentation_key: p.presentation_key || '', frame_finish_id: p.frame_finish_id || '', frame_catalogue_category: p.frame_catalogue_category || '', frame_finish_image_url: p.frame_finish_image_url || '', frame_finish_name: p.frame_finish_name || '', frame_finish_color: p.frame_finish_color || '', art_o_adda_presentation_key: p.art_o_adda_presentation_key || '', art_o_adda_frame_id: p.art_o_adda_frame_id || '', art_o_adda_frame_name: p.art_o_adda_frame_name || '', art_o_adda_frame_finish: p.art_o_adda_frame_finish || '', art_o_adda_frame_color: p.art_o_adda_frame_color || '', art_o_adda_frame_image_url: p.art_o_adda_frame_image_url || '' })), coupon_code: appliedCouponCode, destinationCountry, internationalAddress, deliveryPincode: destinationCountry === 'IN' ? profile.pincode : internationalAddress.postalCode, couriers, expectedTotals: { artworkSubtotal: subtotal, shippingTotal, packingTotal, totalPayable: total }, copyrightConsent: copyrightConsentAccepted }) });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || 'Could not start payment.');
       if (!window.Razorpay) throw new Error('Razorpay Checkout did not load. Refresh and try again.');
@@ -1381,14 +1417,17 @@ export default function GalleryClient({ paintings = [], artists = [], galleryErr
 
     {pageMode === 'home' && <CulturalFeed onExploreCollection={() => { setSelectedArtist('All'); document.getElementById('collection')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }} />}
 
+    {pageMode === 'home' && <section className="mx-auto w-[92vw] max-w-none px-[max(12px,2vw)] pb-8"><div className="relative overflow-hidden rounded-[26px] border border-[#B88746]/35 bg-[#F7F2E7] px-6 py-7 shadow-[0_15px_36px_-26px_rgba(36,28,20,.28)] md:px-10 md:py-9"><div className="absolute right-0 top-0 h-full w-1/3 bg-gradient-to-l from-[#E9DECA]/70 to-transparent" aria-hidden="true"/><p className="relative text-[9px] font-bold uppercase tracking-[.22em] text-[#9A6B2F]">Official Studio Collective Partner · Art O Adda, Kolkata</p><div className="relative mt-3 flex flex-col items-start justify-between gap-5 md:flex-row md:items-end"><div><h2 className="font-display text-3xl leading-tight text-[#241C14] md:text-4xl">A shared home for original Indian art.</h2><p className="mt-2 max-w-2xl text-sm leading-6 text-[#5C4E3E]">Artiste™ is proud to present the official digital partnership with Art O Adda, founded by Sri Pranab Roy — bringing a distinguished Kolkata studio collective to collectors across India.</p></div><a href="/collection?tab=paintings" className="inline-flex shrink-0 items-center gap-2 rounded-full bg-[#2F4239] px-5 py-3 text-[9px] font-bold uppercase tracking-[.14em] text-[#F7F2E7] transition hover:bg-[#B88746] hover:text-[#241C14]">Explore the Collective <ArrowUpRight size={14}/></a></div></div></section>}
+
     {pageMode === 'home' && artists.length > 0 && <section className="mx-auto w-[92vw] max-w-none px-[max(12px,2vw)] pb-16"><div className="mb-8 flex flex-wrap items-end justify-between gap-4"><div><p className="eyebrow flex items-center gap-2"><UserRound size={14}/> The people behind the art</p><h2 className="mt-3 font-display text-5xl">Meet Our <em className="font-normal text-clay">Artists.</em></h2><p className="mt-3 max-w-xl text-sm leading-6 text-muted">Independent painters and fine-art photographers, their studios and the stories behind their work.</p></div><a href="/artists" className="text-xs font-bold uppercase tracking-wider text-clay hover:underline">Meet all Artists <InlineArrow /></a></div><div className="grid gap-7 sm:grid-cols-2 lg:grid-cols-4">{artists.map((artist) => <article key={artist.id} className="group rounded-3xl border border-[#D5C5AA] bg-[#F9F4EA] p-6 text-center transition hover:-translate-y-1 hover:shadow-soft"><a href={`/artists/${artist.id}`} className="block"><span className="mx-auto flex h-36 w-36 items-center justify-center overflow-hidden rounded-full border-[5px] border-[#f0e5d8] bg-[#eadbca] font-display text-5xl text-clay">{artist.avatar_url ? <img src={artist.avatar_url} alt={artist.artist_name} className="h-full w-full object-cover"/> : (artist.artist_name || 'A').slice(0,1).toUpperCase()}</span><p className="mt-4 text-[9px] font-bold uppercase tracking-[.18em] text-clay">{artist.creator_role === 'Photographer' ? 'Photographer' : 'Painter'}</p><h3 className="mt-1 font-display text-2xl group-hover:text-clay">{artist.artist_name}</h3><p className="mt-1 text-[10px] uppercase tracking-widest text-muted">{[artist.city,artist.state].filter(Boolean).join(', ') || 'India'}</p><p className="mx-auto mt-3 line-clamp-3 max-w-xs text-xs leading-6 text-muted">{artist.bio || 'Discover this creator’s original practice and curated collection.'}</p><span className="mt-3 inline-block text-[10px] font-bold uppercase tracking-wider text-clay">View Artist Profile <InlineArrow /></span></a><AchievementShowcase achievements={artist.achievements || []} compact /></article>)}</div></section>}
 
 
     {pageMode === 'home' && <section id="artists" className="mx-auto w-[92vw] max-w-none min-w-0 px-[max(12px,2vw)] pb-20"><div className="min-w-0 rounded-[30px] bg-[#2F4239] p-5 text-[#F7F2E7] sm:p-8 md:p-12"><p className="eyebrow flex items-center gap-2 !text-[#F7F2E7]"><Palette size={14}/> For Artists — Painters &amp; Photographers</p><div className="mt-3 grid min-w-0 gap-6 md:grid-cols-[1fr_auto] md:items-end"><div className="min-w-0"><h2 className="max-w-2xl break-words font-display text-3xl leading-tight sm:text-4xl md:text-5xl">Are You a Painter or Fine-Art Photographer? Exhibit &amp; Sell Your Original Work on Artiste™.</h2><p className="mt-4 max-w-2xl break-words text-sm leading-7 text-[#F7F2E7]">Join a thoughtfully curated collective, introduce your practice to new collectors and let your original work find its next home.</p></div><a href="/artist" className="btn-primary inline-flex w-full max-w-full items-center justify-center gap-2 whitespace-normal break-words text-center !px-3 !py-3 text-[10px] leading-snug sm:text-xs md:w-auto md:whitespace-nowrap md:!px-[1.22rem] md:!py-[.72rem] md:text-[.74rem]">APPLY TO JOIN OUR CURATED COLLECTIVE <ArrowUpRight size={15} className="shrink-0"/></a></div></div></section>}
 
     {detail && <div className="modal-backdrop fixed inset-0 z-50 flex items-center justify-center p-3 md:p-4" onClick={() => setDetail(null)}><section className={`h-[92dvh] max-h-[92dvh] min-h-0 w-full ${detail.category === 'Photography' && detail.creator_role === 'Photographer' ? 'max-w-4xl grid grid-cols-1 grid-rows-[minmax(0,1fr)] overflow-hidden' : 'max-w-5xl flex flex-col overflow-y-auto md:grid md:grid-cols-2 md:grid-rows-1 md:overflow-hidden'} overscroll-contain rounded-3xl bg-[#F9F4EA] shadow-2xl`} onClick={(e) => e.stopPropagation()}>{!(detail.category === 'Photography' && detail.creator_role === 'Photographer') && <div className={`min-h-0 shrink-0 bg-[#e9ddce] p-4 md:p-6 ${detail.category === 'Photography' && detail.creator_role === 'Photographer' ? 'h-full overflow-y-auto overscroll-contain' : 'h-auto overflow-visible md:h-full md:overflow-y-auto md:overscroll-contain'}`}><div className="flex min-h-[220px] md:min-h-[300px] items-center justify-center overflow-hidden rounded-2xl bg-[#e9ddce] p-2">{(detailPhotos[detailImageIndex] || detail.image_url) ? <img src={detailPhotos[detailImageIndex] || detail.image_url} alt={detail.title} onClick={() => setZoomedArtwork({ src: detailPhotos[detailImageIndex] || detail.image_url, title: detail.title })} className="mx-auto max-h-[52dvh] w-full cursor-zoom-in object-contain md:max-h-[72vh]" /> : <div className="flex min-h-[220px] md:min-h-[300px] w-full items-center justify-center font-display text-2xl text-clay">{detail.title}</div>}</div><p className="mt-2 text-center text-[10px] text-muted">Select the image to view it at full scale.</p><div className="mt-3 flex gap-2 overflow-x-auto">{detailPhotos.map((src, index) => <button key={`${detail.id}-detail-photo-${index}`} type="button" onClick={() => setDetailImageIndex(index)} className={`h-16 w-14 shrink-0 overflow-hidden rounded-lg border-2 ${detailImageIndex === index ? 'border-[#A6722E]' : 'border-transparent'}`} aria-label={`Show artwork photo ${index + 1}`} title={`Artwork photo ${index + 1}`}><img src={src} alt="" className="h-full w-full object-contain bg-[#e9ddce]" /></button>)}</div></div>}<div className={`min-h-0 shrink-0 p-6 md:p-9 ${detail.category === 'Photography' && detail.creator_role === 'Photographer' ? 'h-full overflow-y-auto overscroll-contain' : 'h-auto overflow-visible md:h-full md:overflow-y-auto md:overscroll-contain'}`}><div className="flex items-start justify-between gap-3"><p className="eyebrow">{detail.category === 'Photography' ? 'Original Fine-Art Photograph' : 'Original Artiste™ Painting'}</p><div className="flex shrink-0 items-start gap-2"><ArtworkShareButtons artworkId={detail.id} title={detail.title} artistName={detail.artist_name} price={selectedPresentationPrice}/>{canShop && <button type="button" onClick={() => toggleWishlist({ ...(selectedPainterItem || detail), ...(detail.category === 'Photography' ? { edition_grade: Number(detail.edition_grade || 1) } : {}) })} className="rounded-full p-2 text-[#2F4239] hover:bg-[#f2eadd]" aria-label="Add or remove from Wishlist"><Heart size={17} fill={wishlist.some((item) => String(item.id) === String(detail.id)) ? 'currentColor' : 'none'}/></button>}<button onClick={() => setDetail(null)} className="rounded-full p-2 text-muted hover:bg-[#f2eadd]" aria-label="Close details"><X size={18}/></button></div></div><h2 className="mt-4 font-display text-4xl">{detail.title}</h2><p className="mt-3 text-sm text-muted">{detail.medium} · {dimensionLabel(detail)} · {(selectedPresentation?.framed_status || detail.framed_status || 'Unframed')}</p><p className="mt-2 text-xs leading-5 text-muted"><b className="text-ink">Presentation &amp; delivery format:</b> {(selectedPresentation?.delivery_format || detail.delivery_format) === 'Other (Specify exact format)' ? (selectedPresentation?.delivery_format_other || detail.delivery_format_other || 'Custom format') : (selectedPresentation?.delivery_format || detail.delivery_format || 'Stretched Canvas (Gallery-Wrapped, Unframed)')}</p>{detail.description && <p className="mt-3 whitespace-pre-line text-sm leading-6 text-muted">{detail.description}</p>}{detail.category === 'Photography' && (detail.edition_details || detail.print_details) && <p className="mt-2 text-xs text-muted">{[detail.edition_details, detail.print_details].filter(Boolean).join(' · ')}</p>}<div className="mt-5 flex items-center gap-3 text-sm"><span className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full border border-[#e7d8c7] bg-[#f3e9dd]">{detail.avatar_url ? <img src={detail.avatar_url} alt={`${detail.artist_name || (detail.creator_role === 'Photographer' ? 'Photographer' : 'Artist')} profile`} className="h-full w-full object-cover"/> : <span className="font-display text-lg font-semibold text-[#2F4239]">{(detail.artist_name || 'A').slice(0, 1).toUpperCase()}</span>}</span><span>{detail.creator_role === 'Photographer' ? 'Photographed by' : 'Painted by'} <button className="font-semibold text-clay underline-offset-4 hover:underline" onClick={() => { setSelectedArtist(detail.artist_name || (detail.creator_role === 'Photographer' ? 'Photography Studio' : 'Artist Studio')); setDetail(null); document.getElementById('collection')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }}>{detail.artist_name || 'Artiste™ Studio'}</button></span></div>{(() => { const detailArtist = artists.find((artist) => String(artist.id) === String(detail.artist_id)); const honours = (detailArtist?.achievements || []).map((award) => [award.title, award.achievement_year].filter(Boolean).join(' · ')).filter(Boolean).join('  |  '); return detailArtist && honours ? <a href={`/artists/${detailArtist.id}`} title={honours} aria-label={`View ${detailArtist.artist_name} profile and honours: ${honours}`} className="mt-2 block w-fit max-w-full truncate rounded-full border border-[#B88746]/60 bg-[#F7F2E7] px-3 py-1.5 text-[10px] font-semibold tracking-wide text-[#2F4239] transition-colors hover:border-[#2F4239] hover:bg-[#ECE2D0]">✦ Honoured: {honours}</a> : null; })()}{detail.category === 'Photography' && detail.creator_role === 'Photographer' ? <><PhotographyEditionPanel painting={detail} showPurchaseActions={canShop} onWishlist={canShop ? (item) => startWishlistIntent(item).catch((intentError) => setError(intentError.message || 'Could not save this edition to your Wishlist.')) : undefined} onAdd={(item) => { setDetail(null); startCartIntent(item, 'add'); }} onBuy={(item) => { setDetail(null); startCartIntent(item, 'buy'); }} /></> : <>
+      {isArtOAddaDetail && <section className="mt-5 rounded-2xl border border-[#D5C5AA] bg-white/70 p-4"><p className="eyebrow">Art O Adda · Choose presentation</p><div className="mt-3 grid grid-cols-2 gap-2">{ART_O_ADDA_PRESENTATIONS.map((option) => <button key={option.key} type="button" onClick={() => { setArtOAddaPresentationChoice(option.key); if (!option.framed) setArtOAddaFrameChoice(''); }} aria-pressed={selectedArtOAddaOption.key === option.key} className={`rounded-xl border px-3 py-3 text-left ${selectedArtOAddaOption.key === option.key ? 'border-[#A6722E] bg-[#F1E7D7]' : 'border-[#D5C5AA] bg-white'}`}><b className="block text-xs">{option.label}</b><span className="mt-1 block text-[10px] text-muted">{option.framed ? `Adds ${option.addedInches} in to outer width & height` : 'Original canvas / paper, unframed'}</span></button>)}</div>{selectedArtOAddaOption.framed && <div className="mt-4"><p className="text-[9px] font-bold uppercase tracking-wider text-muted">Choose a Host-approved moulding / finish</p>{artOAddaFrames.length ? <div className="mt-2 grid grid-cols-2 gap-3 sm:grid-cols-3">{artOAddaFrames.map((frame) => <button type="button" key={frame.id} onClick={() => setArtOAddaFrameChoice(String(frame.id))} aria-pressed={String(artOAddaFrameChoice) === String(frame.id)} className={`overflow-hidden rounded-xl border text-left ${String(artOAddaFrameChoice) === String(frame.id) ? 'border-[#A6722E] ring-2 ring-[#B88746]/30' : 'border-[#D5C5AA]'}`}><img src={frame.image_url} alt={`${frame.name} frame finish`} className="h-24 w-full object-cover"/><span className="block p-2 text-[10px] font-semibold">{frame.name}</span><span className="block px-2 pb-2 text-[9px] text-muted">{frame.finish || 'Art O Adda finish'}</span></button>)}</div> : <p className="mt-2 text-xs text-muted">The Host has not published an active painting frame yet. Please choose Unframed or return later.</p>}</div>}<div className="mt-4 flex justify-between border-t border-[#D5C5AA] pt-3 text-sm"><span>Presentation add-on</span><b>{selectedArtOAddaAddOn > 0 ? inr(selectedArtOAddaAddOn) : 'Included'}</b></div>{selectedArtOAddaOption.framed && <p className="mt-2 text-[10px] text-muted">A frame finish must be selected before adding this work to your Cart.</p>}</section>}
       {detailPresentationOptions.length > 1 && <section className="mt-5 rounded-2xl border border-[#D5C5AA] bg-white/65 p-4"><p className="eyebrow">Choose presentation</p><div className="mt-3 grid grid-cols-2 gap-2">{detailPresentationOptions.map((option) => <button key={option.key} type="button" onClick={() => setPresentationChoice(option.key)} aria-pressed={selectedPresentation?.key === option.key} className={`rounded-xl border px-3 py-3 text-left transition-colors ${selectedPresentation?.key === option.key ? 'border-[#A6722E] bg-[#F1E7D7]' : 'border-[#D5C5AA] bg-white'}`}><span className="block text-xs font-bold">{option.label}</span><span className="mt-1 block text-sm">{inr(Number(option.price) + Number(detail.presentation_options?.self_packing_cost || 0))}</span><span className="mt-1 block text-[9px] text-muted">Total MRP · Artist protective packaging included · {option.delivery_format === 'Other (Specify exact format)' ? option.delivery_format_other : option.delivery_format}</span></button>)}</div></section>}
-      <div className="hidden md:block">{(selectedPresentation?.framed_status || detail.framed_status) !== 'Framed' && <ArtworkPresentationPreview image={detail.image_url || detailPhotos[0]} title={detail.title} dimensions={dimensionLabel(detail)} mode="unframed"/>}{(selectedPresentation?.framed_status || detail.framed_status) === 'Framed' && <ArtworkPresentationPreview image={detail.image_url || detailPhotos[0]} title={detail.title} dimensions={dimensionLabel(detail)} mode="photograph"/>}</div>{detail.category !== 'Photography' ? <div className="mt-5 rounded-xl border border-[#D5C5AA] bg-[#F9F4EA] p-4"><span className="block text-[.56rem] font-bold uppercase tracking-wider text-muted">Public MRP · protective packaging included</span>{selectedPresentationQuote?.discount_active && Number(selectedPresentationQuote.discount_percent) > 0 && <del className="mt-1 block text-sm text-muted">{inr(selectedPresentationQuote.original_price)}</del>}<div className="mt-3 flex justify-between gap-3 text-xs"><span>Artwork Price</span><b>{inr(selectedPresentationArtworkPrice)}</b></div><div className="mt-2 flex justify-between gap-3 text-xs"><span>Artist Protective Packaging</span><b>{selectedPresentationPacking > 0 ? inr(selectedPresentationPacking) : 'Included'}</b></div><div className="mt-3 flex justify-between border-t border-[#D5C5AA] pt-3"><b>Total MRP</b><b className="font-display text-3xl">{inr(selectedPresentationPrice)}</b></div><p className="mt-2 text-[10px] leading-5 text-muted">Live courier shipping is calculated separately at checkout.</p></div> : <p className="mt-5"><span className="block text-[.56rem] font-bold uppercase tracking-wider text-muted">Price</span>{selectedPresentationQuote?.discount_active && Number(selectedPresentationQuote.discount_percent) > 0 && <del className="mt-1 block text-sm text-muted">{inr(selectedPresentationQuote.original_price)}</del>}<b className="mt-1 block font-display text-3xl">{inr(selectedPresentationPrice)}</b></p>}<div className="mt-4 grid gap-2 rounded-xl border border-[#D5C5AA] bg-[#F9F4EA] p-4 text-xs leading-5"><p className="flex items-center gap-2"><ShieldCheck size={15} className="text-clay"/> 100% Original Signed Artwork</p><p className="flex items-center gap-2"><ShieldCheck size={15} className="text-clay"/> Insured courier delivery, charged separately at checkout</p><p className="flex items-center gap-2"><ShieldCheck size={15} className="text-clay"/> Secure Razorpay Checkout</p></div><div className="mt-4 rounded-xl border border-[#D5C5AA] bg-white/70 p-3 text-[10px] leading-5 text-muted"><b className="text-ink">Before you purchase:</b> Orders are handed to the exact courier selected at checkout within 72 hours, with a signed COA (and white cotton handling gloves for photography editions). You may cancel from Account → My Orders only while Awaiting Packing / In Preparation and before packing or photography production begins; a valid cancellation is fully refunded to your original payment method within 5–7 business days. Once photography production begins, or an order is marked packed or pickup is scheduled, it cannot be cancelled or returned. Report transit damage within 48 hours to artiste.galleryindia@gmail.com with outer-box photos and a continuous unboxing video. <a href="/shipping-returns" className="font-semibold text-clay underline">Read the full Shipping, Cancellation &amp; Returns Policy.</a></div><p className="mt-4 text-xs leading-6 text-muted">A one-of-a-kind original work. Once sold, this piece will be removed from the available collection.</p>{canShop && <div className="mt-7 grid grid-cols-2 gap-2"><button className="btn-secondary inline-flex items-center justify-center gap-1" onClick={() => { setDetail(null); startCartIntent({ ...(selectedPainterItem || detail), archival_print_requested: false }, 'add'); }}><ShoppingBag size={14}/> Add to Cart</button><button className="btn-primary inline-flex items-center justify-center gap-1" onClick={() => { setDetail(null); startCartIntent({ ...(selectedPainterItem || detail), archival_print_requested: false }, 'buy'); }}>Buy Now <ArrowUpRight size={14}/></button></div>}
+      <div className="hidden md:block"><ArtworkPresentationPreview image={detail.image_url || detailPhotos[0]} title={detail.title} dimensions={dimensionLabel(detail)} mode={isArtOAddaDetail ? selectedArtOAddaOption.key : ((selectedPresentation?.framed_status || detail.framed_status) === 'Framed' ? 'framed' : 'unframed')} frameFinish={selectedArtOAddaFrame ? { ...selectedArtOAddaFrame, image_url: selectedArtOAddaFrame.image_url } : null} /></div>{detail.category !== 'Photography' ? <div className="mt-5 rounded-xl border border-[#D5C5AA] bg-[#F9F4EA] p-4"><span className="block text-[.56rem] font-bold uppercase tracking-wider text-muted">Public MRP · protective packaging included</span>{selectedPresentationQuote?.discount_active && Number(selectedPresentationQuote.discount_percent) > 0 && <del className="mt-1 block text-sm text-muted">{inr(selectedPresentationQuote.original_price)}</del>}<div className="mt-3 flex justify-between gap-3 text-xs"><span>Artwork Price</span><b>{inr(selectedPresentationArtworkPrice)}</b></div><div className="mt-2 flex justify-between gap-3 text-xs"><span>Artist Protective Packaging</span><b>{selectedPresentationPacking > 0 ? inr(selectedPresentationPacking) : 'Included'}</b></div><div className="mt-3 flex justify-between border-t border-[#D5C5AA] pt-3"><b>Total MRP</b><b className="font-display text-3xl">{inr(selectedPresentationPrice)}</b></div><p className="mt-2 text-[10px] leading-5 text-muted">Live courier shipping is calculated separately at checkout.</p></div> : <p className="mt-5"><span className="block text-[.56rem] font-bold uppercase tracking-wider text-muted">Price</span>{selectedPresentationQuote?.discount_active && Number(selectedPresentationQuote.discount_percent) > 0 && <del className="mt-1 block text-sm text-muted">{inr(selectedPresentationQuote.original_price)}</del>}<b className="mt-1 block font-display text-3xl">{inr(selectedPresentationPrice)}</b></p>}<div className="mt-4 grid gap-2 rounded-xl border border-[#D5C5AA] bg-[#F9F4EA] p-4 text-xs leading-5"><p className="flex items-center gap-2"><ShieldCheck size={15} className="text-clay"/> 100% Original Signed Artwork</p><p className="flex items-center gap-2"><ShieldCheck size={15} className="text-clay"/> Insured courier delivery, charged separately at checkout</p><p className="flex items-center gap-2"><ShieldCheck size={15} className="text-clay"/> Secure Razorpay Checkout</p></div><div className="mt-4 rounded-xl border border-[#D5C5AA] bg-white/70 p-3 text-[10px] leading-5 text-muted"><b className="text-ink">Before you purchase:</b> Orders are handed to the exact courier selected at checkout within 72 hours, with a signed COA (and white cotton handling gloves for photography editions). You may cancel from Account → My Orders only while Awaiting Packing / In Preparation and before packing or photography production begins; a valid cancellation is fully refunded to your original payment method within 5–7 business days. Once photography production begins, or an order is marked packed or pickup is scheduled, it cannot be cancelled or returned. Report transit damage within 48 hours to artiste.galleryindia@gmail.com with outer-box photos and a continuous unboxing video. <a href="/shipping-returns" className="font-semibold text-clay underline">Read the full Shipping, Cancellation &amp; Returns Policy.</a></div><p className="mt-4 text-xs leading-6 text-muted">A one-of-a-kind original work. Once sold, this piece will be removed from the available collection.</p>{canShop && <div className="mt-7 grid grid-cols-2 gap-2"><button disabled={isArtOAddaDetail && selectedArtOAddaOption.framed && !selectedArtOAddaFrame} className="btn-secondary inline-flex items-center justify-center gap-1 disabled:opacity-40" onClick={() => { setDetail(null); startCartIntent({ ...(selectedPainterItem || detail), archival_print_requested: false }, 'add'); }}><ShoppingBag size={14}/> Add to Cart</button><button disabled={isArtOAddaDetail && selectedArtOAddaOption.framed && !selectedArtOAddaFrame} className="btn-primary inline-flex items-center justify-center gap-1 disabled:opacity-40" onClick={() => { setDetail(null); startCartIntent({ ...(selectedPainterItem || detail), archival_print_requested: false }, 'buy'); }}>Buy Now <ArrowUpRight size={14}/></button></div>}
       </>}<ArtworkReviews artworkId={detail.id} /></div></section></div>}
 
     {zoomedArtwork && <div className="fixed inset-0 z-[90] flex items-center justify-center bg-[#171412]/95 p-3 md:p-6" role="dialog" aria-modal="true" aria-label={`${zoomedArtwork.title} full-screen view`} onClick={() => setZoomedArtwork(null)}><button type="button" className="absolute right-4 top-4 rounded-full border border-white/30 bg-black/30 px-4 py-2 text-sm text-white transition-colors duration-200 hover:bg-black/60" onClick={() => setZoomedArtwork(null)} aria-label="Close full-screen artwork">×</button><img src={zoomedArtwork.src} alt={zoomedArtwork.title} className="max-h-[90vh] max-w-[96vw] object-contain" onClick={(event) => event.stopPropagation()}/></div>}
@@ -1459,22 +1498,27 @@ export default function GalleryClient({ paintings = [], artists = [], galleryErr
               {hasPaintingItems && <><div className="mt-4 flex justify-between text-sm"><span>Artwork Price</span><b>{cartPricingReady ? inr(paintingArtworkSubtotal) : 'Verifying…'}</b></div><div className="mt-2 flex justify-between text-sm"><span>Artist Protective Packaging</span><b>{cartPricingReady ? (paintingPackingSubtotal > 0 ? inr(paintingPackingSubtotal) : 'Included') : 'Verifying…'}</b></div></>}
               {hasPaintingItems && hasPhotographyItems && <div className="mt-2 flex justify-between text-sm"><span>Fine-Art Photography MRP</span><b>{cartPricingReady ? inr(photographyMrpSubtotal) : 'Verifying…'}</b></div>}
               <div className="mt-2 flex justify-between text-sm"><span>{hasPaintingItems ? 'Total MRP' : 'Artwork / Photography MRP Subtotal'}</span><b>{cartPricingReady ? inr(subtotal) : 'Verifying…'}</b></div>
-              <div className="mt-2 flex justify-between text-sm"><span>Live Courier Shipping</span><b>{ratesReady ? inr(shippingTotal) : (ratesBusy ? 'Getting live quotes…' : 'Awaiting live quote')}</b></div>
+              <div className="mt-2 flex justify-between text-sm"><span>{destinationCountry === 'IN' ? 'Live Courier Shipping' : 'International Air Courier · DDU'}</span><b>{ratesReady ? inr(shippingTotal) : (ratesBusy ? 'Calculating…' : 'Awaiting rate')}</b></div>
               {hasPhotographyItems && <p className="mt-3 text-[10px] leading-5 text-muted">Fine-Art Photography MRP includes print preparation, selected presentation and protective packing. Only the live courier charge is added separately.</p>}
-              <div className="mt-3 flex justify-between border-t border-[#D5C5AA] pt-3 font-semibold"><span>Total Payable</span><span className="text-clay">{total !== null ? inr(total) : 'Awaiting verified prices'}</span></div>
+              <div className="mt-3 flex justify-between border-t border-[#D5C5AA] pt-3 font-semibold"><span>Total Payable</span><span className="text-clay">{total !== null ? inr(total) : 'Awaiting verified prices'}</span></div>{destinationCountry !== 'IN' && total !== null && <p className="mt-2 text-right text-[10px] text-muted">Approx. USD ${(total / 83).toFixed(2)} · Export artwork pricing includes 2× international multiplier · DDU customs</p>}
               {!cartPricingReady && <p className="mt-2 text-[9px] leading-4 text-muted">Payment remains disabled until the server verifies the exact selected size, presentation and current artwork prices.</p>}
             </div>
           </div>
           <div className="mt-4 rounded-2xl border border-[#D5C5AA] bg-[#F9F4EA] p-4">
             <div className="flex items-center justify-between gap-3"><p className="eyebrow">Delivering to</p><button type="button" onClick={refreshSavedAddress} disabled={loadingSavedAddress} aria-busy={loadingSavedAddress} className="inline-flex items-center gap-2 text-[9px] font-bold uppercase tracking-wider text-clay underline disabled:opacity-50">{loadingSavedAddress ? <><span className="inline-spinner"/> Refreshing…</> : 'Refresh saved address'}</button></div>
-            {loadingSavedAddress && !profile.full_name && !profile.address && !profile.pincode ? <p className="mt-3 text-xs text-muted">Loading saved delivery address…</p> : <>
+            <label className="mt-3 block"><span className="text-[9px] font-bold uppercase tracking-wider text-muted">Destination</span><select className="field mt-1 w-full" value={destinationCountry} onChange={(event) => { setDestinationCountry(event.target.value); setRates([]); setChosen({}); setRatesQuoteFingerprint(''); lastAutoRateKeyRef.current = ''; }} aria-label="Destination country / region">{INTERNATIONAL_DESTINATIONS.map((entry) => <option key={entry.value} value={entry.value}>{entry.label}</option>)}</select></label>
+            {destinationCountry === 'IN' ? (loadingSavedAddress && !profile.full_name && !profile.address && !profile.pincode ? <p className="mt-3 text-xs text-muted">Loading saved delivery address…</p> : <>
               <p className="mt-2 text-sm font-semibold">{[profile.full_name, profile.phone ? (String(profile.phone).startsWith('+91') ? profile.phone : `+91 ${profile.phone}`) : ''].filter(Boolean).join(' · ') || 'Delivery contact not saved yet.'}</p>
               <p className="mt-1 text-xs leading-5 text-muted">{[profile.address, profile.landmark, profile.locality, profile.city, profile.state].filter(Boolean).join(', ') || 'Add your street address in My Details.'}</p>
             </>}
             <label className="mt-3 block"><span className="text-[9px] font-bold uppercase tracking-wider text-muted">Delivery PIN Code</span><input type="text" inputMode="numeric" autoComplete="postal-code" maxLength={6} pattern="[0-9]{6}" value={profile.pincode} onChange={(event) => updateProfile({ pincode: event.target.value })} placeholder="Enter 6-digit PIN code" className="field mt-1 w-full" aria-label="Delivery PIN Code" /></label>
-            <div className="mt-2 flex flex-wrap items-center justify-between gap-2"><a href="/account" className="text-[10px] font-bold uppercase tracking-wider text-clay underline">Edit in My Details</a><span className="text-[9px] text-muted">Courier rates update automatically when the PIN is valid.</span></div>
+            <div className="mt-2 flex flex-wrap items-center justify-between gap-2"><a href="/account" className="text-[10px] font-bold uppercase tracking-wider text-clay underline">Edit in My Details</a><span className="text-[9px] text-muted">Domestic Shiprocket rates update automatically when the PIN is valid.</span></div>
+            </> ) : <div className="mt-3 grid gap-2 sm:grid-cols-2">
+              {[[ 'fullName','Full name'],['phone','International contact number'],['address','Street address'],['locality','Apartment / locality'],['city','City'],['state','State / Province'],['postalCode','Postal / ZIP code'],['country','Destination country']].map(([key,label]) => <label className="label" key={key}>{label}<input className="field mt-1 w-full" value={internationalAddress[key]} onChange={(event) => setInternationalAddress((current) => ({ ...current, [key]: event.target.value }))} required={['fullName','phone','address','city','postalCode','country'].includes(key)} /></label>)}
+              <p className="sm:col-span-2 rounded-lg bg-[#ECE2D0]/70 px-3 py-2 text-[10px] leading-5 text-muted">International works ship Unframed / Rolled in heavy-duty protective tubes. Framed works and Fine-Art Photography are available for domestic delivery only. Import customs and duties are payable by the recipient (DDU).</p>
+            </div>}
           </div>
-          <form onSubmit={fetchRates} className="mt-4"><button type="submit" disabled={ratesBusy || !/^\d{6}$/.test(String(profile.pincode || ''))} aria-busy={ratesBusy} className="btn-secondary inline-flex w-full items-center justify-center gap-2">{ratesBusy ? <><span className="inline-spinner"/> Checking…</> : <>Recalculate delivery rates <MapPin size={15}/></>}</button></form>
+          <form onSubmit={fetchRates} className="mt-4"><button type="submit" disabled={ratesBusy || (destinationCountry === 'IN' ? !/^\d{6}$/.test(String(profile.pincode || '')) : (!internationalAddress.country.trim() || !internationalAddress.address.trim() || !internationalAddress.city.trim() || !internationalAddress.postalCode.trim() || !internationalAddress.phone.trim()))} aria-busy={ratesBusy} className="btn-secondary inline-flex w-full items-center justify-center gap-2">{ratesBusy ? <><span className="inline-spinner"/> Checking…</> : <>Recalculate delivery rates <MapPin size={15}/></>}</button></form>
           {ratesFeedback.message && <p className={`mt-3 rounded-xl border p-3 text-xs ${ratesFeedback.status === 'error' ? 'border-red-200 bg-red-50 text-red-800' : ratesFeedback.status === 'success' ? 'border-green-200 bg-green-50 text-green-800' : 'border-[#D5C5AA] bg-white/70 text-muted'}`} role={ratesFeedback.status === 'error' ? 'alert' : 'status'}>{ratesFeedback.status === 'loading' && <span className="inline-spinner mr-2 align-middle"/>}{ratesFeedback.message}</p>}
           {ratesReady && rates.length > 0 && <div className="mt-4">
             <h3 className="font-display text-2xl">Choose a delivery option for each dispatch location</h3>

@@ -79,6 +79,9 @@ export default function OwnerCommerceSettings({ paintings = [], initialView = 'p
   const [discount, setDiscount] = useState({ enabled: false, percent: '0', starts: '', ends: '' });
   const [release, setRelease] = useState({ grades: [1, 2, 3, 4, 5], note: '' });
   const [grade5, setGrade5] = useState({ small: '', large: '', cost: '', note: '', finishes: [], pricesPublished: false });
+  const [artOAddaFrames, setArtOAddaFrames] = useState([]);
+  const [artOAddaRates, setArtOAddaRates] = useState({ default: { unframed: 0, frame_1: 0, frame_2: 0, margin_2_frame_1: 0 } });
+  const [newArtOAddaFrame, setNewArtOAddaFrame] = useState({ name: '', color: '#6B5745' });
   const [finishDraft, setFinishDraft] = useState({ name: '', color: '#A6722E' });
   const [bundleDraft, setBundleDraft] = useState(createEmptyBundleDraft);
   const [editingBundle, setEditingBundle] = useState('');
@@ -118,6 +121,8 @@ export default function OwnerCommerceSettings({ paintings = [], initialView = 'p
     setDiscountArtworkId((current) => current || data.artworks?.find((item) => item.category === 'Photography')?.id || '');
     setGrade5({ small: String(data.global?.grade_5_small_retail_price ?? ''), large: String(data.global?.grade_5_large_retail_price ?? ''), cost: String(data.global?.grade_5_vendor_cost ?? ''), note: data.global?.grade_5_material_note || '', finishes: Array.isArray(data.global?.grade_5_frame_finishes) ? data.global.grade_5_frame_finishes : [], pricesPublished: Boolean(data.global?.grade_5_prices_published) });
     setPackingCostsByGradeSize(data.global?.photography_packing_costs_by_grade_size && typeof data.global.photography_packing_costs_by_grade_size === 'object' ? data.global.photography_packing_costs_by_grade_size : {});
+    setArtOAddaFrames(Array.isArray(data.global?.art_o_adda_painting_frame_catalogue) ? data.global.art_o_adda_painting_frame_catalogue : []);
+    setArtOAddaRates(data.global?.art_o_adda_framing_rates && typeof data.global.art_o_adda_framing_rates === 'object' ? data.global.art_o_adda_framing_rates : { default: { unframed: 0, frame_1: 0, frame_2: 0, margin_2_frame_1: 0 } });
     setPhotoStop({
       name: data.global?.photo_stop_partner_name || 'Photo Stop',
       contactName: data.global?.photo_stop_partner_contact_name || '',
@@ -580,6 +585,40 @@ export default function OwnerCommerceSettings({ paintings = [], initialView = 'p
     save({ scope: 'global', photo_stop_partner_name: photoStop.name, photo_stop_partner_contact_name: photoStop.contactName, photo_stop_partner_email: photoStop.email, photo_stop_partner_phone: photoStop.phone, photo_stop_partner_whatsapp: photoStop.whatsapp, photo_stop_partner_warehouse_address: photoStop.address, photo_stop_partner_landmark: photoStop.landmark, photo_stop_partner_locality: photoStop.locality, photo_stop_partner_city: photoStop.city, photo_stop_partner_state: photoStop.state, photo_stop_partner_pincode: photoStop.pincode, photo_stop_partner_pickup_instructions: photoStop.instructions }, 'photoStop', 'Photo Stop production and courier contact details saved in the Host Vault.');
   }
 
+  async function uploadArtOAddaFrame(file, frameId) {
+    if (!file) return '';
+    const form = new FormData(); form.append('file', file); form.append('frameId', frameId);
+    const response = await hostFetch('/api/owner/art-o-adda-frame-photo', { method: 'POST', credentials: 'same-origin', body: form });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.error || 'Could not upload this frame photograph.');
+    return data.image_url;
+  }
+
+  async function addArtOAddaFrame(file) {
+    const name = String(newArtOAddaFrame.name || '').trim();
+    if (!name) { setError('Enter a name for the Art O Adda frame finish.'); return; }
+    if (!file) { setError('Choose a frame corner / moulding photograph.'); return; }
+    const baseId = name.toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 48) || 'frame';
+    let id = baseId; let suffix = 2;
+    while (artOAddaFrames.some((frame) => frame.id === id)) id = `${baseId}-${suffix++}`;
+    setBusy('artOAddaFrames'); setError(''); setNotice('');
+    try {
+      const image_url = await uploadArtOAddaFrame(file, id);
+      setArtOAddaFrames((current) => [...current, { id, name, image_url, color: newArtOAddaFrame.color, active: true }]);
+      setNewArtOAddaFrame({ name: '', color: '#6B5745' });
+      setNotice('Frame photo uploaded. Save & Lock the catalogue to publish this finish.');
+    } catch (e) { setError(e.message || 'Could not add frame finish.'); }
+    finally { setBusy(''); }
+  }
+
+  async function saveArtOAddaFrames() {
+    await save({ action: 'save_art_o_adda_frames', frames: artOAddaFrames, rates: artOAddaRates }, 'artOAddaFrames', 'Art O Adda painting frame catalogue and presentation rates saved.');
+  }
+
+  function updateArtOAddaRate(sizeKey, optionKey, value) {
+    setArtOAddaRates((current) => ({ ...current, [sizeKey]: { ...(current[sizeKey] || current.default || {}), [optionKey]: value === '' ? 0 : Number(value) } }));
+  }
+
   async function sendTestHoneycomb(gradeOverride = null) {
     if (busy) return;
     if (!testArtworkId) { setError('Select the exact approved photograph for this test dispatch.'); return; }
@@ -720,6 +759,17 @@ export default function OwnerCommerceSettings({ paintings = [], initialView = 'p
       </> : <p className="mt-3 text-xs text-muted">Choose a fine-art photograph above to manage its individual grade switches.</p>}
 
       </>}
+    </section>
+
+    <section className="rounded-3xl border border-[#D5C5AA] bg-[#F9F4EA] p-5 md:p-6" hidden={view !== 'photography'}>
+      <div className="flex flex-wrap items-start justify-between gap-4"><div><p className="eyebrow">Separate Original Painting catalogue · Art O Adda only</p><h3 className="mt-1 font-display text-2xl">Art O Adda Painting Frames &amp; Presentation Rates</h3><p className="mt-2 max-w-3xl text-xs leading-5 text-muted">This catalogue is independent from PhotoStop photography frames. It is exposed only for paintings linked to an artist whose organisation is Art O Adda.</p></div><span className="pill">Host controlled</span></div>
+      <div className="mt-4 grid gap-3 rounded-2xl border border-[#D5C5AA] bg-white/60 p-4 md:grid-cols-[1fr_auto_auto]"><label className="label">Frame / moulding name<input className="field mt-1" maxLength={100} value={newArtOAddaFrame.name} onChange={(e) => setNewArtOAddaFrame((current) => ({ ...current, name: e.target.value }))} placeholder="e.g. Antique Champagne Gold"/></label><label className="label">Finish colour<input className="mt-1 h-11 w-full rounded-xl border border-[#D5C5AA] bg-white p-1" type="color" value={newArtOAddaFrame.color} onChange={(e) => setNewArtOAddaFrame((current) => ({ ...current, color: e.target.value }))}/></label><label className="label">Corner / moulding photo<input className="mt-2 block w-full text-xs" type="file" accept="image/jpeg,image/png,image/webp" onChange={(e) => { const file = e.target.files?.[0]; if (file) addArtOAddaFrame(file); e.target.value = ''; }}/></label></div>
+      <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{artOAddaFrames.map((frame) => <article key={frame.id} className="rounded-xl border border-[#D5C5AA] bg-white/70 p-3"><div className="flex gap-3"><img src={frame.image_url} alt={`${frame.name} moulding reference`} className="h-20 w-24 rounded-lg bg-[#EEE6DA] object-contain"/><div className="min-w-0 flex-1"><p className="text-xs font-semibold">{frame.name}</p><p className="mt-1 text-[10px] text-muted">{frame.color}</p><label className="mt-2 flex items-center gap-2 text-[10px] font-bold uppercase tracking-wider"><input type="checkbox" checked={frame.active === true} onChange={(e) => setArtOAddaFrames((rows) => rows.map((row) => row.id === frame.id ? { ...row, active: e.target.checked } : row))}/> Active</label></div></div><button type="button" onClick={() => setArtOAddaFrames((rows) => rows.filter((row) => row.id !== frame.id))} className="mt-2 text-[9px] font-bold uppercase tracking-wider text-red-700">Remove</button></article>)}</div>
+      {!artOAddaFrames.length && <p className="mt-3 rounded-xl border border-dashed border-[#D5C5AA] p-4 text-xs text-muted">No Art O Adda painting finishes uploaded yet.</p>}
+      <div className="mt-6 border-t border-[#D5C5AA] pt-5"><p className="eyebrow">Host-configured add-on prices · INR</p><h4 className="mt-1 font-display text-xl">Presentation Rates by Size</h4><p className="mt-1 text-[10px] text-muted">Enter framing / presentation add-ons. The Unframed option can remain zero. Rates are saved separately from photography pricing.</p>
+        <div className="mt-3 grid gap-3">{['default','8x10','8x12','12x16','12x18','16x20','16x24','18x24','24x36','30x40','36x48'].map((sizeKey) => <div key={sizeKey} className="grid grid-cols-2 gap-2 rounded-xl border border-[#D5C5AA] bg-white/60 p-3 sm:grid-cols-5"><p className="col-span-2 self-center text-xs font-semibold sm:col-span-1">{sizeKey === 'default' ? 'All other sizes' : sizeKey.replace('x',' × ') + ' in'}</p>{[['unframed','Unframed'],['frame_1','1” Frame'],['frame_2','2” Frame'],['margin_2_frame_1','2” Margin + 1” Frame']].map(([key,label]) => <label key={key} className="label text-[9px]">{label}<input className="field mt-1 py-2" type="number" min="0" max="10000000" step="1" value={String(artOAddaRates[sizeKey]?.[key] ?? artOAddaRates.default?.[key] ?? 0)} onChange={(e) => updateArtOAddaRate(sizeKey,key,e.target.value)}/></label>)}</div>)}</div>
+      </div>
+      <div className="mt-5 flex justify-end"><button type="button" className="btn-primary" disabled={Boolean(busy)} onClick={saveArtOAddaFrames} aria-busy={busy === 'artOAddaFrames'}>{spin('artOAddaFrames')} {busy === 'artOAddaFrames' ? 'Saving…' : 'SAVE & LOCK ART O ADDA FRAME CATALOGUE'}</button></div>
     </section>
 
     <section className="rounded-3xl border border-[#D5C5AA] bg-[#F9F4EA] p-5 md:p-6" hidden={view !== 'photography'}>
