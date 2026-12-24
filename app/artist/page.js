@@ -367,8 +367,9 @@ async function readPhotoDimensions(file) {
   }
 }
 
-export default function ArtistPage() {
+export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
   const router = useRouter();
+  const isEmbeddedArtOAdda = embeddedOrganization === 'Art O Adda';
 
   const [session, setSession] = useState(null);
   const [authLoading, setAuthLoading] = useState(true);
@@ -1656,6 +1657,12 @@ export default function ArtistPage() {
           </a>
         </div>
 
+        {isEmbeddedArtOAdda && (
+          <p className="mb-3 text-[10px] font-bold uppercase tracking-[.16em] text-[#9A6B2F]">
+            Presented by Art O Adda, Kolkata · Founder &amp; Mentor: Sri Pranab Roy
+          </p>
+        )}
+
         <p className="eyebrow flex items-center gap-2">
           <Palette size={14} />
           {!session ? 'FOR CREATORS · PAINTERS, PHOTOGRAPHERS & VISUAL ARTISTS' : ((artist?.creator_role || sessionCreatorRole) === 'Photographer' ? 'ARTIST STUDIO • FOUNDING PHOTOGRAPHER' : 'For Artists — Painters & Photographers')}
@@ -1694,7 +1701,7 @@ export default function ArtistPage() {
                   <p>✓ Aligned Success (You Earn, We Earn — ₹0 Listing Fees)</p>
                   <p>✓ Your Craft &amp; Story Properly Valued</p>
                   <p>✓ 100% Original Signed Artwork</p>
-                  <p>✓ Insured Doorstep Pickup &amp; Delivery Across India</p>
+                  <p>✓ Insured Doorstep Pickup &amp; Delivery Across the World</p>
                 </>
               ) : (
                 <>
@@ -1728,7 +1735,19 @@ export default function ArtistPage() {
 
         {!session ? (
           <div className="mt-8 max-w-xl">
-            <EmailOtpAuth accountType="artist" />
+            {isEmbeddedArtOAdda ? (
+              <EmailOtpAuth
+                accountType="artist"
+                organizationLabel="Presented by Art O Adda"
+                stayOnCurrentPath
+                onAuthenticated={(authenticatedSession) => {
+                  setSession(getPortalSession('artist') || authenticatedSession);
+                  setAuthLoading(false);
+                }}
+              />
+            ) : (
+              <EmailOtpAuth accountType="artist" />
+            )}
           </div>
         ) : (
           <>
@@ -1836,7 +1855,7 @@ export default function ArtistPage() {
                   </div>
                 )}
 
-                <div className="mt-8"><FoundingArtistApplication application={application || (artist?.is_founding_artist ? { status: 'approved' } : null)} discipline={artist?.creator_role || 'Painter'} organizationName={typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('org') === 'art-o-adda' ? 'Art O Adda' : ''} /></div>
+                <div className="mt-8"><FoundingArtistApplication application={application || (artist?.is_founding_artist ? { status: 'approved' } : null)} discipline={artist?.creator_role || 'Painter'} organizationName={isEmbeddedArtOAdda ? 'Art O Adda' : (typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('org') === 'art-o-adda' ? 'Art O Adda' : '')} /></div>
 
                 {foundingAccessApproved ? (
                 <>
@@ -3430,4 +3449,8 @@ export default function ArtistPage() {
       </div>
     </main>
   );
+}
+
+export default function ArtistPage() {
+  return <ArtistStudioWorkspace />;
 }

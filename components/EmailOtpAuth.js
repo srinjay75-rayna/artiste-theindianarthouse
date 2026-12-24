@@ -25,7 +25,7 @@ const MAX_SERVER_COOLDOWN_SECONDS = 120;
  * Email codes are issued by Artiste's own SMTP-backed OTP endpoints. No
  * Supabase email links, redirect URLs, or cross-device callbacks are used.
  */
-export default function EmailOtpAuth({ accountType = 'customer', onSent }) {
+export default function EmailOtpAuth({ accountType = 'customer', onSent, organizationLabel = '', stayOnCurrentPath = false, onAuthenticated }) {
   const router = useRouter();
   const [mode, setMode] = useState('login');
   const [loginMethod, setLoginMethod] = useState('password');
@@ -46,12 +46,18 @@ export default function EmailOtpAuth({ accountType = 'customer', onSent }) {
   const [notice, setNotice] = useState('');
 
   const isArtist = accountType === 'artist';
+  const isOrganizationArtist = isArtist && Boolean(String(organizationLabel || '').trim());
+  const effectiveCreatorRole = isOrganizationArtist ? 'Painter' : creatorRole;
   useEffect(() => {
     if (!isArtist) return;
+    if (isOrganizationArtist) {
+      setCreatorRole('Painter');
+      return;
+    }
     const discipline = new URLSearchParams(window.location.search).get('discipline');
     if (String(discipline || '').toLowerCase() === 'photographer') setCreatorRole('Photographer');
     else if (String(discipline || '').toLowerCase() === 'painter') setCreatorRole('Painter');
-  }, [isArtist]);
+  }, [isArtist, isOrganizationArtist]);
   const accountLabel = isArtist ? 'Artist' : 'Customer';
   const dashboardPath = isArtist ? '/artist' : '/account';
   const onboardingPath = isArtist ? '/artist/onboarding' : '/account/onboarding';
@@ -151,7 +157,7 @@ export default function EmailOtpAuth({ accountType = 'customer', onSent }) {
           purpose,
           name: name.trim(),
           phone: purpose === 'signup' ? `+91${phone}` : undefined,
-          creatorRole: isArtist ? creatorRole : undefined,
+          creatorRole: isArtist ? effectiveCreatorRole : undefined,
         }),
       });
 
@@ -200,7 +206,7 @@ export default function EmailOtpAuth({ accountType = 'customer', onSent }) {
       onSent?.({
         mode: purpose,
         email: normalizedEmail,
-        creatorRole: isArtist ? creatorRole : undefined,
+        creatorRole: isArtist ? effectiveCreatorRole : undefined,
       });
     } catch (err) {
       setError(
@@ -233,7 +239,7 @@ export default function EmailOtpAuth({ accountType = 'customer', onSent }) {
           password: purpose === 'signup' || resetPasswordFlow
             ? password
             : undefined,
-          creatorRole: isArtist ? creatorRole : undefined,
+          creatorRole: isArtist ? effectiveCreatorRole : undefined,
         }),
       });
 
@@ -262,13 +268,16 @@ export default function EmailOtpAuth({ accountType = 'customer', onSent }) {
         )
       );
 
-      router.replace(
-        purpose === 'signup'
-          ? onboardingPath
-          : dashboardPath
-      );
-
-      router.refresh();
+      if (stayOnCurrentPath) {
+        onAuthenticated?.(result.session);
+      } else {
+        router.replace(
+          purpose === 'signup'
+            ? onboardingPath
+            : dashboardPath
+        );
+        router.refresh();
+      }
     } catch (err) {
       setError(
         err.message ||
@@ -301,7 +310,7 @@ export default function EmailOtpAuth({ accountType = 'customer', onSent }) {
           email: normalizedEmail,
           password,
           accountType,
-          creatorRole: isArtist ? creatorRole : undefined,
+          creatorRole: isArtist ? effectiveCreatorRole : undefined,
         }),
         cache: 'no-store',
       });
@@ -328,8 +337,12 @@ export default function EmailOtpAuth({ accountType = 'customer', onSent }) {
         'You are signed in to your selected Artiste™ portal.'
       );
 
-      router.replace(dashboardPath);
-      router.refresh();
+      if (stayOnCurrentPath) {
+        onAuthenticated?.(result.session);
+      } else {
+        router.replace(dashboardPath);
+        router.refresh();
+      }
     } catch (err) {
       setError(
         err.message ||
@@ -429,8 +442,8 @@ export default function EmailOtpAuth({ accountType = 'customer', onSent }) {
 
         <h2 className="mt-2 font-display text-3xl">
           {mode === 'login'
-            ? `Welcome back, ${accountLabel.toLowerCase()}.`
-            : `Join Artiste™ as ${isArtist ? 'an Artist' : 'a Customer'}.`}
+            ? `Welcome back, ${accountLabel.toLowerCase()}${organizationLabel ? ` · ${organizationLabel}` : '.'}`
+            : `Join Artiste™ as ${isArtist ? 'an Artist' : 'a Customer'}${organizationLabel ? ` · ${organizationLabel}` : '.'}`}
         </h2>
 
         <p className="mt-2 text-xs leading-6 text-muted">
@@ -543,7 +556,7 @@ export default function EmailOtpAuth({ accountType = 'customer', onSent }) {
             />
           </label>
 
-          {isArtist && (
+          {isArtist && !isOrganizationArtist && (
             <label className="label">
               Creator Discipline
 
