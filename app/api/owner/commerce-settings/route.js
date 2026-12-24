@@ -237,6 +237,40 @@ export async function POST(request) {
   try {
     const body = await request.json();
     const supabase = requireServiceRole();
+    if (body.action === 'save_art_o_adda_frames') {
+      const frames = Array.isArray(body.frames) ? body.frames : [];
+      if (frames.length > 100) throw new Error('A maximum of 100 Art O Adda frame finishes can be saved.');
+      const seen = new Set();
+      const cleanFrames = frames.map((frame) => {
+        const id = String(frame?.id || '').trim();
+        const name = String(frame?.name || '').trim();
+        const imageUrl = String(frame?.image_url || '').trim();
+        const color = String(frame?.color || '').trim();
+        if (!/^[a-z0-9_-]{1,60}$/i.test(id) || seen.has(id)) throw new Error('Each Art O Adda frame needs a unique valid ID.');
+        if (!name || name.length > 100) throw new Error('Every frame finish needs a name up to 100 characters.');
+        if (!/^https:\/\//i.test(imageUrl) || imageUrl.length > 2000) throw new Error(`Upload a valid reference photo for ${name}.`);
+        if (!/^#[0-9a-f]{6}$/i.test(color)) throw new Error(`Enter a valid six-digit finish colour for ${name}.`);
+        seen.add(id);
+        return { id, name, image_url: imageUrl, color: color.toUpperCase(), active: frame?.active === true };
+      });
+      const rawRates = body.rates && typeof body.rates === 'object' && !Array.isArray(body.rates) ? body.rates : {};
+      const cleanRates = {};
+      for (const [sizeKey, optionRates] of Object.entries(rawRates)) {
+        if (!/^(default|\d+(?:\.\d+)?x\d+(?:\.\d+)?)$/i.test(sizeKey)) throw new Error('Use a valid size key such as default or 24x36.');
+        if (!optionRates || typeof optionRates !== 'object' || Array.isArray(optionRates)) throw new Error(`Rates for ${sizeKey} must be an object.`);
+        cleanRates[sizeKey] = {};
+        for (const optionKey of ['unframed', 'frame_1', 'frame_2', 'margin_2_frame_1']) {
+          const amount = Number(optionRates[optionKey] ?? 0);
+          if (!Number.isFinite(amount) || amount < 0 || amount > 10000000) throw new Error(`Enter a valid non-negative ${optionKey.replaceAll('_', ' ')} add-on for ${sizeKey}.`);
+          cleanRates[sizeKey][optionKey] = Math.round(amount * 100) / 100;
+        }
+      }
+      await saveSettingsRow(supabase, 'photography_global_settings', 'id', 1, {
+        art_o_adda_painting_frame_catalogue: cleanFrames,
+        art_o_adda_framing_rates: cleanRates,
+      });
+      return NextResponse.json({ ok: true, frames: cleanFrames, rates: cleanRates, message: 'Art O Adda painting frames and presentation rates saved.' });
+    }
     if (body.action === 'profit_markup') {
       const paintingId = String(body.painting_id || '').trim();
       if (!/^[0-9a-f-]{20,40}$/i.test(paintingId)) throw new Error('Choose a valid artwork.');

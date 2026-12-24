@@ -1,0 +1,9 @@
+{
+  "name": "Artiste™ — The Indian Art House",
+  "short_name": "Artiste™",
+  "display": "standalone",
+  "start_url": "/",
+  "scope": "/",
+  "theme_color": "#2F4239",
+  "background_color": "#F7F2E7"
+}

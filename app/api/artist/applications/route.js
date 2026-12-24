@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { requireServiceRole } from '@/lib/supabase';
 import { getUserFromRequest } from '@/lib/auth-server';
 import { normaliseIndianPhone } from '@/lib/india-address';
+import { isArtOAddaSessionRequest } from '@/lib/art-o-adda-session';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -77,6 +78,10 @@ export async function POST(request) {
     const rawBody = await request.text();
     if (Buffer.byteLength(rawBody, 'utf8') > 5 * 1024) return NextResponse.json({ error: TOO_LARGE_MESSAGE }, { status: 413 });
     const body = JSON.parse(rawBody || '{}');
+    const requestedOrganization = String(body.organization_name || '').trim();
+    const artOAddaApplication = requestedOrganization === 'Art O Adda' && isArtOAddaSessionRequest(request);
+    if (requestedOrganization && requestedOrganization !== 'Art O Adda') return NextResponse.json({ error: 'This organization application is not supported.' }, { status: 400 });
+    if (requestedOrganization === 'Art O Adda' && !artOAddaApplication) return NextResponse.json({ error: 'Unlock the Art O Adda collective portal before submitting a collective application.' }, { status: 401 });
     const fullName = String(body.full_name || '').trim();
     const studioName = String(body.studio_name || '').trim();
     const whatsapp = normaliseIndianPhone(body.whatsapp_number || '');
@@ -162,6 +167,7 @@ export async function POST(request) {
       whatsapp_number: `+91${whatsapp}`,
       phone: `+91${whatsapp}`,
       latest_application_id: savedApplication.id,
+      ...(artOAddaApplication ? { organization_name: 'Art O Adda', organization_owner_name: 'Sri Pranab Roy', commission_rate: 0.30, organization_commission_rate: 0.15 } : {}),
       updated_at: new Date().toISOString(),
     }).eq('id', artist.id);
     if (artistUpdateError) throw artistUpdateError;

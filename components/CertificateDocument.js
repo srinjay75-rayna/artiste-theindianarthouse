@@ -91,7 +91,8 @@ export default function CertificateDocument() {
   }
 
   const items = (data.items || []).filter((item) =>
-    item.category === 'Photography' && (item.print_lab_managed || item.creator_role === 'Photographer'),
+    (item.category === 'Photography' && (item.print_lab_managed || item.creator_role === 'Photographer'))
+      || (item.category !== 'Photography' && Boolean(item.coa_pdf_serial || item.coa_pdf_url)),
   );
 
   return <main className="min-h-screen bg-[#F7F2E7] px-4 py-8 text-[#2B231D] md:px-8">
@@ -105,8 +106,8 @@ export default function CertificateDocument() {
         <div className="no-print mb-4 flex flex-wrap items-start justify-between gap-3 border-b border-[#B88746]/35 pb-4">
           <div className="min-w-0">
             <p className="text-[9px] font-bold uppercase tracking-[.2em] text-[#A8793D]">Original A5 Certificate of Authenticity</p>
-            <h1 className="mt-1 font-display text-2xl text-[#2F4239]">{item.title || 'Fine-Art Photograph'}</h1>
-            <p className="mt-1 text-xs text-[#756B5C]">By {item.artist_name || 'Artist'}</p>
+            <h1 className="mt-1 font-display text-2xl text-[#2F4239]">{item.title || (item.category === 'Photography' ? 'Fine-Art Photograph' : 'Original Painting')}</h1>
+            <p className="mt-1 text-xs text-[#756B5C]">By {item.artist_name || 'Artist'}</p>{item.organization_name === 'Art O Adda' && <p className="mt-1 text-[10px] text-[#8A672E]">Presented in collaboration with Art O Adda, Kolkata · Founder &amp; Mentor: Sri Pranab Roy</p>}
             {certificatePresentation(item) && <p className="mt-2 text-xs leading-5 text-[#756B5C]"><b>Presentation:</b> {certificatePresentation(item)}</p>}
             {item.coa_pdf_serial && <p className="mt-1 text-[10px] uppercase tracking-wider text-[#827666]">Archive No. {item.coa_pdf_serial}</p>}
           </div>
@@ -127,8 +128,8 @@ export default function CertificateDocument() {
       </article>)}
 
       {!items.length && <div className="rounded-2xl border border-[#B88746]/45 bg-[#FBF8F0] p-8 text-center">
-        <h1 className="font-display text-3xl text-[#2F4239]">No Photography Certificate</h1>
-        <p className="mt-2 text-sm text-[#756B5C]">This order does not contain a confirmed Fine-Art Photography edition.</p>
+        <h1 className="font-display text-3xl text-[#2F4239]">No Original Artwork Certificate</h1>
+        <p className="mt-2 text-sm text-[#756B5C]">This order does not contain a confirmed painting or Fine-Art Photography certificate.</p>
       </div>}
     </div>
 

@@ -8,6 +8,7 @@ import { applyCuratedBundleDiscounts, getBundleOfferProgress, isBundleRuleActive
 import { applyHostCoupon } from '@/lib/coupon-discounts';
 import { calculateMasterGradationPrice, sanitiseMasterGradationMatrix, resolveMasterSizeVariant } from '@/lib/photography-master-gradation';
 import { validatePaintingPresentationOptions } from '@/lib/artist-presentation';
+import { ART_O_ADDA_NAME, artOAddaOptionPrice, artOAddaSizeKey, internationalExportPrice } from '@/lib/art-o-adda';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -55,7 +56,7 @@ export async function POST(request) {
 
     const artistIds = [...new Set(paintings.map((painting) => painting.artist_id).filter(Boolean))];
     const [{ data: artists, error: artistsError }, { data: photoSettings, error: photoSettingsError }, { data: paintingSettings, error: paintingSettingsError }] = await Promise.all([
-      artistIds.length ? supabase.from('artists').select('id,creator_role,is_approved,grade_1_artist_fee,experience_years_15_plus,commission_rate,is_founding_artist').in('id', artistIds) : Promise.resolve({ data: [], error: null }),
+      artistIds.length ? supabase.from('artists').select('id,creator_role,is_approved,grade_1_artist_fee,experience_years_15_plus,commission_rate,is_founding_artist,organization_name').in('id', artistIds) : Promise.resolve({ data: [], error: null }),
       supabase.from('photography_artwork_settings').select('*').in('painting_id', ids),
       supabase.from('painting_discount_settings').select('*').in('painting_id', ids),
     ]);
@@ -105,16 +106,24 @@ export async function POST(request) {
       const requestItem = requestMap.get(String(painting.id)) || {};
       let selectedPresentation = null;
       let baseArtworkPrice = Number(painting.price);
-      if (painting.presentation_options && Array.isArray(painting.presentation_options.options) && painting.presentation_options.options.length) {
+      const isArtOAdda = artist.organization_name === ART_O_ADDA_NAME && painting.category !== 'Photography';
+      if (isArtOAdda) {
+        const optionKey = String(requestItem.art_o_adda_presentation_key || 'unframed');
+        if (!['unframed','frame_1','frame_2','margin_2_frame_1'].includes(optionKey)) throw new Error(`Choose a valid Art O Adda presentation for “${painting.title}”.`);
+        baseArtworkPrice += artOAddaOptionPrice(global?.art_o_adda_framing_rates, artOAddaSizeKey(painting), optionKey);
+      }
+      if (!isArtOAdda && painting.presentation_options && Array.isArray(painting.presentation_options.options) && painting.presentation_options.options.length) {
         const available = validatePaintingPresentationOptions(painting.presentation_options, { framed_status: painting.framed_status, delivery_format: painting.delivery_format, delivery_format_other: painting.delivery_format_other, price: painting.price });
         selectedPresentation = available.options.find((option) => option.key === String(requestItem.presentation_key || available.default_key));
         if (!selectedPresentation) throw new Error(`Choose an available presentation for “${painting.title}”.`);
         baseArtworkPrice = selectedPresentation.price;
       }
-      const rate = Number(artist.commission_rate ?? (artist.is_founding_artist ? 0.20 : 0.25));
+      const rate = isArtOAdda ? 0.30 : Number(artist.commission_rate ?? (artist.is_founding_artist ? 0.20 : 0.25));
       const settings = effectivePaintingDiscountSettings(global || {}, paintingMap.get(String(painting.id)) || {});
       const pricing = calculatePaintingDiscountedPrice(baseArtworkPrice, rate, settings, new Date(), painting.host_profit_markup_pct);
-      return { ...painting, ...(selectedPresentation ? { framed_status: selectedPresentation.framed_status, delivery_format: selectedPresentation.delivery_format, delivery_format_other: selectedPresentation.delivery_format_other, presentation_key: selectedPresentation.key, presentation_label: selectedPresentation.label } : {}), category: painting.category || 'Painting', creator_role: artist.creator_role || 'Painter', price: pricing.collector_price, paintingPricing: { ...pricing, platform_fee: pricing.platform_fee } };
+      let finalPricing = pricing;
+      if (String(body.destinationCountry || 'IN').toUpperCase() !== 'IN') finalPricing = { ...pricing, collector_price: internationalExportPrice(pricing.collector_price).inr, original_price: internationalExportPrice(pricing.original_price).inr };
+      return { ...painting, ...(selectedPresentation ? { framed_status: selectedPresentation.framed_status, delivery_format: selectedPresentation.delivery_format, delivery_format_other: selectedPresentation.delivery_format_other, presentation_key: selectedPresentation.key, presentation_label: selectedPresentation.label } : {}), ...(isArtOAdda ? { art_o_adda_presentation_key: String(requestItem.art_o_adda_presentation_key || 'unframed') } : {}), category: painting.category || 'Painting', creator_role: artist.creator_role || 'Painter', price: finalPricing.collector_price, paintingPricing: { ...finalPricing, platform_fee: finalPricing.platform_fee } };
     });
 
     const now = new Date();

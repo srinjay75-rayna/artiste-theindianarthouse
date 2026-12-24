@@ -22,7 +22,7 @@ const photographerAgreementItems = [
 
 const initial = { full_name: '', studio_name: '', whatsapp_number: '', instagram_handle: '', city: '', state: '', pincode: '', art_style_bio: '' };
 
-export default function FoundingArtistApplication({ application = null, discipline = 'Painter' }) {
+export default function FoundingArtistApplication({ application = null, discipline = 'Painter', organizationName = '' }) {
   const [values, setValues] = useState(initial);
   const [photos, setPhotos] = useState([]);
   const [agreements, setAgreements] = useState({});
@@ -123,8 +123,10 @@ export default function FoundingArtistApplication({ application = null, discipli
         portfolioUrls.push(upload.publicUrl);
       }
 
+      const requestedOrganization = organizationName || (typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('org') === 'art-o-adda' ? 'Art O Adda' : '');
       const body = {
         ...values,
+        ...(requestedOrganization === 'Art O Adda' ? { organization_name: 'Art O Adda' } : {}),
         agreements: Object.fromEntries(agreementItems.map(([key]) => [key, Boolean(agreements[key])])),
         portfolio_urls: portfolioUrls,
       };
@@ -155,8 +157,8 @@ export default function FoundingArtistApplication({ application = null, discipli
 
   return <section className="mt-8 rounded-3xl border border-[#D5C5AA] bg-[#F9F4EA] p-6 shadow-soft md:p-8">
     <p className="eyebrow flex items-center gap-2"><ClipboardList size={14}/> Founding Artist application</p>
-    <h2 className="mt-2 font-display text-3xl">{photographer ? 'Apply to become a Founding Photographer.' : 'Apply to become a Founding Artist.'}</h2>
-    <p className="mt-2 max-w-2xl text-xs leading-6 text-muted">{photographer ? 'Submit your photographer profile, a short practice statement and 3–5 portfolio photographs. Your four collector edition sizes and grade-based artist fees are managed through the Artiste™ print programme.' : 'Submit your profile, a short bio and 3–5 portfolio photos. Bank details can be added later.'}</p>
+    <h2 className="mt-2 font-display text-3xl">{organizationName === 'Art O Adda' ? 'Join the Art O Adda Collective.' : photographer ? 'Apply to become a Founding Photographer.' : 'Apply to become a Founding Artist.'}</h2>
+    <p className="mt-2 max-w-2xl text-xs leading-6 text-muted">{organizationName === 'Art O Adda' ? 'Submit your profile and portfolio for the Art O Adda collective. Approved collective artists receive the 70% Artist / 15% Art O Adda / 15% Artiste™ allocation.' : photographer ? 'Submit your photographer profile, a short practice statement and 3–5 portfolio photographs. Your four collector edition sizes and grade-based artist fees are managed through the Artiste™ print programme.' : 'Submit your profile, a short bio and 3–5 portfolio photos. Bank details can be added later.'}</p>
     {locked ? <div className="mt-6 flex items-center gap-3 rounded-2xl border border-[#c8a879] bg-[#f2e8d8] p-4"><CheckCircle2 size={20} className="shrink-0 text-[#98703f]"/><div><p className="text-xs font-bold text-[#5c472e]">{status === 'approved' ? statusLabel : statusLabel}</p><p className="mt-1 text-[10px] leading-5 text-[#7b6956]">Your Founding Artist application is locked. Duplicate submissions are disabled.</p></div></div> : <form onSubmit={submit} className="mt-6 grid gap-5">
       <fieldset className="grid gap-3 md:grid-cols-2"><legend className="mb-2 text-sm font-semibold">1. Full Name &amp; Artist / Studio Name</legend>
         <label className="label">Full name<input className="field mt-1" required value={values.full_name} onChange={(e) => update('full_name', e.target.value)}/></label>

@@ -1,11 +1,13 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
 const PRESENTATIONS = {
   only_print: 'Only Print',
   print_1_frame: 'Print + 1" Frame',
   margin_2_frame: '2" Margin + 1" Frame',
+  art_o_adda_frame_2: '2" Frame',
+  art_o_adda_margin_2_frame_1: '2" Margin + 1" Frame',
   gallery_wrap: 'Gallery Wrap',
   gallery_wrap_floating_frame: 'Gallery Wrap + Floating Frame',
   floating_frame: 'Floating Frame',
@@ -129,6 +131,57 @@ export default function FrameVisualizer({
   customHeight = null,
 }) {
   const [naturalRatio, setNaturalRatio] = useState(null);
+  const [wallMode, setWallMode] = useState('studio');
+  const [wallPhotoUrl, setWallPhotoUrl] = useState('');
+  const [cameraError, setCameraError] = useState('');
+  const [cameraActive, setCameraActive] = useState(false);
+  const [previewScale, setPreviewScale] = useState(100);
+  const [wallOffset, setWallOffset] = useState({ x: 0, y: 0 });
+  const [dragOrigin, setDragOrigin] = useState(null);
+  const cameraVideoRef = useRef(null);
+  const cameraStreamRef = useRef(null);
+
+  function stopCamera() {
+    const stream = cameraStreamRef.current;
+    if (stream) stream.getTracks().forEach((track) => track.stop());
+    cameraStreamRef.current = null;
+    if (cameraVideoRef.current) cameraVideoRef.current.srcObject = null;
+    setCameraActive(false);
+  }
+
+  async function startCamera() {
+    setCameraError('');
+    try {
+      if (!navigator.mediaDevices?.getUserMedia) throw new Error('Live camera preview is not supported in this browser. Try uploading a wall photo instead.');
+      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
+      cameraStreamRef.current = stream;
+      setWallMode('camera');
+      setCameraActive(true);
+      requestAnimationFrame(async () => { if (cameraVideoRef.current) { cameraVideoRef.current.srcObject = stream; await cameraVideoRef.current.play().catch(() => {}); } });
+    } catch (error) {
+      stopCamera();
+      setCameraError(error?.name === 'NotAllowedError' || error?.name === 'SecurityError'
+        ? 'Camera permission was not granted. Allow camera access or upload a wall photo.'
+        : (error?.message || 'The camera could not be started.'));
+    }
+  }
+
+  function chooseWallPhoto(event) {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    if (!file.type.startsWith('image/')) { setCameraError('Choose an image file for your wall photo.'); return; }
+    stopCamera();
+    const nextUrl = URL.createObjectURL(file);
+    setWallPhotoUrl((current) => { if (current.startsWith('blob:')) URL.revokeObjectURL(current); return nextUrl; });
+    setWallMode('photo');
+    setCameraError('');
+    setWallOffset({ x: 0, y: 0 });
+  }
+
+  useEffect(() => () => {
+    cameraStreamRef.current?.getTracks().forEach((track) => track.stop());
+    if (wallPhotoUrl.startsWith('blob:')) URL.revokeObjectURL(wallPhotoUrl);
+  }, [wallPhotoUrl]);
 
   useEffect(() => setNaturalRatio(null), [image]);
 
@@ -163,15 +216,15 @@ export default function FrameVisualizer({
     : FRAME_FALLBACK;
 
   const frameThicknessIn =
-    presentationFormat === 'print_1_frame' ||
+    presentationFormat === 'art_o_adda_frame_2' ? 2 : (presentationFormat === 'print_1_frame' ||
     presentationFormat === 'margin_2_frame' ||
+    presentationFormat === 'art_o_adda_margin_2_frame_1' ||
     presentationFormat === 'floating_frame' ||
     presentationFormat === 'gallery_wrap_floating_frame'
       ? 1
-      : 0;
+      : 0);
 
-  const matThicknessIn =
-    presentationFormat === 'margin_2_frame' ? 2 : 0;
+  const matThicknessIn = ['margin_2_frame', 'art_o_adda_margin_2_frame_1'].includes(presentationFormat) ? 2 : 0;
 
   const hasFloatingFrame = ['floating_frame', 'gallery_wrap_floating_frame'].includes(presentationFormat);
   const hasWrappedCanvas = ['gallery_wrap', 'gallery_wrap_floating_frame'].includes(presentationFormat);
@@ -212,7 +265,7 @@ export default function FrameVisualizer({
   );
 
   const framedContent =
-    presentationFormat === 'margin_2_frame' ? (
+    ['margin_2_frame', 'art_o_adda_margin_2_frame_1'].includes(presentationFormat) ? (
       <div
         className="flex h-full w-full items-center justify-center bg-[#F5ECDD]"
         style={{
@@ -263,14 +316,30 @@ export default function FrameVisualizer({
         </div>
       </div>
 
+      <div className="mb-3 flex flex-wrap items-center gap-2 rounded-lg border border-[#D8C7AA] bg-[#FFFCF6] p-2.5">
+        <button type="button" onClick={() => { stopCamera(); setWallMode('studio'); }} className={`rounded-full px-3 py-2 text-[9px] font-bold uppercase tracking-wider ${wallMode === 'studio' ? 'bg-[#2F4239] text-white' : 'border border-[#D8C7AA] text-[#526057]'}`}>Studio Wall</button>
+        <label className={`cursor-pointer rounded-full px-3 py-2 text-[9px] font-bold uppercase tracking-wider ${wallMode === 'photo' ? 'bg-[#2F4239] text-white' : 'border border-[#D8C7AA] text-[#526057]'}`}>Upload Your Wall Photo<input type="file" accept="image/*" className="sr-only" onChange={chooseWallPhoto}/></label>
+        {wallMode === 'camera' ? <button type="button" onClick={() => { stopCamera(); setWallMode('studio'); }} className="rounded-full bg-[#7B3E34] px-3 py-2 text-[9px] font-bold uppercase tracking-wider text-white">Close Live Camera</button> : <button type="button" onClick={startCamera} className="rounded-full border border-[#B88746] px-3 py-2 text-[9px] font-bold uppercase tracking-wider text-[#76552E]">Live Camera Preview</button>}
+        {wallPhotoUrl && wallMode !== 'camera' && <button type="button" onClick={() => { setWallPhotoUrl(''); setWallMode('studio'); }} className="ml-auto text-[9px] font-bold uppercase tracking-wider text-[#7B3E34]">Remove wall photo</button>}
+      </div>
+      <div className="mb-3 grid gap-2 rounded-lg border border-[#D8C7AA] bg-[#FFFCF6] px-3 py-2.5 sm:grid-cols-[1fr_auto] sm:items-center">
+        <label className="text-[9px] font-bold uppercase tracking-wider text-[#526057]">Artwork scale · {previewScale}%<input className="mt-2 block w-full accent-[#8A672E]" type="range" min="50" max="150" step="1" value={previewScale} onChange={(event) => setPreviewScale(Number(event.target.value))}/></label>
+        <button type="button" onClick={() => setWallOffset({ x: 0, y: 0 })} className="rounded-full border border-[#D8C7AA] px-3 py-2 text-[9px] font-bold uppercase tracking-wider text-[#526057]">Reset position</button>
+      </div>
+      {cameraError && <p role="status" className="mb-2 rounded-lg bg-[#F8E9E4] px-3 py-2 text-[10px] text-[#7B3E34]">{cameraError}</p>}
       <div
         className="relative flex min-h-[310px] items-center justify-center overflow-hidden rounded-lg px-3 py-6 sm:min-h-[360px]"
+        onPointerMove={(event) => { if (dragOrigin) setWallOffset({ x: dragOrigin.x + event.clientX - dragOrigin.pointerX, y: dragOrigin.y + event.clientY - dragOrigin.pointerY }); }}
+        onPointerUp={() => setDragOrigin(null)}
+        onPointerCancel={() => setDragOrigin(null)}
         style={{
-          background: `linear-gradient(180deg, ${WALL_TOP} 0%, #F1E8DC 78%, #D5C5B2 79%, ${WALL_BOTTOM} 100%)`,
+          background: wallMode === 'photo' && wallPhotoUrl ? `center / cover no-repeat url("${wallPhotoUrl}")` : wallMode === 'camera' ? '#272522' : `linear-gradient(180deg, ${WALL_TOP} 0%, #F1E8DC 78%, #D5C5B2 79%, ${WALL_BOTTOM} 100%)`,
+          touchAction: 'pan-y',
         }}
       >
-        <div className="pointer-events-none absolute inset-x-0 top-[79%] h-px bg-[#A98A6C]/45" />
-
+        {wallMode === 'camera' && <video ref={cameraVideoRef} muted playsInline className="pointer-events-none absolute inset-0 h-full w-full object-cover" />}
+        {wallMode === 'studio' && <div className="pointer-events-none absolute inset-x-0 top-[79%] h-px bg-[#A98A6C]/45" />}
+        <div className="relative z-10 cursor-grab active:cursor-grabbing" style={{ transform: `translate(${wallOffset.x}px, ${wallOffset.y}px) scale(${previewScale / 100})`, touchAction: 'none' }} onPointerDown={(event) => { if (event.button !== 0) return; event.preventDefault(); event.currentTarget.parentElement?.setPointerCapture?.(event.pointerId); setDragOrigin({ pointerX: event.clientX, pointerY: event.clientY, x: wallOffset.x, y: wallOffset.y }); }}>
         {presentationFormat === 'only_print' && (
           <div
             className="relative shrink-0 bg-[#FFFDF8] p-[2px] shadow-[0_16px_26px_rgba(47,38,29,.25)]"
@@ -284,7 +353,7 @@ export default function FrameVisualizer({
           </div>
         )}
 
-        {presentationFormat === 'print_1_frame' && (
+        {['print_1_frame', 'art_o_adda_frame_2'].includes(presentationFormat) && (
           <FrameSurface
             width={outerWidthPx}
             height={outerHeightPx}
@@ -296,7 +365,7 @@ export default function FrameVisualizer({
           </FrameSurface>
         )}
 
-        {presentationFormat === 'margin_2_frame' && (
+        {['margin_2_frame', 'art_o_adda_margin_2_frame_1'].includes(presentationFormat) && (
           <FrameSurface
             width={outerWidthPx}
             height={outerHeightPx}
@@ -359,6 +428,7 @@ export default function FrameVisualizer({
             {framedContent}
           </FrameSurface>
         )}
+        </div>
       </div>
 
       <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
@@ -389,6 +459,8 @@ export default function FrameVisualizer({
       {[
         'print_1_frame',
         'margin_2_frame',
+        'art_o_adda_frame_2',
+        'art_o_adda_margin_2_frame_1',
         'floating_frame',
         'gallery_wrap_floating_frame',
       ].includes(presentationFormat) && (
@@ -398,7 +470,7 @@ export default function FrameVisualizer({
           <p className="mt-1.5 text-[9px] leading-4 text-[#766756]">
             The Host-uploaded corner photograph is displayed unaltered as
             the exact finish reference. The surround above uses the saved
-            finish colour and physical one-inch frame proportions; a corner
+            finish colour and physical frame proportions configured for the selected presentation; a corner
             photograph alone cannot reproduce every rail and moulding
             profile around all four sides.
           </p>

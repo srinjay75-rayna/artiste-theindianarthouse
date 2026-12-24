@@ -1836,7 +1836,7 @@ export default function ArtistPage() {
                   </div>
                 )}
 
-                <div className="mt-8"><FoundingArtistApplication application={application || (artist?.is_founding_artist ? { status: 'approved' } : null)} discipline={artist?.creator_role || 'Painter'} /></div>
+                <div className="mt-8"><FoundingArtistApplication application={application || (artist?.is_founding_artist ? { status: 'approved' } : null)} discipline={artist?.creator_role || 'Painter'} organizationName={typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('org') === 'art-o-adda' ? 'Art O Adda' : ''} /></div>
 
                 {foundingAccessApproved ? (
                 <>
