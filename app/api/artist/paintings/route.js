@@ -73,7 +73,7 @@ export async function POST(request) {
     const supabase = requireServiceRole();
     const artist = await getArtistForPortal(supabase, user);
     if (!artist) return NextResponse.json({ error: 'Create your Artist profile before listing an artwork.' }, { status: 403 });
-    const isArtOAdda = isArtOAddaSessionRequest(request) || artist.organization_name === ART_O_ADDA_NAME;
+    const isArtOAdda = isArtOAddaSessionRequest(request) || String(artist.organization_name || '').trim() === ART_O_ADDA_NAME;
     if (isArtOAdda && (artist.organization_name !== ART_O_ADDA_NAME || artist.is_approved !== true || Number(artist.commission_rate) !== 0.30 || Number(artist.organization_commission_rate) !== 0.15)) {
       const { data: forcedArtist, error: forceError } = await supabase.from('artists').update({ organization_name: ART_O_ADDA_NAME, organization_owner_name: ART_O_ADDA_OWNER, commission_rate: 0.30, organization_commission_rate: 0.15, is_approved: true, approved: true }).eq('id', artist.id).select('*').single();
       if (forceError) throw forceError;

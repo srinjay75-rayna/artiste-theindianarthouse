@@ -2,6 +2,8 @@ import { NextResponse } from 'next/server';
 import { requireServiceRole } from '@/lib/supabase';
 import { getUserFromRequest } from '@/lib/auth-server';
 import { isArtistFoundingApproved } from '@/lib/artist-approval';
+import { ART_O_ADDA_NAME } from '@/lib/art-o-adda';
+import { isArtOAddaSessionRequest } from '@/lib/art-o-adda-session';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -9,10 +11,10 @@ export const dynamic = 'force-dynamic';
 async function findCurrentArtist(supabase, user) {
   const role = user.user_metadata?.creator_role === 'Photographer' ? 'Photographer' : 'Painter';
   let { data: artist, error } = await supabase.from('artists')
-    .select('id,user_id,creator_role,is_approved,is_suspended,is_founding_artist,signature_storage_path')
+    .select('id,user_id,creator_role,is_approved,is_suspended,is_founding_artist,signature_storage_path,organization_name')
     .eq('user_id', user.id).eq('creator_role', role).maybeSingle();
   if (!artist && role === 'Painter' && !error) {
-    const legacy = await supabase.from('artists').select('id,user_id,creator_role,is_approved,is_suspended,is_founding_artist,signature_storage_path')
+    const legacy = await supabase.from('artists').select('id,user_id,creator_role,is_approved,is_suspended,is_founding_artist,signature_storage_path,organization_name')
       .eq('user_id', user.id).is('creator_role', null).maybeSingle();
     artist = legacy.data || null;
     error = legacy.error;
@@ -27,8 +29,10 @@ export async function POST(request) {
     const supabase = requireServiceRole();
     const artist = await findCurrentArtist(supabase, user);
     if (!artist) return NextResponse.json({ error: 'Artist profile not found.' }, { status: 404 });
-    if (artist.creator_role !== 'Photographer') return NextResponse.json({ error: 'Certificates of Authenticity are issued only for Fine-Art Photography.' }, { status: 403 });
-    if (artist.is_suspended || !(await isArtistFoundingApproved(supabase, artist))) {
+    const isArtOAdda = String(artist.organization_name || '').trim() === ART_O_ADDA_NAME || isArtOAddaSessionRequest(request);
+    const signatureEligible = artist.creator_role === 'Photographer' || isArtOAdda;
+    if (!signatureEligible) return NextResponse.json({ error: 'COA signatures are available to Fine-Art Photographers and Art O Adda artists.' }, { status: 403 });
+    if (artist.is_suspended || (!isArtOAdda && !(await isArtistFoundingApproved(supabase, artist)))) {
       return NextResponse.json({ error: 'Signature upload is available after Artist Studio approval.' }, { status: 403 });
     }
 
@@ -68,7 +72,12 @@ export async function DELETE(request) {
     const supabase = requireServiceRole();
     const artist = await findCurrentArtist(supabase, user);
     if (!artist) return NextResponse.json({ error: 'Artist profile not found.' }, { status: 404 });
-    if (artist.creator_role !== 'Photographer') return NextResponse.json({ error: 'Certificates of Authenticity are issued only for Fine-Art Photography.' }, { status: 403 });
+    const isArtOAdda = String(artist.organization_name || '').trim() === ART_O_ADDA_NAME || isArtOAddaSessionRequest(request);
+    const signatureEligible = artist.creator_role === 'Photographer' || isArtOAdda;
+    if (!signatureEligible) return NextResponse.json({ error: 'COA signatures are available to Fine-Art Photographers and Art O Adda artists.' }, { status: 403 });
+    if (isArtOAdda && artist.is_suspended) {
+      return NextResponse.json({ error: 'Signature management is unavailable while this Artist Studio is suspended.' }, { status: 403 });
+    }
     if (artist.signature_storage_path) {
       const { error: removeError } = await supabase.storage.from('coa-assets').remove([artist.signature_storage_path]);
       if (removeError) throw removeError;

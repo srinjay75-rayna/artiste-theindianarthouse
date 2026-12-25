@@ -103,7 +103,7 @@ export default function OwnerCommerceSettings({ paintings = [], initialView = 'p
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
-  const [collapsedSections, setCollapsedSections] = useState({ supportPhone: true, profit: true, discount: true, release: true, photoStop: true, grade5: true, bundle: true, occasion: true });
+  const [collapsedSections, setCollapsedSections] = useState({ supportPhone: true, profit: true, discount: true, release: true, photoStop: true, grade5: true, bundle: true, occasion: true, artOAddaPickup: true });
 
   useEffect(() => {
     const objectUrl = testCoaResult?.blobUrl;
@@ -625,6 +625,7 @@ export default function OwnerCommerceSettings({ paintings = [], initialView = 'p
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error || 'Could not save the Art O Adda studio pickup address.');
       setNotice(data.message || 'Art O Adda studio pickup address saved.');
+      setSectionCollapsed('artOAddaPickup', true);
       await load();
     } catch (saveError) { setError(saveError.message || 'Could not save the Art O Adda studio pickup address.'); }
     finally { setBusy(''); }
@@ -781,9 +782,11 @@ export default function OwnerCommerceSettings({ paintings = [], initialView = 'p
     </section>
 
     <section className="rounded-3xl border border-[#D5C5AA] bg-[#F9F4EA] p-5 md:p-6" hidden={view !== 'photography'}>
-      <div className="flex flex-wrap items-start justify-between gap-4"><div><p className="eyebrow">Collective fulfilment · Kolkata</p><h3 className="mt-1 font-display text-2xl">Art O Adda Studio Pickup Address</h3><p className="mt-2 max-w-3xl text-xs leading-5 text-muted">This address is used only for Art O Adda paintings whose creator selects “Art O Adda Studio” as their dispatch origin. All personal artist pickup addresses and solo artist dispatch remain unchanged.</p></div><span className="pill">Shiprocket registration</span></div>
-      <div className="mt-4 rounded-2xl border border-[#D5C5AA] bg-white/65 p-4"><IndianAddressForm value={artOAddaPickup} onChange={(patch) => setArtOAddaPickup((current) => ({ ...current, ...patch }))} showContact addressLabel="Full studio street address"/><p className="mt-3 text-[10px] leading-5 text-muted">The studio pickup contact, full address and six-digit PIN are stored in photography_global_settings and registered as “Art O Adda Studio” with Shiprocket. Use a Kolkata, West Bengal address.</p></div>
-      <div className="mt-4 flex justify-end"><button type="button" className="btn-primary" disabled={Boolean(busy)} onClick={saveArtOAddaStudioPickup} aria-busy={busy === 'artOAddaPickup'}>{spin('artOAddaPickup')} {busy === 'artOAddaPickup' ? 'Saving & registering…' : 'SAVE ART O ADDA STUDIO PICKUP'}</button></div>
+      {collapsedSections.artOAddaPickup ? savedSummary('artOAddaPickup', 'Art O Adda Studio Pickup Address', [artOAddaPickup.locality, artOAddaPickup.city, artOAddaPickup.state, artOAddaPickup.pincode].filter(Boolean).join(' · ') || 'No studio pickup address saved') : <>
+        <div className="flex flex-wrap items-start justify-between gap-4"><div><p className="eyebrow">Collective fulfilment · Kolkata</p><h3 className="mt-1 font-display text-2xl">Art O Adda Studio Pickup Address</h3><p className="mt-2 max-w-3xl text-xs leading-5 text-muted">This address is used only for Art O Adda paintings whose creator selects “Art O Adda Studio” as their dispatch origin. All personal artist pickup addresses and solo artist dispatch remain unchanged.</p></div><span className="pill">Shiprocket registration</span></div>
+        <div className="mt-4 rounded-2xl border border-[#D5C5AA] bg-white/65 p-4"><IndianAddressForm value={artOAddaPickup} onChange={(patch) => setArtOAddaPickup((current) => ({ ...current, ...patch }))} showContact addressLabel="Full studio street address"/><p className="mt-3 text-[10px] leading-5 text-muted">The studio pickup contact, full address and six-digit PIN are stored in photography_global_settings and registered as “Art O Adda Studio” with Shiprocket. Use a Kolkata, West Bengal address.</p></div>
+        <div className="mt-4 flex justify-end"><button type="button" className="btn-primary" disabled={Boolean(busy)} onClick={saveArtOAddaStudioPickup} aria-busy={busy === 'artOAddaPickup'}>{spin('artOAddaPickup')} {busy === 'artOAddaPickup' ? 'Saving & registering…' : 'SAVE ART O ADDA STUDIO PICKUP'}</button></div>
+      </>}
     </section>
 
     <section className="rounded-3xl border border-[#D5C5AA] bg-[#F9F4EA] p-5 md:p-6" hidden={view !== 'photography'}>

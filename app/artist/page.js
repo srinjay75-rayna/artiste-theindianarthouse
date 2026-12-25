@@ -1589,6 +1589,10 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
       setVerifiedIfsc(null);
 
       setNotice('You have been signed out.');
+      if (isEmbeddedArtOAdda) {
+        router.replace('/art-o-adda');
+        router.refresh();
+      }
     }
   }
 
@@ -1660,8 +1664,8 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
       <div className="mx-auto w-full max-w-[1600px] px-4 sm:px-8 lg:px-12">
 
         <div className="mb-8 flex flex-wrap items-center justify-between gap-3">
-          <a href="/#gallery" className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-clay">
-            <ArrowLeft size={14} /> Back to Collection
+          <a href={isEmbeddedArtOAdda ? '/art-o-adda' : '/#gallery'} className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-clay">
+            <ArrowLeft size={14} /> {isEmbeddedArtOAdda ? 'Back to Art O Adda Collective' : 'Back to Collection'}
           </a>
         </div>
 
@@ -2929,7 +2933,7 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
 
                   </div>
 
-                  {artist.creator_role === 'Photographer' && <div className="mt-5 rounded-2xl border border-[#D5C5AA] bg-white/65 p-4">
+                  {(artist.creator_role === 'Photographer' || isArtOAdda) && <div className="mt-5 rounded-2xl border border-[#D5C5AA] bg-white/65 p-4">
                     <div className="flex flex-wrap items-start justify-between gap-3">
                       <div className="flex items-start gap-3">
                         <span className="rounded-full bg-[#F9F4EA] p-2 text-clay"><PenLine size={17} /></span>
