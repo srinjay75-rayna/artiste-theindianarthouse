@@ -17,6 +17,7 @@ import {
 import { getGaneshPartnerContact, verifyReadyPickupToken } from '@/lib/packer-dispatch';
 import { photographyPartnerForGrade } from '@/lib/photography-partners';
 import { fulfilPaidOrder } from '@/lib/order-processing';
+import { registerArtOAddaStudioPickup } from '@/lib/art-o-adda-pickup';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -414,6 +415,39 @@ export async function POST(request) {
         shipment = { ...shipment, ...photoPickupPatch };
       }
     }
+    // Art O Adda original-painting shipments can dispatch from the collective
+    // studio when that origin was selected on the individual painting. The
+    // regular artist origin and the PhotoStop photography hub remain unchanged.
+    if (!photography && !alreadyScheduled && itemList.some((item) => item?.organization_name === 'Art O Adda' && item?.pickup_origin === 'art_o_adda_studio')) {
+      const { data: studioSettings, error: studioSettingsError } = await supabase
+        .from('photography_global_settings').select('art_o_adda_studio_pickup').eq('id', 1).maybeSingle();
+      if (studioSettingsError) throw studioSettingsError;
+      const studio = studioSettings?.art_o_adda_studio_pickup || {};
+      if (!/^\d{6}$/.test(String(studio.pincode || ''))) {
+        throw new Error('The Art O Adda Studio Pickup Address is missing a valid 6-digit PIN code. Save the studio address before dispatching this shipment.');
+      }
+      const registration = await registerArtOAddaStudioPickup(studio);
+      const parentOrderId = shipment.shiprocket_order_id || order.shiprocket_order_id;
+      if (isValidShiprocketId(parentOrderId)) {
+        await updateShiprocketOrderPickupLocation(parentOrderId, registration.pickup_location);
+      }
+      const studioPickupPatch = {
+        pickup_contact_name: registration.contact_name || registration.full_name || '',
+        pickup_phone: registration.phone || '',
+        pickup_address: registration.address || '',
+        pickup_landmark: registration.landmark || '',
+        pickup_locality: registration.locality || '',
+        pickup_city: registration.city || '',
+        pickup_state: registration.state || '',
+        pickup_pincode: registration.pincode || '',
+        pickup_location: registration.pickup_location || 'Art O Adda Studio',
+      };
+      const { error: studioPickupSaveError } = await supabase.from('order_shipments')
+        .update(studioPickupPatch).eq('id', shipment.id).eq('order_id', order.id);
+      if (studioPickupSaveError) throw studioPickupSaveError;
+      shipment = { ...shipment, ...studioPickupPatch };
+    }
+
     if (!alreadyScheduled) {
       const { data: claimState, error: claimError } = await supabase.rpc('claim_artiste_shipment_pickup', { p_order_id: order.id, p_shipment_id: shipment.id });
       if (claimError) throw new Error(`Could not safely claim this shipment for dispatch: ${claimError.message}`);

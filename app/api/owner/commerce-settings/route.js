@@ -7,6 +7,7 @@ import { calculatePaintingDiscountedPrice, effectivePaintingDiscountSettings } f
 import { effectiveDiscountSettings, effectiveHostProfitOverrides, isDiscountCurrentlyActive } from '@/lib/photography-commerce';
 import { normaliseIndianPhone, toIndianPhone91 } from '@/lib/india-address';
 import { enrichPhotographyInventory } from '@/lib/photography-inventory';
+import { registerArtOAddaStudioPickup } from '@/lib/art-o-adda-pickup';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -237,6 +238,11 @@ export async function POST(request) {
   try {
     const body = await request.json();
     const supabase = requireServiceRole();
+    if (body.action === 'save_art_o_adda_studio_pickup') {
+      const pickup = await registerArtOAddaStudioPickup(body.pickup || body);
+      await saveSettingsRow(supabase, 'photography_global_settings', 'id', 1, { art_o_adda_studio_pickup: pickup });
+      return NextResponse.json({ ok: true, pickup, message: 'Art O Adda studio pickup address saved and registered with Shiprocket.' });
+    }
     if (body.action === 'save_art_o_adda_frames') {
       const frames = Array.isArray(body.frames) ? body.frames : [];
       if (frames.length > 100) throw new Error('A maximum of 100 Art O Adda frame finishes can be saved.');

@@ -6,6 +6,8 @@ import { isArtistFoundingApproved } from '@/lib/artist-approval';
 import { PAINTING_DELIVERY_FORMATS, validateArtistVideoUrls, validatePaintingPresentationOptions } from '@/lib/artist-presentation';
 import { validateGradeOneArtistFee } from '@/lib/pricingEngine';
 import { calculatePainterParcel, getArtworkDimensionsIn, getDefaultPainterPackagingDepth, getDefaultPainterPackagingMethod, resolveFramedOuterDimensions } from '@/lib/painter-packaging';
+import { isArtOAddaSessionRequest } from '@/lib/art-o-adda-session';
+import { ART_O_ADDA_NAME, ART_O_ADDA_OWNER } from '@/lib/art-o-adda';
 
 export const runtime = 'nodejs';
 const IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/avif']);
@@ -49,7 +51,13 @@ export async function PATCH(request, { params }) {
     const supabase = requireServiceRole();
     const artist = await getArtistForPortal(supabase, user);
     if (!artist) return NextResponse.json({ error: 'Artist profile not found.' }, { status: 404 });
-    if (!(await isArtistFoundingApproved(supabase, artist))) {
+    const isArtOAdda = isArtOAddaSessionRequest(request) || artist.organization_name === ART_O_ADDA_NAME;
+    if (isArtOAdda && (artist.organization_name !== ART_O_ADDA_NAME || artist.is_approved !== true || Number(artist.commission_rate) !== 0.30 || Number(artist.organization_commission_rate) !== 0.15)) {
+      const { data: forcedArtist, error: forceError } = await supabase.from('artists').update({ organization_name: ART_O_ADDA_NAME, organization_owner_name: ART_O_ADDA_OWNER, commission_rate: 0.30, organization_commission_rate: 0.15, is_approved: true, approved: true }).eq('id', artist.id).select('*').single();
+      if (forceError) throw forceError;
+      Object.assign(artist, forcedArtist);
+    }
+    if (!isArtOAdda && !(await isArtistFoundingApproved(supabase, artist))) {
       return NextResponse.json({ error: 'Locked — This section will only open once Artiste™ approves your Founding Artist application.' }, { status: 403 });
     }
     if (artist.is_suspended) return NextResponse.json({ error: 'Your Artist account is suspended by the Artiste™ owner.' }, { status: 403 });
@@ -129,6 +137,7 @@ export async function PATCH(request, { params }) {
         update.presentation_options = {
           ...currentPresentation,
           ...validated,
+          ...(isArtOAdda ? { pickup_origin: body.presentation_options?.pickup_origin === 'art_o_adda_studio' ? 'art_o_adda_studio' : (currentPresentation.pickup_origin === 'art_o_adda_studio' ? 'art_o_adda_studio' : 'artist_personal') } : {}),
           framed_outer_width_in: body.framed_outer_width_in ?? body.presentation_options?.framed_outer_width_in ?? currentPresentation.framed_outer_width_in ?? null,
           framed_outer_height_in: body.framed_outer_height_in ?? body.presentation_options?.framed_outer_height_in ?? currentPresentation.framed_outer_height_in ?? null,
           manual_packed_weight_kg: body.manual_packed_weight_kg ?? body.presentation_options?.manual_packed_weight_kg ?? currentPresentation.manual_packed_weight_kg ?? null,
@@ -409,7 +418,13 @@ export async function DELETE(request, { params }) {
     const supabase = requireServiceRole();
     const artist = await getArtistForPortal(supabase, user);
     if (!artist) return NextResponse.json({ error: 'Artist profile not found.' }, { status: 404 });
-    if (!(await isArtistFoundingApproved(supabase, artist))) {
+    const isArtOAdda = isArtOAddaSessionRequest(request) || artist.organization_name === ART_O_ADDA_NAME;
+    if (isArtOAdda && (artist.organization_name !== ART_O_ADDA_NAME || artist.is_approved !== true || Number(artist.commission_rate) !== 0.30 || Number(artist.organization_commission_rate) !== 0.15)) {
+      const { data: forcedArtist, error: forceError } = await supabase.from('artists').update({ organization_name: ART_O_ADDA_NAME, organization_owner_name: ART_O_ADDA_OWNER, commission_rate: 0.30, organization_commission_rate: 0.15, is_approved: true, approved: true }).eq('id', artist.id).select('*').single();
+      if (forceError) throw forceError;
+      Object.assign(artist, forcedArtist);
+    }
+    if (!isArtOAdda && !(await isArtistFoundingApproved(supabase, artist))) {
       return NextResponse.json({ error: 'Locked — This section will only open once Artiste™ approves your Founding Artist application.' }, { status: 403 });
     }
     if (artist.is_suspended) return NextResponse.json({ error: 'Your Artist account is suspended by the Artiste™ owner.' }, { status: 403 });

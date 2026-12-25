@@ -43,6 +43,8 @@ export async function POST(request) {
       return NextResponse.json({ error: 'Cart items are invalid.' }, { status: 400 });
     }
     const requestMap = new Map(requested.map((item) => [String(item.paintingId || item.id || '').trim(), item]));
+    const isInternational = String(body.destinationCountry || 'IN').trim().toUpperCase() !== 'IN';
+    const unframedPhotoFormats = new Set(['', 'only_print', 'gallery_wrap', 'rolled', 'unframed', 'unframed_rolled']);
     const supabase = requireServiceRole();
     const [{ data: paintings, error: paintingsError }, { data: global, error: globalError }, { data: bundles, error: bundlesError }] = await Promise.all([
       supabase.from('paintings').select('id,title,price,is_approved,is_sold,stock_quantity,artist_id,category,artist_fee_grade_1,grade_1_artist_fee,host_profit_markup_pct,presentation_options,framed_status,delivery_format,delivery_format_other').in('id', ids),
@@ -85,12 +87,14 @@ export async function POST(request) {
         const fee = validateGradeOneArtistFee(artist.grade_1_artist_fee ?? painting.grade_1_artist_fee ?? painting.artist_fee_grade_1 ?? 1000, Boolean(artist.experience_years_15_plus));
         const sizeKey = String(requestMap.get(String(painting.id))?.edition_size_option || ({ 1: '12x18', 2: '16x24', 3: '24x36', 4: '36x48', 5: 'smaller' })[grade.grade]);
         let pricing;
-        const presentationFormat = String(requestItem.photography_presentation_format || '');
+        const presentationFormat = String(requestItem.photography_presentation_format || 'only_print');
+        if (isInternational && !unframedPhotoFormats.has(presentationFormat)) throw new Error(`International checkout is available for unframed / rolled Fine-Art Photography prints only. The selected framed format for “${painting.title}” must be changed to Only Print or Gallery Wrap.`);
         if (substrateKey) {
           const matrix = sanitiseMasterGradationMatrix(global?.photography_master_gradation_matrix);
           resolveMasterSizeVariant({ matrix, substrateKey, sizeKey, exactSizeLabel:requestItem.edition_size, grade:grade.grade });
-          const pricing = calculateMasterGradationPrice({ matrix, artistBaseFee:fee, substrateKey, sizeKey, formatKey:presentationFormat, discountPercent:active ? discount.percent : 0, experienceYears15Plus:Boolean(artist.experience_years_15_plus) });
-          return { ...painting, category:'Photography', creator_role:'Photographer', price:pricing.collector_price, photographyPricing:pricing };
+          pricing = calculateMasterGradationPrice({ matrix, artistBaseFee:fee, substrateKey, sizeKey, formatKey:presentationFormat, discountPercent:active ? discount.percent : 0, experienceYears15Plus:Boolean(artist.experience_years_15_plus) });
+          const retailPricing = isInternational ? { ...pricing, collector_price: internationalExportPrice(pricing.collector_price).inr, original_collector_price: internationalExportPrice(pricing.original_collector_price ?? pricing.collector_price).inr } : pricing;
+          return { ...painting, category:'Photography', creator_role:'Photographer', price:retailPricing.collector_price, photographyPricing:retailPricing };
         }
         if (grade.grade === 5) {
           if (!global?.grade_5_prices_published) throw new Error('The Sovereign Edition price is yet to be announced by the Host.');
@@ -101,7 +105,8 @@ export async function POST(request) {
           pricing = applyConfiguredPhotographyRetail(calculatePhotographySizePricing(grade.grade, sizeKey, fee, { hostProfitOverrides: effectiveHostProfitOverrides(settings), discountPercent: active ? discount.percent : 0, packingCostsByGradeSize: global?.photography_packing_costs_by_grade_size || {} }), settings, grade.grade, sizeKey, active ? discount.percent : 0);
         }
         if (!pricing) throw new Error('The selected photography price is unavailable.');
-        return { ...painting, category: 'Photography', creator_role: 'Photographer', price: pricing.collector_price, photographyPricing: pricing };
+        const retailPricing = isInternational ? { ...pricing, collector_price: internationalExportPrice(pricing.collector_price).inr, original_collector_price: internationalExportPrice(pricing.original_collector_price ?? pricing.collector_price).inr } : pricing;
+        return { ...painting, category: 'Photography', creator_role: 'Photographer', price: retailPricing.collector_price, photographyPricing: retailPricing };
       }
       const requestItem = requestMap.get(String(painting.id)) || {};
       let selectedPresentation = null;
@@ -109,9 +114,12 @@ export async function POST(request) {
       const isArtOAdda = artist.organization_name === ART_O_ADDA_NAME && painting.category !== 'Photography';
       if (isArtOAdda) {
         const optionKey = String(requestItem.art_o_adda_presentation_key || 'unframed');
+        if (isInternational && optionKey !== 'unframed') throw new Error('International checkout is available for unframed / rolled original paintings only. Please choose Unframed.');
         if (!['unframed','frame_1','frame_2','margin_2_frame_1'].includes(optionKey)) throw new Error(`Choose a valid Art O Adda presentation for “${painting.title}”.`);
         baseArtworkPrice += artOAddaOptionPrice(global?.art_o_adda_framing_rates, artOAddaSizeKey(painting), optionKey);
       }
+      if (!isArtOAdda && isInternational && String(requestItem.presentation_key || '').toLowerCase() && !['unframed', 'rolled', 'unframed_rolled'].includes(String(requestItem.presentation_key || '').toLowerCase())) throw new Error('International checkout is available for unframed / rolled original paintings only. Please choose an Unframed presentation.');
+      if (!isArtOAdda && isInternational && String(painting.framed_status || '').toLowerCase() === 'framed') throw new Error('International checkout is available for unframed / rolled original paintings only. Framed works ship domestically only.');
       if (!isArtOAdda && painting.presentation_options && Array.isArray(painting.presentation_options.options) && painting.presentation_options.options.length) {
         const available = validatePaintingPresentationOptions(painting.presentation_options, { framed_status: painting.framed_status, delivery_format: painting.delivery_format, delivery_format_other: painting.delivery_format_other, price: painting.price });
         selectedPresentation = available.options.find((option) => option.key === String(requestItem.presentation_key || available.default_key));

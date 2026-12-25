@@ -572,6 +572,14 @@ export default function AdminDashboard() {
     const commissionRate = Number(artist?.commission_rate ?? (artist?.is_founding_artist ? 0.20 : 0.25));
     return { type: 'painting', baseArtistPrice, artistPayout: baseArtistPrice * (1 - commissionRate), vendorCost: 0, commissionRate, standardMarkup: 0 };
   };
+  const collectiveArtists = artists.filter((artist) => String(artist.organization_name || '') === 'Art O Adda');
+  const soloArtists = artists.filter((artist) => String(artist.organization_name || '') !== 'Art O Adda');
+  const renderArtistCard = (a) => <article key={a.id} className="rounded-2xl border border-[#D5C5AA] bg-[#F9F4EA] p-5">
+    <div className="flex gap-4"><img src={a.avatar_url || a.profile_photo_url} alt={a.artist_name} className="h-20 w-20 rounded-full object-cover"/><div className="min-w-0"><h3 className="font-display text-2xl">{a.artist_name}</h3><p className="text-[10px] font-bold uppercase tracking-widest text-clay">{roleName(a.creator_role)} · {a.creator_role === 'Photographer' ? 'Photography Studio' : 'Artist Studio'}</p>{String(a.organization_name || '') === 'Art O Adda' && <span className="mt-1 inline-flex rounded-full border border-[#B88746]/50 bg-[#F2E5D1] px-3 py-1 text-[9px] font-bold uppercase tracking-wider text-[#795629]">Art O Adda Collective · Kolkata</span>}<p className="text-xs text-muted">{a.city}, {a.state} · {a.is_suspended ? 'Suspended' : a.is_approved ? 'Active' : 'Completing setup'}</p><p className="mt-1 text-[10px] font-semibold uppercase tracking-wider text-clay">{a.creator_role === 'Photographer' ? 'Photographer · guaranteed Grade I–V fixed payouts' : (a.is_founding_artist ? 'Founding Painter · 80% artist / 20% platform' : 'Painter · 75% artist / 25% platform')}</p><p className="mt-2 text-sm">{a.bio}</p><p className="mt-2 break-all text-xs text-muted">{a.email}</p></div></div>
+    <div className="mt-4 rounded-xl bg-[#F9F4EA] p-3 text-xs leading-5"><b>Pickup / dispatch details</b><br/>{dash(a.pickup_contact_name)} · {dash(a.pickup_phone)}<br/>{dash(a.pickup_address)}, {dash(a.pickup_landmark)}, {dash(a.pickup_locality)}, {dash(a.city)}, {dash(a.state)} – {dash(a.pickup_pincode)}<br/>Shiprocket pickup location: {dash(a.pickup_location)}</div>
+    <div className="mt-3 rounded-xl border border-[#eee6db] p-3 text-xs leading-5"><b>Verified payout details</b><br/>{a.payout_account?.verified_at ? 'IFSC verified' : 'Not verified'} · {dash(a.payout_account?.account_holder_name)}<br/>A/c {dash(a.payout_account?.bank_account_number || a.payout_account?.bank_account_number_masked)} · {dash(a.payout_account?.ifsc_code)}<br/>{dash(a.payout_account?.bank_name)} · {dash(a.payout_account?.branch_name)}<br/>UPI: {dash(a.payout_account?.upi_id)}</div>
+    <div className="mt-4 flex flex-wrap gap-2"><button disabled={busy} className="action-btn" onClick={() => updateArtist(a, { is_approved: Boolean(a.is_suspended || !a.is_approved) })}>{a.is_suspended ? 'Reactivate Artist' : 'Suspend'}</button><span className="pill">Tier assigned automatically at approval</span><button disabled={busy} className="action-btn danger" onClick={() => deleteArtist(a)}>Delete Artist</button></div>
+  </article>;
 
   return (
     <main className="paper-grain min-h-screen px-5 py-8 md:px-10">
@@ -619,15 +627,15 @@ export default function AdminDashboard() {
         <OwnerCommerceSettings paintings={paintings} initialView={workspace === 'Consolidated Discounts & Offers' ? 'discounts' : 'photography'} workspaceVisible={workspace === 'Consolidated Discounts & Offers' ? tab === 'Discounts & Offers' : tab === 'Photography Pricing & Releases'} refreshKey={refreshVersion}/>
 
         {tab === 'Artists' && <section>
-          <h2 className="mb-4 font-display text-3xl">Artist applications <span className="text-muted">({artists.length})</span></h2>
-          <div className="grid gap-4 md:grid-cols-2">
-            {artists.map((a) => <article key={a.id} className="rounded-2xl border border-[#D5C5AA] bg-[#F9F4EA] p-5">
-              <div className="flex gap-4"><img src={a.avatar_url || a.profile_photo_url} alt={a.artist_name} className="h-20 w-20 rounded-full object-cover"/><div className="min-w-0"><h3 className="font-display text-2xl">{a.artist_name}</h3><p className="text-[10px] font-bold uppercase tracking-widest text-clay">{roleName(a.creator_role)} · {a.creator_role === 'Photographer' ? 'Photography Studio' : 'Artist Studio'}</p><p className="text-xs text-muted">{a.city}, {a.state} · {a.is_suspended ? 'Suspended' : a.is_approved ? 'Active' : 'Completing setup'}</p><p className="mt-1 text-[10px] font-semibold uppercase tracking-wider text-clay">{a.creator_role === 'Photographer' ? 'Photographer · guaranteed Grade I–V fixed payouts' : (a.is_founding_artist ? 'Founding Painter · 80% artist / 20% platform' : 'Painter · 75% artist / 25% platform')}</p><p className="mt-2 text-sm">{a.bio}</p><p className="mt-2 break-all text-xs text-muted">{a.email}</p></div></div>
-              <div className="mt-4 rounded-xl bg-[#F9F4EA] p-3 text-xs leading-5"><b>Pickup / dispatch details</b><br/>{dash(a.pickup_contact_name)} · {dash(a.pickup_phone)}<br/>{dash(a.pickup_address)}, {dash(a.pickup_landmark)}, {dash(a.pickup_locality)}, {dash(a.city)}, {dash(a.state)} – {dash(a.pickup_pincode)}<br/>Shiprocket pickup location: {dash(a.pickup_location)}</div>
-              <div className="mt-3 rounded-xl border border-[#eee6db] p-3 text-xs leading-5"><b>Verified payout details</b><br/>{a.payout_account?.verified_at ? 'IFSC verified' : 'Not verified'} · {dash(a.payout_account?.account_holder_name)}<br/>A/c {dash(a.payout_account?.bank_account_number || a.payout_account?.bank_account_number_masked)} · {dash(a.payout_account?.ifsc_code)}<br/>{dash(a.payout_account?.bank_name)} · {dash(a.payout_account?.branch_name)}<br/>UPI: {dash(a.payout_account?.upi_id)}</div>
-              <div className="mt-4 flex flex-wrap gap-2"><button disabled={busy} className="action-btn" onClick={() => updateArtist(a, { is_approved: Boolean(a.is_suspended || !a.is_approved) })}>{a.is_suspended ? 'Reactivate Artist' : 'Suspend'}</button><span className="pill">Tier assigned automatically at approval</span><button disabled={busy} className="action-btn danger" onClick={() => deleteArtist(a)}>Delete Artist</button></div>
-            </article>)}
-          </div>
+          <h2 className="mb-6 font-display text-3xl">Artist applications <span className="text-muted">({artists.length})</span></h2>
+          <section aria-labelledby="solo-artist-vault-heading">
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2"><h3 id="solo-artist-vault-heading" className="font-display text-2xl">Independent Artists</h3><span className="pill">{soloArtists.length} profiles</span></div>
+            <div className="grid gap-4 md:grid-cols-2">{soloArtists.map(renderArtistCard)}</div>
+          </section>
+          {collectiveArtists.length > 0 && <section className="mt-10 border-t border-[#D5C5AA] pt-8" aria-labelledby="art-o-adda-vault-heading">
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2"><div><p className="eyebrow">Dedicated collective wing</p><h3 id="art-o-adda-vault-heading" className="mt-1 font-display text-2xl">Art O Adda Collective · Kolkata</h3><p className="mt-1 text-xs text-muted">Mentored by Sri Pranab Roy</p></div><span className="pill">{collectiveArtists.length} profiles</span></div>
+            <div className="grid gap-4 md:grid-cols-2">{collectiveArtists.map(renderArtistCard)}</div>
+          </section>}
           {!artists.length && <p className="rounded-2xl border border-dashed p-10 text-center text-muted">No Artist profiles yet.</p>}
         </section>}
 

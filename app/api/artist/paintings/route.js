@@ -7,6 +7,8 @@ import { calculatePhotographyGrade, validateGradeOneArtistFee } from '@/lib/pric
 import { PAINTING_DELIVERY_FORMATS, validateArtistVideoUrls, validatePaintingPresentationOptions } from '@/lib/artist-presentation';
 import { calculatePainterParcel, getDefaultPainterPackagingDepth, getDefaultPainterPackagingMethod, resolveFramedOuterDimensions } from '@/lib/painter-packaging';
 import { enrichPhotographyInventory } from '@/lib/photography-inventory';
+import { isArtOAddaSessionRequest } from '@/lib/art-o-adda-session';
+import { ART_O_ADDA_NAME, ART_O_ADDA_OWNER } from '@/lib/art-o-adda';
 
 export const runtime = 'nodejs';
 const IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/avif', 'image/tiff']);
@@ -71,7 +73,13 @@ export async function POST(request) {
     const supabase = requireServiceRole();
     const artist = await getArtistForPortal(supabase, user);
     if (!artist) return NextResponse.json({ error: 'Create your Artist profile before listing an artwork.' }, { status: 403 });
-    if (!(await isArtistFoundingApproved(supabase, artist))) return NextResponse.json({ error: 'Locked — This section will only open once Artiste™ approves your Founding Artist application.' }, { status: 403 });
+    const isArtOAdda = isArtOAddaSessionRequest(request) || artist.organization_name === ART_O_ADDA_NAME;
+    if (isArtOAdda && (artist.organization_name !== ART_O_ADDA_NAME || artist.is_approved !== true || Number(artist.commission_rate) !== 0.30 || Number(artist.organization_commission_rate) !== 0.15)) {
+      const { data: forcedArtist, error: forceError } = await supabase.from('artists').update({ organization_name: ART_O_ADDA_NAME, organization_owner_name: ART_O_ADDA_OWNER, commission_rate: 0.30, organization_commission_rate: 0.15, is_approved: true, approved: true }).eq('id', artist.id).select('*').single();
+      if (forceError) throw forceError;
+      artist.organization_name = forcedArtist.organization_name; artist.organization_owner_name = forcedArtist.organization_owner_name; artist.commission_rate = forcedArtist.commission_rate; artist.organization_commission_rate = forcedArtist.organization_commission_rate; artist.is_approved = true;
+    }
+    if (!isArtOAdda && !(await isArtistFoundingApproved(supabase, artist))) return NextResponse.json({ error: 'Locked — This section will only open once Artiste™ approves your Founding Artist application.' }, { status: 403 });
     if (artist.is_suspended) return NextResponse.json({ error: 'Your Artist account is currently suspended by the Artiste™ owner. Please contact support.' }, { status: 403 });
 
     const rawBody = await request.text();
@@ -141,6 +149,7 @@ export async function POST(request) {
           self_packing_cost: requestedSelfPackingCost,
         });
       } catch (presentationError) { return NextResponse.json({ error: presentationError.message }, { status: 400 }); }
+      if (isArtOAdda) presentationOptions = { ...presentationOptions, pickup_origin: body.presentation_options?.pickup_origin === 'art_o_adda_studio' ? 'art_o_adda_studio' : 'artist_personal' };
       const defaultPresentation = presentationOptions.options.find((option) => option.key === presentationOptions.default_key);
       framedStatus = defaultPresentation.framed_status;
       deliveryFormat = defaultPresentation.delivery_format;

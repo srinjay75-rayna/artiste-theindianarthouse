@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Heart, ShoppingBag, ShieldCheck } from 'lucide-react';
 import { fitPhotographWithinSizeCap, formatPrintDimensions } from '@/lib/photography-ratio';
+import FrameVisualizer from '@/components/FrameVisualizer';
+import ArtworkProtectionOverlay from '@/components/ArtworkProtectionOverlay';
 
 const money = (value) => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }).format(Number(value || 0));
 const DIMENSION = (value) => { const label = String(value || '').trim(); if (/^A4\b/i.test(label)) return { width:8.27, height:11.69 }; if (/^A3\b/i.test(label)) return { width:11.69, height:16.54 }; const match = label.match(/(\d+(?:\.\d+)?)\s*[×x]\s*(\d+(?:\.\d+)?)/i); return match ? { width:Number(match[1]), height:Number(match[2]) } : { width:0, height:0 }; };
@@ -221,13 +223,18 @@ export default function PhotographyEditionPanel({ painting, onAdd, onBuy, onWish
         {sourceImageUrl && (
           <div className="mt-4 overflow-hidden rounded-xl bg-[#F7F1E8] p-3">
             <div className="flex min-h-[220px] max-h-[440px] items-center justify-center rounded-lg bg-[#E8DDCA] p-3 sm:min-h-[280px]">
-              <img
-                src={sourceImageUrl}
-                alt={`${painting.title} — original photograph selected for this edition`}
-                className="block max-h-[400px] max-w-full object-contain"
-                loading="eager"
-                decoding="async"
-              />
+              <ArtworkProtectionOverlay className="max-h-[400px] max-w-full">
+                <img
+                  src={sourceImageUrl}
+                  alt={`${painting.title} — original photograph selected for this edition`}
+                  className="block max-h-[400px] max-w-full object-contain select-none"
+                  loading="eager"
+                  decoding="async"
+                  draggable={false}
+                  onContextMenu={(event) => event.preventDefault()}
+                  style={{ WebkitTouchCallout: 'none' }}
+                />
+              </ArtworkProtectionOverlay>
             </div>
             <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
               <p className="text-[9px] font-bold uppercase tracking-[.16em] text-[#80643F]">
@@ -240,6 +247,20 @@ export default function PhotographyEditionPanel({ painting, onAdd, onBuy, onWish
               )}
             </div>
           </div>
+        )}
+
+        {sourceImageUrl && (
+          <FrameVisualizer
+            image={sourceImageUrl}
+            title={painting.title}
+            grade={substrate?.grade || 2}
+            frameFinish={selectedFrame || null}
+            presentationFormat={effectiveFormat || 'only_print'}
+            substrateLabel={substrate?.label || 'Fine-Art Photography'}
+            sizeLabel={actualPrintSize?.label || effectiveVariant || ''}
+            customWidth={actualPrintSize?.width || dimension.width || null}
+            customHeight={actualPrintSize?.height || dimension.height || null}
+          />
         )}
 
         <div className="mt-3 rounded-xl border border-[#B88746]/45 bg-[#FBF7EF] p-3" role="note" aria-label="Photograph aspect ratio and final print dimensions">

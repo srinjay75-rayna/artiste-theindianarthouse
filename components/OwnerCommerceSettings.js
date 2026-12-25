@@ -4,6 +4,7 @@ import { formatIndianPhone, lookupIndianPincode, normaliseIndianPhone } from '@/
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { BadgePercent, CheckCircle2, Crown, LockKeyhole, Plus, Save, ShieldCheck, Sparkles, Trash2 } from 'lucide-react';
 import HostCouponManager from '@/components/HostCouponManager';
+import IndianAddressForm from '@/components/IndianAddressForm';
 import { MASTER_SIZE_GROUPS, getMasterFormatsForSubstrate, sanitiseMasterGradationMatrix, sanitisePhotographyFrameCatalogue } from '@/lib/photography-master-gradation';
 
 const grades = ['Grade I · The Cotton Sheet · Canson Edition Etching Rag 310 gsm', 'Grade II · Photo Rag Ultra Smooth 305 gsm / Daguerre Canvas 400 gsm', 'Grade III · Photo Rag 308 gsm', 'Grade IV · Photo Rag Baryta 315 gsm', 'Grade V · The Sovereign Museum Edition (Single Edition 1 of 1)'];
@@ -80,6 +81,7 @@ export default function OwnerCommerceSettings({ paintings = [], initialView = 'p
   const [release, setRelease] = useState({ grades: [1, 2, 3, 4, 5], note: '' });
   const [grade5, setGrade5] = useState({ small: '', large: '', cost: '', note: '', finishes: [], pricesPublished: false });
   const [artOAddaFrames, setArtOAddaFrames] = useState([]);
+  const [artOAddaPickup, setArtOAddaPickup] = useState({ full_name: '', phone: '', address: '', landmark: '', locality: '', city: 'Kolkata', state: 'West Bengal', pincode: '' });
   const [artOAddaRates, setArtOAddaRates] = useState({ default: { unframed: 0, frame_1: 0, frame_2: 0, margin_2_frame_1: 0 } });
   const [newArtOAddaFrame, setNewArtOAddaFrame] = useState({ name: '', color: '#6B5745' });
   const [finishDraft, setFinishDraft] = useState({ name: '', color: '#A6722E' });
@@ -122,6 +124,7 @@ export default function OwnerCommerceSettings({ paintings = [], initialView = 'p
     setGrade5({ small: String(data.global?.grade_5_small_retail_price ?? ''), large: String(data.global?.grade_5_large_retail_price ?? ''), cost: String(data.global?.grade_5_vendor_cost ?? ''), note: data.global?.grade_5_material_note || '', finishes: Array.isArray(data.global?.grade_5_frame_finishes) ? data.global.grade_5_frame_finishes : [], pricesPublished: Boolean(data.global?.grade_5_prices_published) });
     setPackingCostsByGradeSize(data.global?.photography_packing_costs_by_grade_size && typeof data.global.photography_packing_costs_by_grade_size === 'object' ? data.global.photography_packing_costs_by_grade_size : {});
     setArtOAddaFrames(Array.isArray(data.global?.art_o_adda_painting_frame_catalogue) ? data.global.art_o_adda_painting_frame_catalogue : []);
+    setArtOAddaPickup({ full_name: data.global?.art_o_adda_studio_pickup?.contact_name || data.global?.art_o_adda_studio_pickup?.full_name || '', phone: normaliseIndianPhone(data.global?.art_o_adda_studio_pickup?.phone || ''), address: data.global?.art_o_adda_studio_pickup?.address || '', landmark: data.global?.art_o_adda_studio_pickup?.landmark || '', locality: data.global?.art_o_adda_studio_pickup?.locality || '', city: data.global?.art_o_adda_studio_pickup?.city || 'Kolkata', state: data.global?.art_o_adda_studio_pickup?.state || 'West Bengal', pincode: data.global?.art_o_adda_studio_pickup?.pincode || '' });
     setArtOAddaRates(data.global?.art_o_adda_framing_rates && typeof data.global.art_o_adda_framing_rates === 'object' ? data.global.art_o_adda_framing_rates : { default: { unframed: 0, frame_1: 0, frame_2: 0, margin_2_frame_1: 0 } });
     setPhotoStop({
       name: data.global?.photo_stop_partner_name || 'Photo Stop',
@@ -611,6 +614,22 @@ export default function OwnerCommerceSettings({ paintings = [], initialView = 'p
     finally { setBusy(''); }
   }
 
+  async function saveArtOAddaStudioPickup() {
+    if (busy) return;
+    setBusy('artOAddaPickup'); setError(''); setNotice('');
+    try {
+      const response = await hostFetch('/api/owner/commerce-settings', {
+        method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'save_art_o_adda_studio_pickup', pickup: artOAddaPickup }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || 'Could not save the Art O Adda studio pickup address.');
+      setNotice(data.message || 'Art O Adda studio pickup address saved.');
+      await load();
+    } catch (saveError) { setError(saveError.message || 'Could not save the Art O Adda studio pickup address.'); }
+    finally { setBusy(''); }
+  }
+
   async function saveArtOAddaFrames() {
     await save({ action: 'save_art_o_adda_frames', frames: artOAddaFrames, rates: artOAddaRates }, 'artOAddaFrames', 'Art O Adda painting frame catalogue and presentation rates saved.');
   }
@@ -759,6 +778,12 @@ export default function OwnerCommerceSettings({ paintings = [], initialView = 'p
       </> : <p className="mt-3 text-xs text-muted">Choose a fine-art photograph above to manage its individual grade switches.</p>}
 
       </>}
+    </section>
+
+    <section className="rounded-3xl border border-[#D5C5AA] bg-[#F9F4EA] p-5 md:p-6" hidden={view !== 'photography'}>
+      <div className="flex flex-wrap items-start justify-between gap-4"><div><p className="eyebrow">Collective fulfilment · Kolkata</p><h3 className="mt-1 font-display text-2xl">Art O Adda Studio Pickup Address</h3><p className="mt-2 max-w-3xl text-xs leading-5 text-muted">This address is used only for Art O Adda paintings whose creator selects “Art O Adda Studio” as their dispatch origin. All personal artist pickup addresses and solo artist dispatch remain unchanged.</p></div><span className="pill">Shiprocket registration</span></div>
+      <div className="mt-4 rounded-2xl border border-[#D5C5AA] bg-white/65 p-4"><IndianAddressForm value={artOAddaPickup} onChange={(patch) => setArtOAddaPickup((current) => ({ ...current, ...patch }))} showContact addressLabel="Full studio street address"/><p className="mt-3 text-[10px] leading-5 text-muted">The studio pickup contact, full address and six-digit PIN are stored in photography_global_settings and registered as “Art O Adda Studio” with Shiprocket. Use a Kolkata, West Bengal address.</p></div>
+      <div className="mt-4 flex justify-end"><button type="button" className="btn-primary" disabled={Boolean(busy)} onClick={saveArtOAddaStudioPickup} aria-busy={busy === 'artOAddaPickup'}>{spin('artOAddaPickup')} {busy === 'artOAddaPickup' ? 'Saving & registering…' : 'SAVE ART O ADDA STUDIO PICKUP'}</button></div>
     </section>
 
     <section className="rounded-3xl border border-[#D5C5AA] bg-[#F9F4EA] p-5 md:p-6" hidden={view !== 'photography'}>

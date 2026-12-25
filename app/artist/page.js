@@ -32,6 +32,7 @@ import { getBrowserSupabase } from '@/lib/supabase-browser';
 import { compressImageForUpload } from '@/lib/browser-image-compression';
 import { normaliseIndianPhone } from '@/lib/india-address';
 import { PAINTING_FRAMED_FORMAT } from '@/lib/artist-presentation';
+import { ART_O_ADDA_NAME, isArtOAddaArtist } from '@/lib/art-o-adda';
 import { approximatePaperSizeLabel } from '@/lib/standard-paper-size';
 import { PAINTER_PACKAGING_METHODS, calculatePainterParcel, getArtworkDimensionsIn, getDefaultPainterPackagingDepth, getDefaultPainterPackagingMethod, getSuggestedFramedOuterDimensions, hasFramedPresentation, resolveFramedOuterDimensions } from '@/lib/painter-packaging';
 
@@ -318,6 +319,7 @@ const artworkBlank = {
   photo_orientation: '',
   video_urls: '',
   presentation_mode: 'single',
+  pickup_origin: 'artist_personal',
   unframed_price: '',
   framed_price: '',
 };
@@ -376,6 +378,7 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
   const [profileChecking, setProfileChecking] = useState(false);
   const [artist, setArtist] = useState(null);
   const photographerStudio = artist?.creator_role === 'Photographer';
+  const isArtOAdda = isEmbeddedArtOAdda || isArtOAddaArtist(artist);
   const [application, setApplication] = useState(null);
 
   useEffect(() => {
@@ -1249,6 +1252,7 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
         category: photographerStudio ? 'Photography' : 'Painting',
         files: uploads,
         video_urls: String(form.video_urls || '').split(/[\n,]+/).map((url) => url.trim()).filter(Boolean),
+        ...(isArtOAdda ? { organization_name: ART_O_ADDA_NAME } : {}),
       };
       if (!photographerStudio) {
         const paired = form.presentation_mode === 'both';
@@ -1281,6 +1285,7 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
           frame_margin_in: form.frame_margin_in || '2',
           frame_border_in: form.frame_border_in || '1',
           self_packing_cost: Number(form.self_packing_cost || 0),
+          ...(isArtOAdda ? { pickup_origin: form.pickup_origin === 'art_o_adda_studio' ? 'art_o_adda_studio' : 'artist_personal' } : {}),
           packaging_method: form.packaging_method || getDefaultPainterPackagingMethod({ framedStatus: form.framed_status, deliveryFormat: form.delivery_format }),
           packaging_depth_in: Number(form.packaging_depth_in || getDefaultPainterPackagingDepth(form.packaging_method)),
           manual_packed_weight_kg: !String(form.manual_packed_weight_kg ?? '').trim() ? null : Number(form.manual_packed_weight_kg),
@@ -1448,6 +1453,7 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
         const manualPackedForKey = draft.manual_packed_for_key || payload.presentation_options?.default_key || (draft.framed_status === 'Framed' ? 'framed' : 'unframed');
         payload.presentation_options = {
           ...(payload.presentation_options || {}),
+          ...(isArtOAdda ? { pickup_origin: draft.pickup_origin === 'art_o_adda_studio' ? 'art_o_adda_studio' : 'artist_personal' } : {}),
           ...framedOuterDimensions,
           frame_margin_in: draft.frame_margin_in || '2',
           frame_border_in: draft.frame_border_in || '1',
@@ -1514,7 +1520,8 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
       camera_capture_notes: painting.camera_capture_notes || '',
       photo_orientation: painting.photo_orientation || '',
       video_urls: Array.isArray(painting.video_urls) ? painting.video_urls.join('\n') : '',
-      presentation_options: painting.presentation_options && Array.isArray(painting.presentation_options.options) ? JSON.parse(JSON.stringify(painting.presentation_options)) : null,
+      presentation_options: painting.presentation_options && typeof painting.presentation_options === 'object' ? JSON.parse(JSON.stringify(painting.presentation_options)) : null,
+      pickup_origin: painting.presentation_options?.pickup_origin === 'art_o_adda_studio' ? 'art_o_adda_studio' : 'artist_personal',
       framed_outer_width_in: hasFrameChoice && savedFrameDimensions.framed_outer_width_in != null ? String(savedFrameDimensions.framed_outer_width_in) : '',
       framed_outer_height_in: hasFrameChoice && savedFrameDimensions.framed_outer_height_in != null ? String(savedFrameDimensions.framed_outer_height_in) : '',
       frame_margin_in: inferredFrameChoices.frame_margin_in,
@@ -1617,6 +1624,7 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
     pendingPackingOrders.map((shipment) => String(shipment?.order_id || shipment?.id || '')).filter(Boolean)
   ).size;
   const foundingAccessApproved = Boolean(
+    isArtOAdda ||
     artist?.is_founding_artist === true ||
     String(application?.status || application?.application_status || '').trim().toLowerCase() === 'approved'
   );
@@ -1855,7 +1863,7 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
                   </div>
                 )}
 
-                <div className="mt-8"><FoundingArtistApplication application={application || (artist?.is_founding_artist ? { status: 'approved' } : null)} discipline={artist?.creator_role || 'Painter'} organizationName={isEmbeddedArtOAdda ? 'Art O Adda' : (typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('org') === 'art-o-adda' ? 'Art O Adda' : '')} /></div>
+                {!isArtOAdda && <div className="mt-8"><FoundingArtistApplication application={application || (artist?.is_founding_artist ? { status: 'approved' } : null)} discipline={artist?.creator_role || 'Painter'} organizationName={isEmbeddedArtOAdda ? 'Art O Adda' : (typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('org') === 'art-o-adda' ? 'Art O Adda' : '')} /></div>}
 
                 {foundingAccessApproved ? (
                 <>
@@ -2024,6 +2032,13 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
                         </select>
                         <small className="mt-1 block text-muted">When both are offered, collectors can switch the presentation and see its matching price before checkout.</small>
                       </label>
+                      {isArtOAdda && <label className="label">Dispatch / Pickup Location
+                        <select className="field mt-1" value={form.pickup_origin || 'artist_personal'} onChange={(event) => setForm((current) => ({ ...current, pickup_origin: event.target.value }))}>
+                          <option value="art_o_adda_studio">Art O Adda Studio (Kolkata)</option>
+                          <option value="artist_personal">My Personal Studio Address</option>
+                        </select>
+                        <small className="mt-1 block text-muted">Choose where this specific painting will be handed to the courier.</small>
+                      </label>}
 
                       {form.presentation_mode !== 'both' && <label className="label">
                         Framed / Unframed
@@ -2507,6 +2522,14 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
                                       }))}
                                     />
                                   </label>
+
+                                  {isArtOAdda && artist?.creator_role !== 'Photographer' && <label className="label">Dispatch / Pickup Location
+                                    <select className="field mt-1" value={paintingEditForm.pickup_origin || 'artist_personal'} onChange={(event) => setPaintingEditForm((current) => ({ ...current, pickup_origin: event.target.value }))}>
+                                      <option value="art_o_adda_studio">Art O Adda Studio (Kolkata)</option>
+                                      <option value="artist_personal">My Personal Studio Address</option>
+                                    </select>
+                                    <small className="mt-1 block text-muted">This choice is saved for this painting only.</small>
+                                  </label>}
 
                                   {artist?.creator_role === 'Photographer' ? (
                                     <div className="grid gap-3">
@@ -3436,7 +3459,7 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
           </>
         )}
 
-        {artist && <div className="mt-8"><AccountSettings accountType="artist" /></div>}
+        {artist && <div className="mt-8"><AccountSettings accountType="artist" stayOnCurrentPath={isEmbeddedArtOAdda} /></div>}
 
 
 

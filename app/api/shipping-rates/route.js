@@ -13,6 +13,7 @@ import { calculateMasterGradationPrice, sanitiseMasterGradationMatrix, resolveMa
 import { enforceRateLimit, rateLimitJsonResponse, readJsonBody } from '@/lib/request-guard';
 import { validatePaintingPresentationOptions } from '@/lib/artist-presentation';
 import { ART_O_ADDA_NAME, ART_O_ADDA_PRESENTATIONS, expandArtOAddaDimensions, internationalShippingRate, artOAddaSizeKey } from '@/lib/art-o-adda';
+import { registerArtOAddaStudioPickup } from '@/lib/art-o-adda-pickup';
 
 // Shared parcel resolution calls calculatePainterParcel for paintings and
 // applies the explicit photography dead-weight scale Math.sqrt((width*height)/baseArea).
@@ -61,7 +62,7 @@ export async function POST(request) {
 
     const artistIds = [...new Set(paintings.map((painting) => painting.artist_id).filter(Boolean))];
     const [{ data: artists, error: artistError }, { data: accounts, error: accountError }, { data: legacyOrigins, error: originError }] = await Promise.all([
-      artistIds.length ? supabase.from('artists').select('id,artist_name,creator_role,is_approved,organization_name,pickup_pincode,pickup_location,city,state,experience_years_15_plus,grade_1_artist_fee').in('id', artistIds) : Promise.resolve({ data: [], error: null }),
+      artistIds.length ? supabase.from('artists').select('id,artist_name,creator_role,is_approved,organization_name,pickup_contact_name,pickup_phone,pickup_address,pickup_landmark,pickup_locality,pickup_pincode,pickup_location,city,state,experience_years_15_plus,grade_1_artist_fee').in('id', artistIds) : Promise.resolve({ data: [], error: null }),
       artistIds.length ? supabase.from('artist_payout_accounts').select('artist_id,verified_at').in('artist_id', artistIds) : Promise.resolve({ data: [], error: null }),
       supabase.from('painting_shipping_origins').select('painting_id,pickup_pincode,pickup_location').in('painting_id', ids),
     ]);
@@ -99,9 +100,13 @@ export async function POST(request) {
         const artist = artistMap.get(painting.artist_id);
         const key = artist?.organization_name === ART_O_ADDA_NAME ? (artOAddaPresentationById.get(String(painting.id)) || 'unframed') : presentationKeyById.get(String(painting.id));
         const selectedArtO = ART_O_ADDA_PRESENTATIONS.find((option) => option.key === key);
-        return painting.category === 'Photography' || (artist?.creator_role === 'Photographer') || (artist?.organization_name === ART_O_ADDA_NAME && selectedArtO?.framed) || (artist?.organization_name !== ART_O_ADDA_NAME && (['framed','frame_1','frame_2','margin_2_frame_1'].includes(key) || String(painting.framed_status || '').toLowerCase() === 'framed'));
+        const isPhoto = painting.category === 'Photography' || artist?.creator_role === 'Photographer';
+        const photoFormat = formatById.get(String(painting.id)) || '';
+        const allowedPhotoFormats = new Set(['', 'only_print', 'gallery_wrap', 'rolled', 'unframed', 'unframed_rolled']);
+        if (isPhoto) return !allowedPhotoFormats.has(photoFormat);
+        return (artist?.organization_name === ART_O_ADDA_NAME && selectedArtO?.framed) || (artist?.organization_name !== ART_O_ADDA_NAME && (['framed','frame_1','frame_2','margin_2_frame_1'].includes(key) || String(painting.framed_status || '').toLowerCase() === 'framed'));
       });
-      if (invalidInternational) return NextResponse.json({ error: 'International shipping is available only for Unframed / Rolled original paintings. Framed works and Fine-Art Photography ship domestically only.' }, { status: 400 });
+      if (invalidInternational) return NextResponse.json({ error: 'International checkout is available only for Unframed / Rolled original artworks and unframed Fine-Art Photography prints. Framed works ship domestically only.' }, { status: 400 });
       const pickupGroups = groupPaintingsByPickup(paintings.map((painting) => ({ ...painting, pickup_pincode: '000000', pickup_location: `International-${String(painting.artist_id || 'studio').slice(0, 12)}`, weight_kg: painting.weight_kg || 0.5 }))); 
       const groups = pickupGroups.map((group) => ({ groupKey: group.groupKey, artistId: group.artist_id || null, artistName: group.artist_name || 'Artist Studio', dispatchType: 'international_export', pickupPincode: '', pickupLocation: 'International export', printLabManaged: false, itemCount: group.items.length, package: group.package, couriers: [{ courier_company_id: -200, courier_name: 'International Air Courier · DDU', rate: internationalShippingRate(destinationZone), description: 'Flat zone-based international air courier; duties and customs payable by recipient (DDU).' }] }));
       return NextResponse.json({ international: true, destinationCountry: destinationZone, groups, deliveryPincode: '', shippingTotal: groups.reduce((sum, group) => sum + Number(group.couriers[0]?.rate || 0), 0), note: 'Unframed originals ship rolled in heavy-duty protective tubes. Import customs and duties are payable by the recipient (DDU).' });
@@ -127,7 +132,16 @@ export async function POST(request) {
             if (!frame) throw new Error('Choose an active Host-approved Art O Adda painting frame with its reference photo.');
           }
           const parcel = calculatePainterShipmentParcel({ ...painting, presentation_key: dimensions.option.framed ? 'framed' : 'unframed', framed_status: dimensions.framed_status, delivery_format: dimensions.delivery_format, framed_outer_width_in: dimensions.framedOuterWidthIn, framed_outer_height_in: dimensions.framedOuterHeightIn });
-          return { ...painting, ...parcel, framed_status: dimensions.framed_status, delivery_format: dimensions.delivery_format, presentation_key: dimensions.option.framed ? 'framed' : 'unframed', presentation_label: dimensions.option.label, art_o_adda_presentation_key: key, art_o_adda_frame: frame ? { id: frame.id, name: frame.name, finish: frame.finish || '', color: frame.color || '', image_url: frame.image_url || '' } : null, framed_outer_width_in: dimensions.framedOuterWidthIn, framed_outer_height_in: dimensions.framedOuterHeightIn, packing_mode: 'self', self_packing_cost: 0, artist_name: artist.artist_name, pickup_pincode: artist.pickup_pincode, pickup_location: artist.pickup_location || process.env.SHIPROCKET_PICKUP_LOCATION || 'Primary', pickup_city: artist.city || '', pickup_state: artist.state || '' };
+          let pickup = { contact_name: artist.pickup_contact_name || artist.artist_name, phone: artist.pickup_phone || '', address: artist.pickup_address || '', landmark: artist.pickup_landmark || '', locality: artist.pickup_locality || '', city: artist.city || '', state: artist.state || '', pincode: artist.pickup_pincode || '', pickup_location: artist.pickup_location || process.env.SHIPROCKET_PICKUP_LOCATION || 'Primary' };
+          if (painting.presentation_options?.pickup_origin === 'art_o_adda_studio') {
+            const studio = globalCommerce?.art_o_adda_studio_pickup || {};
+            if (!/^\d{6}$/.test(String(studio.pincode || ''))) {
+              throw new Error('The Art O Adda Studio Pickup Address has not been saved with a valid 6-digit PIN code. Save it in the Art O Adda portal or choose My Personal Studio Address for this painting.');
+            }
+            const registered = await registerArtOAddaStudioPickup(studio);
+            pickup = { contact_name: registered.contact_name, phone: registered.phone, address: registered.address, landmark: registered.landmark, locality: registered.locality, city: registered.city, state: registered.state, pincode: registered.pincode, pickup_location: registered.pickup_location };
+          }
+          return { ...painting, ...parcel, framed_status: dimensions.framed_status, delivery_format: dimensions.delivery_format, presentation_key: dimensions.option.framed ? 'framed' : 'unframed', presentation_label: dimensions.option.label, art_o_adda_presentation_key: key, art_o_adda_frame: frame ? { id: frame.id, name: frame.name, finish: frame.finish || '', color: frame.color || '', image_url: frame.image_url || '' } : null, framed_outer_width_in: dimensions.framedOuterWidthIn, framed_outer_height_in: dimensions.framedOuterHeightIn, packing_mode: 'self', self_packing_cost: 0, artist_name: artist.artist_name, pickup_pincode: pickup.pincode, pickup_location: pickup.pickup_location, pickup_city: pickup.city, pickup_state: pickup.state, pickup_contact_name: pickup.contact_name, pickup_phone: pickup.phone, pickup_address: pickup.address, pickup_landmark: pickup.landmark, pickup_locality: pickup.locality };
         }
         if (isPhotographerPrint) {
           const grade = photographyGrade(gradeById.get(String(painting.id)));

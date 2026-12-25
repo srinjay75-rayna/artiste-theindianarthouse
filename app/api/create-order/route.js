@@ -18,6 +18,7 @@ import { fitPhotographWithinSizeCap, formatPrintDimensions } from '@/lib/photogr
 import { findCheckoutTotalMismatch } from '@/lib/checkout-totals';
 import { loadPhotographyEditionAvailability, photographyEditionIsUnavailable } from '@/lib/photography-edition-availability';
 import { ART_O_ADDA_NAME, ART_O_ADDA_OWNER, ART_O_ADDA_PRESENTATIONS, artOAddaOptionPrice, expandArtOAddaDimensions, internationalExportPrice, internationalShippingRate, artOAddaSizeKey } from '@/lib/art-o-adda';
+import { registerArtOAddaStudioPickup } from '@/lib/art-o-adda-pickup';
 
 export const runtime = 'nodejs';
 
@@ -125,10 +126,6 @@ export async function POST(request) {
     const profileErrorText = validateProfile(internationalProfile, { international: isInternational });
     if (profileErrorText) return NextResponse.json({ error: profileErrorText }, { status: 400 });
     if (!paintings || paintings.length !== ids.length) return NextResponse.json({ error: 'One or more artworks have already sold or are unavailable.' }, { status: 409 });
-    if (isInternational && paintings.some((painting) => String(painting.category || '').toLowerCase() === 'photography')) {
-      return NextResponse.json({ error: 'International export is currently available for original paintings only. Fine-Art Photography ships domestically.' }, { status: 400 });
-    }
-
     // Resolve each work's private pickup origin from the Artist profile or migrated legacy-origin table.
     const artistIds = [...new Set(paintings.map((painting) => painting.artist_id).filter(Boolean))];
     const paintingIds = paintings.map((painting) => painting.id);
@@ -194,6 +191,8 @@ export async function POST(request) {
           const substrateKey = requestedSubstrateKey;
           const requestedPresentationFormat = photographyFormatById.get(String(painting.id)) || '';
           const presentationFormat = requestedPresentationFormat === 'floating_frame' ? (substrateKey === 'grade_2_canvas' ? 'gallery_wrap_floating_frame' : 'gallery_wrap') : requestedPresentationFormat;
+          const internationalPhotoFormats = new Set(['', 'only_print', 'gallery_wrap', 'rolled', 'unframed', 'unframed_rolled']);
+          if (isInternational && !internationalPhotoFormats.has(presentationFormat)) throw new Error(`International checkout is available for unframed / rolled Fine-Art Photography prints only. Please change “${painting.title}” to Only Print or Gallery Wrap.`);
           const frameMeta = photographyFrameMetaById.get(String(painting.id)) || {};
           if (grade.grade === 5 && !globalCommerce?.grade_5_prices_published) throw new Error('The Sovereign Edition price is yet to be announced by the Host.');
           const matrix = sanitiseMasterGradationMatrix(globalCommerce?.photography_master_gradation_matrix);
@@ -209,7 +208,12 @@ export async function POST(request) {
               ? calculateSovereignPhotographyPricing(gradeOneFee, sizeOption === 'large' ? 'large' : 'smaller', globalCommerce || {}, { discountPercent: discountActive ? discountSettings.percent : 0 })
               : calculatePhotographySizePricing(grade.grade, sizeOption, gradeOneFee, { hostProfitOverrides: effectiveHostProfitOverrides(commerceSettings), discountPercent: discountActive ? discountSettings.percent : 0, packingCostsByGradeSize: globalCommerce?.photography_packing_costs_by_grade_size || {} });
           }
-          const pricing = substrateKey ? basePricing : applyConfiguredPhotographyRetail(basePricing, commerceSettings, grade.grade, sizeOption, discountActive ? discountSettings.percent : 0);
+          const domesticPhotographyPricing = substrateKey ? basePricing : applyConfiguredPhotographyRetail(basePricing, commerceSettings, grade.grade, sizeOption, discountActive ? discountSettings.percent : 0);
+          const pricing = isInternational ? (() => {
+            const exportCollector = internationalExportPrice(domesticPhotographyPricing.collector_price).inr;
+            const exportOriginal = internationalExportPrice(domesticPhotographyPricing.original_collector_price ?? domesticPhotographyPricing.collector_price).inr;
+            return { ...domesticPhotographyPricing, domestic_collector_price: money(domesticPhotographyPricing.collector_price), domestic_original_collector_price: money(domesticPhotographyPricing.original_collector_price ?? domesticPhotographyPricing.collector_price), collector_price: money(exportCollector), original_collector_price: money(exportOriginal), host_profit: money(exportCollector - Number(domesticPhotographyPricing.lab_cost || 0) - Number(domesticPhotographyPricing.artist_payout || 0)), host_profit_before_discount: money(exportOriginal - Number(domesticPhotographyPricing.lab_cost || 0) - Number(domesticPhotographyPricing.artist_payout || 0)), discount_amount: money(exportOriginal - exportCollector) };
+          })() : domesticPhotographyPricing;
           const gradeConfig = configuredPhotographyGrade(commerceSettings, grade.grade);
           if (!pricing) throw new Error(grade.grade === 5 ? 'The Sovereign Edition has not yet been configured by the Host.' : 'The selected photography edition price is unavailable.');
           let selectedWidth = masterSelection?.width || null;
@@ -242,7 +246,7 @@ export async function POST(request) {
           const selectedFrame = substrateKey
             ? approvedFinishes.find((finish) => finish.id === requestedFrame.id && finish.name === requestedFrame.name && finish.image_url === requestedFrame.imageUrl && finish.category === requestedFrame.category && String(finish.color || '').toLowerCase() === String(requestedFrame.color || '').toLowerCase())
             : approvedFinishes.find((finish) => String(finish.name || '') === String(requestedFrame.name || '') && String(finish.color || '').toLowerCase() === String(requestedFrame.color || '').toLowerCase());
-          const needsFrame = substrateKey ? ['print_1_frame','margin_2_frame','gallery_wrap_floating_frame'].includes(presentationFormat) : [2,4,5].includes(grade.grade);
+          const needsFrame = isInternational ? false : (substrateKey ? ['print_1_frame','margin_2_frame','gallery_wrap_floating_frame'].includes(presentationFormat) : [2,4,5].includes(grade.grade));
           if (needsFrame && (!selectedFrame || selectedFrame.active === false)) throw new Error('Choose an active Host-approved frame finish with a reference photo before checkout.');
           const selectedGrade = substrateKey
             ? { ...grade, grade:masterSubstrate.grade, name:masterSubstrate.name, label:masterSubstrate.label, substrate:masterSubstrate.specs, framing:presentationFormat, size:finalPrintSizeLabel || '', size_cap:selectedSizeCapLabel || '', copy:masterSubstrate.specs, edition:grade.edition }
@@ -324,7 +328,28 @@ export async function POST(request) {
         const discountSettings = effectivePaintingDiscountSettings(globalCommerce || {}, paintingDiscountMap.get(String(painting.id)) || {});
         let paintingPricing = painting.category === 'Photography' ? null : calculatePaintingDiscountedPrice(baseArtworkPrice, commissionRate, discountSettings, new Date(), painting.host_profit_markup_pct);
         if (paintingPricing && isInternational) {
-          paintingPricing = { ...paintingPricing, collector_price: money(internationalExportPrice(paintingPricing.collector_price).inr), original_price: money(internationalExportPrice(paintingPricing.original_price).inr), platform_fee: money(paintingPricing.platform_fee * 2), artist_payout: money(paintingPricing.artist_payout * 2), discount_amount: money(paintingPricing.discount_amount * 2) };
+          const domesticCollector = money(paintingPricing.collector_price);
+          const domesticOriginal = money(paintingPricing.original_price);
+          const exportCollector = money(internationalExportPrice(domesticCollector).inr);
+          const exportOriginal = money(internationalExportPrice(domesticOriginal).inr);
+          paintingPricing = { ...paintingPricing, domestic_collector_price: domesticCollector, domestic_original_price: domesticOriginal, collector_price: exportCollector, original_price: exportOriginal, discount_amount: money(exportOriginal - exportCollector) };
+        }
+        const usesArtOAddaStudioPickup = Boolean(isArtOAdda && painting.presentation_options?.pickup_origin === 'art_o_adda_studio');
+        const personalArtistPickupSnapshot = {
+          pickup_pincode: artist.pickup_pincode,
+          pickup_location: artist.pickup_location,
+          pickup_address: artist.pickup_address,
+          pickup_landmark: artist.pickup_landmark,
+          pickup_locality: artist.pickup_locality,
+          pickup_city: artist.city,
+          pickup_state: artist.state,
+        };
+        let resolvedArtistPickup = { contact_name: artist.pickup_contact_name, phone: artist.pickup_phone, address: artist.pickup_address, landmark: artist.pickup_landmark, locality: artist.pickup_locality, city: artist.city, state: artist.state, pincode: artist.pickup_pincode, pickup_location: artist.pickup_location || process.env.SHIPROCKET_PICKUP_LOCATION || 'Primary' };
+        if (usesArtOAddaStudioPickup) {
+          const studioPickup = globalCommerce?.art_o_adda_studio_pickup || {};
+          if (!/^\d{6}$/.test(String(studioPickup.pincode || ''))) throw new Error('The Art O Adda Studio Pickup Address has not been saved with a valid 6-digit PIN code. Save it in the Art O Adda portal or choose My Personal Studio Address for this painting.');
+          const registeredStudio = await registerArtOAddaStudioPickup(studioPickup);
+          resolvedArtistPickup = { contact_name: registeredStudio.contact_name, phone: registeredStudio.phone, address: registeredStudio.address, landmark: registeredStudio.landmark, locality: registeredStudio.locality, city: registeredStudio.city, state: registeredStudio.state, pincode: registeredStudio.pincode, pickup_location: registeredStudio.pickup_location };
         }
         return {
           ...painting,
@@ -342,17 +367,24 @@ export async function POST(request) {
           } : {}),
           artist_name: artist.artist_name, creator_role: artist.creator_role || 'Painter',
           is_founding_artist: Boolean(artist.is_founding_artist), commission_rate: commissionRate,
-          pickup_pincode: isInternational ? (artist.pickup_pincode || '000000') : artist.pickup_pincode,
-          pickup_location: isInternational ? `International-${String(artist.id).slice(0, 12)}` : (artist.pickup_location || process.env.SHIPROCKET_PICKUP_LOCATION || 'Primary'),
-          pickup_city: artist.city || '',
-          pickup_state: artist.state || '',
+          pickup_pincode: isInternational ? (resolvedArtistPickup.pincode || '000000') : (usesArtOAddaStudioPickup ? resolvedArtistPickup.pincode : artist.pickup_pincode),
+          pickup_location: isInternational ? `International-${String(artist.id).slice(0, 12)}` : (usesArtOAddaStudioPickup ? resolvedArtistPickup.pickup_location : (artist.pickup_location || process.env.SHIPROCKET_PICKUP_LOCATION || 'Primary')),
+          pickup_city: resolvedArtistPickup.city || '',
+          pickup_state: resolvedArtistPickup.state || '',
           dispatchSnapshot: {
             artist_id: artist.id, artist_name: artist.artist_name, creator_role: artist.creator_role || 'Painter',
             is_founding_artist: Boolean(artist.is_founding_artist), commission_rate: commissionRate,
-            pickup_contact_name: artist.pickup_contact_name, pickup_phone: artist.pickup_phone,
-            pickup_address: artist.pickup_address, pickup_landmark: artist.pickup_landmark,
-            pickup_locality: artist.pickup_locality, pickup_city: artist.city, pickup_state: artist.state,
-            pickup_pincode: artist.pickup_pincode, pickup_location: artist.pickup_location || process.env.SHIPROCKET_PICKUP_LOCATION || 'Primary',
+            pickup_contact_name: resolvedArtistPickup.contact_name, pickup_phone: resolvedArtistPickup.phone,
+            ...personalArtistPickupSnapshot,
+            ...(usesArtOAddaStudioPickup ? {
+              pickup_address: resolvedArtistPickup.address,
+              pickup_landmark: resolvedArtistPickup.landmark,
+              pickup_locality: resolvedArtistPickup.locality,
+              pickup_city: resolvedArtistPickup.city,
+              pickup_state: resolvedArtistPickup.state,
+              pickup_pincode: resolvedArtistPickup.pincode,
+              pickup_location: resolvedArtistPickup.pickup_location,
+            } : {}),
             payout_info: payout?.verified_at ? {
               account_holder_name: payout.account_holder_name, bank_account_number_encrypted: payout.bank_account_number_encrypted,
               bank_account_number_masked: payout.bank_account_number_masked, ifsc_code: payout.ifsc_code, bank_name: payout.bank_name,
@@ -518,11 +550,19 @@ export async function POST(request) {
       const selfPackingCost = !isPhotographerPrint && painting.packing_mode === 'self'
         ? money(painting.self_packing_cost || 0)
         : 0;
-      const platformFee = isPhotographerPrint ? 0 : (painting.organization_name === ART_O_ADDA_NAME ? money((price - selfPackingCost) * 0.15) : (painting.paintingPricing ? money(painting.paintingPricing.platform_fee) : money((price - selfPackingCost) * commissionRate)));
-      const organizationFee = !isPhotographerPrint && painting.organization_name === ART_O_ADDA_NAME ? money((price - selfPackingCost) * 0.15) : 0;
+      const domesticBasePrice = painting.paintingPricing?.domestic_collector_price ?? (isInternational && painting.paintingPricing ? money((price - selfPackingCost) / 2.25) : money(price - selfPackingCost));
+      const organizationFee = !isPhotographerPrint && painting.organization_name === ART_O_ADDA_NAME
+        ? money((isInternational ? domesticBasePrice : (price - selfPackingCost)) * 0.15) : 0;
       const artistPayout = isPhotographerPrint
         ? money(painting.photographyPricing.artist_payout)
-        : (painting.organization_name === ART_O_ADDA_NAME ? money(price - platformFee - organizationFee) : (painting.paintingPricing ? money(painting.paintingPricing.artist_payout + selfPackingCost) : money(price - platformFee)));
+        : (isInternational && painting.organization_name !== ART_O_ADDA_NAME
+          ? money(domesticBasePrice * 0.80 + selfPackingCost)
+          : (painting.paintingPricing
+            ? money(painting.paintingPricing.artist_payout + selfPackingCost)
+            : (painting.organization_name === ART_O_ADDA_NAME ? money(domesticBasePrice * 0.70 + selfPackingCost) : money(domesticBasePrice * (1 - commissionRate) + selfPackingCost))));
+      const platformFee = isPhotographerPrint ? 0 : (isInternational
+        ? money(price - selfPackingCost - organizationFee - artistPayout)
+        : (painting.organization_name === ART_O_ADDA_NAME ? money((price - selfPackingCost) * 0.15) : (painting.paintingPricing ? money(painting.paintingPricing.platform_fee) : money((price - selfPackingCost) * commissionRate))));
       return {
         id: painting.id,
         title: painting.title,
@@ -545,6 +585,8 @@ export async function POST(request) {
         self_packing_cost: money(selfPackingCost * quantity),
         platform_fee: money(platformFee * quantity),
         organization_name: painting.organization_name || '',
+        pickup_origin: painting.presentation_options?.pickup_origin || 'artist_personal',
+        presentation_options: painting.presentation_options || {},
         organization_owner_name: painting.organization_owner_name || '',
         organization_commission_rate: painting.organization_name === ART_O_ADDA_NAME ? 0.15 : 0,
         organization_fee: money(organizationFee * quantity),

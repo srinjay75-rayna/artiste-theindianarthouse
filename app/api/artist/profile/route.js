@@ -5,6 +5,8 @@ import { getUserFromRequest } from '@/lib/auth-server';
 import { getLatestArtistApplication, isArtistFoundingApproved } from '@/lib/artist-approval';
 import { normaliseIndianPhone } from '@/lib/india-address';
 import { resolveArtistProfilePhotoUrl } from '@/lib/artist-photo';
+import { isArtOAddaSessionRequest } from '@/lib/art-o-adda-session';
+import { ART_O_ADDA_NAME, ART_O_ADDA_OWNER } from '@/lib/art-o-adda';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -29,6 +31,14 @@ export async function GET(request) {
     }
     if (error) throw error;
     let artist = foundArtist || null;
+    if (artist && (isArtOAddaSessionRequest(request) || artist.organization_name === ART_O_ADDA_NAME)) {
+      const orgPatch = { organization_name: ART_O_ADDA_NAME, organization_owner_name: ART_O_ADDA_OWNER, commission_rate: 0.30, organization_commission_rate: 0.15, is_approved: true, approved: true };
+      const { data: updatedArtist, error: orgError } = await supabase.from('artists').update(orgPatch).eq('id', artist.id).select('*').single();
+      if (orgError) throw orgError;
+      artist = updatedArtist;
+      const { error: publishError } = await supabase.from('paintings').update({ is_approved: true }).eq('artist_id', artist.id).eq('is_sold', false);
+      if (publishError) throw publishError;
+    }
     // V11 creates an Artist draft atomically during the successful OTP sign-up.
     // Do not auto-create one from user_metadata: that would let a Customer-only
     // Auth session cross into the Artist portal without Artist membership.
@@ -168,9 +178,9 @@ export async function POST(request) {
       return NextResponse.json({ error: photographer ? 'Complete your Creator name, WhatsApp number, verified email, Artist Bio, city and State / UT.' : 'Complete your Creator / Studio name, WhatsApp number, verified email, Artist Bio, pickup contact name and mobile number, street address, locality, city, State / UT and valid 6-digit pickup PIN code. Landmark is optional.' }, { status: 400 });
     }
     const supabase = requireServiceRole();
-    let { data: existing, error: existingError } = await supabase.from('artists').select('id,profile_photo_url,avatar_url,is_approved,is_suspended,is_founding_artist,creator_role,phone,whatsapp_number,instagram_handle,pickup_address,pickup_contact_name,pickup_phone,pickup_landmark,pickup_locality,pickup_pincode,pickup_location,city,state').eq('user_id', user.id).eq('creator_role', creatorRole).maybeSingle();
+    let { data: existing, error: existingError } = await supabase.from('artists').select('id,profile_photo_url,avatar_url,is_approved,is_suspended,is_founding_artist,creator_role,phone,whatsapp_number,instagram_handle,pickup_address,pickup_contact_name,pickup_phone,pickup_landmark,pickup_locality,pickup_pincode,pickup_location,city,state,organization_name,organization_owner_name,commission_rate,organization_commission_rate').eq('user_id', user.id).eq('creator_role', creatorRole).maybeSingle();
     if (!existing && creatorRole === 'Painter' && !existingError) {
-      const legacy = await supabase.from('artists').select('id,profile_photo_url,avatar_url,is_approved,is_suspended,is_founding_artist,creator_role,phone,whatsapp_number,instagram_handle,pickup_address,pickup_contact_name,pickup_phone,pickup_landmark,pickup_locality,pickup_pincode,pickup_location,city,state').eq('user_id', user.id).is('creator_role', null).maybeSingle();
+      const legacy = await supabase.from('artists').select('id,profile_photo_url,avatar_url,is_approved,is_suspended,is_founding_artist,creator_role,phone,whatsapp_number,instagram_handle,pickup_address,pickup_contact_name,pickup_phone,pickup_landmark,pickup_locality,pickup_pincode,pickup_location,city,state,organization_name,organization_owner_name,commission_rate,organization_commission_rate').eq('user_id', user.id).is('creator_role', null).maybeSingle();
       existing = legacy.data || null;
       existingError = legacy.error;
     }
@@ -178,7 +188,9 @@ export async function POST(request) {
     if (!existing) {
       return NextResponse.json({ error: 'No Artist profile is registered for this email. Sign up through the Artist Portal first.' }, { status: 403 });
     }
-    if (!(await isArtistFoundingApproved(supabase, existing))) {
+    const artOAddaSession = isArtOAddaSessionRequest(request);
+    const isArtOAdda = artOAddaSession || existing.organization_name === ART_O_ADDA_NAME;
+    if (!isArtOAdda && !(await isArtistFoundingApproved(supabase, existing))) {
       return NextResponse.json({ error: 'Locked — This section will only open once Artiste™ approves your Founding Artist application.' }, { status: 403 });
     }
     let profilePhotoUrl = existing.profile_photo_url || existing.avatar_url || '';
@@ -221,10 +233,11 @@ export async function POST(request) {
       pickup_locality: photographer ? (existing?.pickup_locality || '') : pickupLocality,
       pickup_pincode: photographer ? (existing?.pickup_pincode || '') : pickupPincode,
       pickup_location: photographer ? (existing?.pickup_location || process.env.SHIPROCKET_PICKUP_LOCATION || 'Primary') : pickupLocation,
+      ...(isArtOAdda ? { organization_name: ART_O_ADDA_NAME, organization_owner_name: ART_O_ADDA_OWNER, commission_rate: 0.30, organization_commission_rate: 0.15 } : {}),
       is_suspended: Boolean(existing?.is_suspended),
-      // A complete studio profile activates independently of optional bank details.
-      approved: !existing?.is_suspended,
-      is_approved: !existing?.is_suspended,
+      // Art O Adda collective members are activated immediately; solo creators retain existing approval logic.
+      approved: isArtOAdda ? true : !existing?.is_suspended,
+      is_approved: isArtOAdda ? true : !existing?.is_suspended,
     };
     const { data: saved, error } = await supabase.from('artists').upsert(row, { onConflict: 'user_id,creator_role' }).select('*').single();
     if (error) throw error;

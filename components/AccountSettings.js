@@ -2,7 +2,7 @@
 import { useState } from 'react';
 import { clearPortalSession, portalFetch } from '@/lib/client-auth';
 
-export default function AccountSettings({ accountType = 'customer' }) {
+export default function AccountSettings({ accountType = 'customer', stayOnCurrentPath = false }) {
   const [open, setOpen] = useState(false);
   const [feedback, setFeedback] = useState('');
   const [busy, setBusy] = useState(false);
@@ -14,7 +14,7 @@ export default function AccountSettings({ accountType = 'customer' }) {
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error || 'Could not deactivate account.');
       clearPortalSession();
-      window.location.assign('/');
+      window.location.assign(stayOnCurrentPath ? '/art-o-adda' : '/');
     } catch (err) { setError(err.message); setBusy(false); }
   }
   return <section id="settings" className="scroll-mt-28 rounded-3xl border border-[#D5C5AA] bg-[#F9F4EA] p-6 shadow-soft md:p-8">
