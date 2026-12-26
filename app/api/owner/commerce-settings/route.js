@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { isAdminRequest } from '@/lib/admin-auth';
 import { requireServiceRole } from '@/lib/supabase';
+import { decryptPayoutValue } from '@/lib/encryption';
 import { calculatePhotographyPricing, calculatePhotographySizePricing, calculateSovereignPhotographyPricing, validateGradeOneArtistFee } from '@/lib/pricingEngine';
 import { PHOTOGRAPHY_SIZE_OPTIONS } from '@/lib/photography-pricing';
 import { calculatePaintingDiscountedPrice, effectivePaintingDiscountSettings } from '@/lib/painting-commerce';
@@ -122,8 +123,23 @@ export async function GET(request) {
     const settingsMap = new Map((settingsResult.data || []).map((row) => [String(row.painting_id), row]));
     const paintingSettingsMap = new Map((paintingSettingsResult.data || []).map((row) => [String(row.painting_id), row]));
     const storedGlobal = globalResult.data || {};
+    const storedMentorContact = storedGlobal.art_o_adda_mentor_contact && typeof storedGlobal.art_o_adda_mentor_contact === 'object'
+      ? storedGlobal.art_o_adda_mentor_contact : {};
+    let mentorBankAccountNumber = '';
+    try {
+      if (storedMentorContact.bank_account_number_encrypted) {
+        mentorBankAccountNumber = decryptPayoutValue(storedMentorContact.bank_account_number_encrypted);
+      }
+    } catch (decryptionError) {
+      console.error('Art O Adda mentor bank account decryption failed:', decryptionError.message);
+    }
+    const { bank_account_number_encrypted: _mentorEncryptedAccount, ...safeMentorContact } = storedMentorContact;
     const global = {
       ...storedGlobal,
+      art_o_adda_mentor_contact: {
+        ...safeMentorContact,
+        bank_account_number: mentorBankAccountNumber,
+      },
       grade_5_prices_published: Boolean(storedGlobal.grade_5_prices_published),
       grade_5_small_retail_price: storedGlobal.grade_5_small_retail_price ?? null,
       grade_5_large_retail_price: storedGlobal.grade_5_large_retail_price ?? null,

@@ -100,8 +100,8 @@ export async function GET(request) {
       const { data: signed } = await supabase.storage.from('payout-proofs').createSignedUrl(payout.payout_proof_url, 60 * 60);
       return { ...payout, payout_proof_signed_url: signed?.signedUrl || '' };
     }));
-    return NextResponse.json({ artists: enrichedArtists, orders: enrichedOrders, payouts: enrichedPayouts });
+    return NextResponse.json({ artists: enrichedArtists, orders: enrichedOrders, payouts: enrichedPayouts }, { headers: { 'Cache-Control': 'no-store, max-age=0' } });
   } catch (error) {
-    return NextResponse.json({ error: error.message || 'Could not load admin overview.' }, { status: 500 });
+    return NextResponse.json({ error: error.message || 'Could not load admin overview.' }, { status: 500, headers: { 'Cache-Control': 'no-store, max-age=0' } });
   }
 }

@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { requireServiceRole } from '@/lib/supabase';
+import { encryptPayoutValue } from '@/lib/encryption';
 import {
   PRANAB_ROY_COOKIE,
   createPranabRoySession,
@@ -46,6 +47,37 @@ function normalizeIndianMobile(value, label) {
   if (digits.startsWith('0') && digits.length === 11) digits = digits.slice(1);
   if (!/^[6-9]\d{9}$/.test(digits)) throw new Error(`${label} must be a valid 10-digit Indian mobile number.`);
   return digits;
+}
+
+async function lookupIfsc(ifsc) {
+  const response = await fetch(`https://ifsc.razorpay.com/${encodeURIComponent(ifsc)}`, {
+    cache: 'no-store',
+    signal: AbortSignal.timeout(10000),
+  });
+  if (response.status === 404) throw new Error('The IFSC code was not found in the Razorpay IFSC directory.');
+  if (!response.ok) throw new Error('The IFSC verification service is temporarily unavailable.');
+  const data = await response.json();
+  if (String(data.IFSC || '').toUpperCase() !== ifsc || !data.BANK || !data.BRANCH) {
+    throw new Error('The IFSC details could not be verified.');
+  }
+  return data;
+}
+
+function safeMentorContact(contact = {}) {
+  const { bank_account_number_encrypted: _encrypted, ...safe } = contact;
+  return {
+    email: String(safe.email || ''),
+    phone: String(safe.phone || ''),
+    whatsapp: String(safe.whatsapp || ''),
+    account_holder_name: String(safe.account_holder_name || ''),
+    bank_account_number_masked: String(safe.bank_account_number_masked || ''),
+    ifsc_code: String(safe.ifsc_code || ''),
+    bank_name: String(safe.bank_name || ''),
+    branch_name: String(safe.branch_name || ''),
+    upi_id: String(safe.upi_id || ''),
+    verified_at: String(safe.verified_at || ''),
+    payout_note: String(safe.payout_note || ''),
+  };
 }
 
 async function getDashboardData(supabase) {
@@ -108,12 +140,7 @@ async function getDashboardData(supabase) {
   return {
     organization: ORGANIZATION,
     mentor: 'Sri Pranab Roy',
-    mentor_contact: {
-      email: String(mentorContact.email || ''),
-      phone: String(mentorContact.phone || ''),
-      whatsapp: String(mentorContact.whatsapp || ''),
-      payout_note: String(mentorContact.payout_note || ''),
-    },
+    mentor_contact: safeMentorContact(mentorContact),
     paintings,
     payouts,
     totals: { receivable, received, pending: money(Math.max(0, receivable - received)) },
@@ -176,13 +203,40 @@ export async function POST(request) {
       } catch (validationError) {
         return jsonError(validationError.message);
       }
+      const accountHolder = String(body?.account_holder_name || '').trim();
+      const accountNumber = String(body?.bank_account_number || '').replace(/\s/g, '');
+      const confirmNumber = String(body?.confirm_bank_account_number || '').replace(/\s/g, '');
+      const ifsc = String(body?.ifsc_code || '').trim().toUpperCase();
+      const upi = String(body?.upi_id || '').trim();
       const payout_note = String(body?.payout_note || '').trim();
-      if (payout_note.length > 1000) return jsonError('Payout UPI / bank details and note must be 1,000 characters or fewer.');
-      const mentor_contact = { email, phone, whatsapp, payout_note };
+      if (accountHolder.length < 2 || accountHolder.length > 120) return jsonError('Enter the mentor bank account holder name.');
+      if (!/^\d{8,20}$/.test(accountNumber)) return jsonError('Enter a bank account number containing 8–20 digits.');
+      if (accountNumber !== confirmNumber) return jsonError('Bank account number and confirmation do not match.');
+      if (!/^[A-Z]{4}0[A-Z0-9]{6}$/.test(ifsc)) return jsonError('Enter a valid 11-character IFSC code.');
+      if (upi && !/^[\w.-]{2,256}@[\w.-]{2,64}$/.test(upi)) return jsonError('Enter a valid UPI ID, or leave it blank.');
+      if (payout_note.length > 300) return jsonError('The optional payout note must be 300 characters or fewer.');
+      const bank = await lookupIfsc(ifsc);
+      const mentor_contact = {
+        email,
+        phone,
+        whatsapp,
+        account_holder_name: accountHolder,
+        bank_account_number_encrypted: encryptPayoutValue(accountNumber),
+        bank_account_number_masked: `XXXX${accountNumber.slice(-4)}`,
+        ifsc_code: ifsc,
+        bank_name: String(bank.BANK),
+        branch_name: String(bank.BRANCH),
+        bank_address: String(bank.ADDRESS || ''),
+        bank_city: String(bank.CITY || ''),
+        bank_state: String(bank.STATE || ''),
+        upi_id: upi || '',
+        verified_at: new Date().toISOString(),
+        payout_note,
+      };
       const { error: saveError } = await supabase.from('photography_global_settings')
         .upsert({ id: 1, art_o_adda_mentor_contact: mentor_contact }, { onConflict: 'id' });
       if (saveError) throw saveError;
-      return NextResponse.json({ ok: true, mentor_contact, message: 'Mentor contact and order-email settings saved securely.' }, { headers: { 'Cache-Control': 'no-store' } });
+      return NextResponse.json({ ok: true, mentor_contact: safeMentorContact(mentor_contact), message: 'Mentor contact and IFSC-verified payout details saved securely.' }, { headers: { 'Cache-Control': 'no-store, max-age=0' } });
     }
 
     const artists = await loadOrganizationArtists(supabase);

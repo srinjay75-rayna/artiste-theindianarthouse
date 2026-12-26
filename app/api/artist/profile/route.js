@@ -145,7 +145,7 @@ export async function GET(request) {
         artist.signature_preview_url = signedSignature?.signedUrl || '';
       }
     }
-    return NextResponse.json({ artist, ledger, payoutAccount, application, fulfilmentOrders, user: { id: user.id, email: user.email } });
+    return NextResponse.json({ artist, ledger, payoutAccount, application, fulfilmentOrders, user: { id: user.id, email: user.email } }, { headers: { 'Cache-Control': 'no-store, max-age=0' } });
   } catch (error) {
     console.error('[Artist Portal] Profile data load failed:', error?.message || error);
     return NextResponse.json({ error: error.message || 'Artist profile data could not be loaded.' }, { status: 500 });

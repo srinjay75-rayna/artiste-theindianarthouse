@@ -14,7 +14,7 @@ function mobileDigits(value) {
   return digits;
 }
 
-const emptyContact = { email: '', phone: '', whatsapp: '', payout_note: '' };
+const emptyContact = { email: '', phone: '', whatsapp: '', account_holder_name: '', upi_id: '', bank_account_number: '', confirm_bank_account_number: '', ifsc_code: '', bank_name: '', branch_name: '', payout_note: '' };
 const paintingFilters = ['Listed Works', 'Sold Works', 'Delisted', 'All'];
 
 export default function PranabRoyMentorClient() {
@@ -27,12 +27,15 @@ export default function PranabRoyMentorClient() {
   const [utrById, setUtrById] = useState({});
   const [mentorContactForm, setMentorContactForm] = useState(emptyContact);
   const [mentorContactEditing, setMentorContactEditing] = useState(false);
+  const [ifscBusy, setIfscBusy] = useState(false);
+  const [ifscVerified, setIfscVerified] = useState(false);
   const [paintingFilter, setPaintingFilter] = useState('Listed Works');
 
   const hasSavedMentorContact = Boolean(
     dashboard?.mentor_contact?.email
     || dashboard?.mentor_contact?.phone
-    || dashboard?.mentor_contact?.payout_note
+    || dashboard?.mentor_contact?.account_holder_name
+    || dashboard?.mentor_contact?.ifsc_code
   );
 
   const filteredPaintings = useMemo(() => {
@@ -50,21 +53,50 @@ export default function PranabRoyMentorClient() {
       setDashboard(null);
       setMentorContactForm(emptyContact);
       setMentorContactEditing(false);
+      setIfscVerified(false);
       return false;
     }
     if (!response.ok) throw new Error(data.error || 'Could not load the mentor portal.');
     setDashboard(data);
     const contact = data.mentor_contact || {};
     setMentorContactForm({
+      ...emptyContact,
       email: String(contact.email || ''),
       phone: mobileDigits(contact.phone),
       whatsapp: mobileDigits(contact.whatsapp),
+      account_holder_name: String(contact.account_holder_name || ''),
+      upi_id: String(contact.upi_id || ''),
+      ifsc_code: String(contact.ifsc_code || ''),
+      bank_name: String(contact.bank_name || ''),
+      branch_name: String(contact.branch_name || ''),
       payout_note: String(contact.payout_note || ''),
     });
-    const isContactSaved = Boolean(contact.email || contact.phone || contact.payout_note);
+    const isContactSaved = Boolean(contact.email || contact.phone || contact.account_holder_name || contact.ifsc_code);
+    setIfscVerified(Boolean(contact.verified_at && contact.bank_name && contact.branch_name && contact.ifsc_code));
     setMentorContactEditing(!isContactSaved);
     return true;
   }, []);
+
+  const refreshDashboardOnly = useCallback(async () => {
+    const response = await fetch('/api/art-o-adda/mentor', { credentials: 'same-origin', cache: 'no-store' });
+    const data = await response.json().catch(() => ({}));
+    if (response.status === 401) {
+      setDashboard(null);
+      return false;
+    }
+    if (!response.ok) throw new Error(data.error || 'Could not refresh mentor payout status.');
+    setDashboard(data);
+    return true;
+  }, []);
+
+  useEffect(() => {
+    if (!dashboard) return undefined;
+    const timer = setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      refreshDashboardOnly().catch(() => {});
+    }, 12000);
+    return () => clearInterval(timer);
+  }, [Boolean(dashboard), refreshDashboardOnly]);
 
   useEffect(() => {
     let active = true;
@@ -137,11 +169,18 @@ export default function PranabRoyMentorClient() {
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error || 'Could not save mentor contact details.');
       setMentorContactForm({
+        ...emptyContact,
         email: String(data.mentor_contact?.email || ''),
         phone: mobileDigits(data.mentor_contact?.phone),
         whatsapp: mobileDigits(data.mentor_contact?.whatsapp),
+        account_holder_name: String(data.mentor_contact?.account_holder_name || ''),
+        upi_id: String(data.mentor_contact?.upi_id || ''),
+        ifsc_code: String(data.mentor_contact?.ifsc_code || ''),
+        bank_name: String(data.mentor_contact?.bank_name || ''),
+        branch_name: String(data.mentor_contact?.branch_name || ''),
         payout_note: String(data.mentor_contact?.payout_note || ''),
       });
+      setIfscVerified(Boolean(data.mentor_contact?.verified_at && data.mentor_contact?.bank_name && data.mentor_contact?.branch_name));
       setMentorContactEditing(false);
       setNotice(data.message || 'Mentor contact and order-email settings saved.');
       await loadDashboard();
@@ -149,6 +188,32 @@ export default function PranabRoyMentorClient() {
       setError(saveError.message || 'Could not save mentor contact details.');
     } finally {
       setBusyKey('');
+    }
+  }
+
+  async function verifyMentorIfsc() {
+    const ifsc = String(mentorContactForm.ifsc_code || '').trim().toUpperCase();
+    if (!/^[A-Z]{4}0[A-Z0-9]{6}$/.test(ifsc)) {
+      setError('Enter a valid 11-character IFSC code before verification.');
+      setIfscVerified(false);
+      return;
+    }
+    setIfscBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      const response = await fetch(`/api/artist/verify-ifsc?ifsc=${encodeURIComponent(ifsc)}`, { credentials: 'same-origin', cache: 'no-store' });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok || data.verified !== true) throw new Error(data.error || 'Could not verify this IFSC code.');
+      setMentorContactForm((current) => ({ ...current, ifsc_code: data.ifsc || ifsc, bank_name: data.bank_name || '', branch_name: data.branch_name || '' }));
+      setIfscVerified(true);
+      setNotice(`IFSC verified: ${data.bank_name} · ${data.branch_name}`);
+    } catch (verifyError) {
+      setIfscVerified(false);
+      setMentorContactForm((current) => ({ ...current, bank_name: '', branch_name: '' }));
+      setError(verifyError.message || 'Could not verify this IFSC code.');
+    } finally {
+      setIfscBusy(false);
     }
   }
 
@@ -164,6 +229,7 @@ export default function PranabRoyMentorClient() {
       setDashboard(null);
       setMentorContactForm(emptyContact);
       setMentorContactEditing(false);
+      setIfscVerified(false);
       setNotice('You have been logged out.');
     } finally {
       setBusyKey('');
@@ -215,7 +281,7 @@ export default function PranabRoyMentorClient() {
                 <div>
                   <p className="eyebrow">Private mentor coordination · Kolkata</p>
                   <h2 className="mt-1 font-display text-2xl">Art O Adda Mentor &amp; Order Email Settings</h2>
-                  <p className="mt-2 max-w-3xl text-xs leading-5 text-muted">These details are used for paid-order confirmations and Painting COA PDF email notifications. The payout note is also included in the mentor order email.</p>
+                  <p className="mt-2 max-w-3xl text-xs leading-5 text-muted">These details are used for paid-order confirmations and Painting COA PDF email notifications. Verified bank and optional UPI details are stored securely for mentor settlements.</p>
                 </div>
                 <span className="pill">Mentor-managed · Secure</span>
               </div>
@@ -225,8 +291,15 @@ export default function PranabRoyMentorClient() {
                   <div className="min-w-0">
                     <p className="inline-flex items-center gap-2 text-[9px] font-bold uppercase tracking-[.14em] text-[#24332C]"><ShieldCheck size={13} /> LOCKED · EDIT</p>
                     <p className="mt-1 break-all text-sm font-semibold text-[#231F1E]">{dashboard.mentor_contact?.email || 'No notification email saved'}</p>
-                    <p className="mt-1 text-[10px] text-muted">Phone: {dashboard.mentor_contact?.phone ? `+91 ${mobileDigits(dashboard.mentor_contact.phone)}` : 'Not saved'} · WhatsApp: {dashboard.mentor_contact?.whatsapp ? `+91 ${mobileDigits(dashboard.mentor_contact.whatsapp)}` : 'Not saved'}</p>
-                    {dashboard.mentor_contact?.payout_note && <p className="mt-2 whitespace-pre-wrap text-xs text-muted">{dashboard.mentor_contact.payout_note}</p>}
+                    <div className="mt-2 grid gap-1 text-xs text-muted sm:grid-cols-2">
+                      <p><b className="text-ink">Account Holder:</b> {dashboard.mentor_contact?.account_holder_name || 'Not saved'}</p>
+                      <p><b className="text-ink">Bank &amp; Branch:</b> {[dashboard.mentor_contact?.bank_name, dashboard.mentor_contact?.branch_name].filter(Boolean).join(' · ') || 'Not verified'}</p>
+                      <p><b className="text-ink">Account Number:</b> {dashboard.mentor_contact?.bank_account_number_masked || 'Not saved'}</p>
+                      <p><b className="text-ink">IFSC:</b> {dashboard.mentor_contact?.ifsc_code || 'Not saved'} {dashboard.mentor_contact?.verified_at ? '· Verified' : ''}</p>
+                      <p><b className="text-ink">UPI ID:</b> {dashboard.mentor_contact?.upi_id || 'Not supplied'}</p>
+                      <p><b className="text-ink">Phone / WhatsApp:</b> {dashboard.mentor_contact?.phone ? `+91 ${mobileDigits(dashboard.mentor_contact.phone)}` : 'Not saved'} / {dashboard.mentor_contact?.whatsapp ? `+91 ${mobileDigits(dashboard.mentor_contact.whatsapp)}` : 'Not saved'}</p>
+                    </div>
+                    {dashboard.mentor_contact?.payout_note && <p className="mt-2 whitespace-pre-wrap text-xs text-muted">Note: {dashboard.mentor_contact.payout_note}</p>}
                   </div>
                   <button type="button" className="btn-secondary" onClick={() => setMentorContactEditing(true)}>EDIT</button>
                 </div>
@@ -250,14 +323,38 @@ export default function PranabRoyMentorClient() {
                       <input className="w-full bg-transparent py-3 text-sm outline-none" type="tel" inputMode="numeric" autoComplete="tel-national" pattern="[6-9][0-9]{9}" minLength={10} maxLength={10} required value={mentorContactForm.whatsapp} onChange={(event) => setMentorContactForm((current) => ({ ...current, whatsapp: event.target.value.replace(/\D/g, '').slice(0, 10) }))} placeholder="10-digit WhatsApp number" />
                     </div>
                   </label>
-                  <label className="label sm:col-span-2">
-                    Payout UPI / Bank Details &amp; Note
-                    <textarea className="field mt-1 min-h-24" maxLength={1000} value={mentorContactForm.payout_note} onChange={(event) => setMentorContactForm((current) => ({ ...current, payout_note: event.target.value }))} placeholder="UPI ID, account instructions, or payout coordination note" />
-                    <small className="mt-1 block text-muted">Maximum 1,000 characters. This note is private and included in the automatic mentor order email.</small>
+                  <label className="label">Account Holder Name
+                    <input className="field mt-1" required minLength={2} maxLength={120} autoComplete="name" value={mentorContactForm.account_holder_name} onChange={(event) => setMentorContactForm((current) => ({ ...current, account_holder_name: event.target.value }))} placeholder="Exact bank account holder name" />
+                  </label>
+                  <label className="label">UPI ID <span className="font-normal text-muted">(optional)</span>
+                    <input className="field mt-1" maxLength={270} autoComplete="off" value={mentorContactForm.upi_id} onChange={(event) => setMentorContactForm((current) => ({ ...current, upi_id: event.target.value }))} placeholder="name@bank" />
+                  </label>
+                  <label className="label">Bank Account Number
+                    <input className="field mt-1" type="password" inputMode="numeric" autoComplete="new-password" minLength={8} maxLength={20} required value={mentorContactForm.bank_account_number} onChange={(event) => setMentorContactForm((current) => ({ ...current, bank_account_number: event.target.value.replace(/\D/g, '').slice(0, 20) }))} placeholder="8–20 digit account number" />
+                  </label>
+                  <label className="label">Confirm Bank Account Number
+                    <input className="field mt-1" type="password" inputMode="numeric" autoComplete="new-password" minLength={8} maxLength={20} required value={mentorContactForm.confirm_bank_account_number} onChange={(event) => setMentorContactForm((current) => ({ ...current, confirm_bank_account_number: event.target.value.replace(/\D/g, '').slice(0, 20) }))} placeholder="Re-enter account number" />
+                  </label>
+                  <div className="sm:col-span-2">
+                    <label className="label">IFSC Code
+                      <div className="mt-1 flex flex-wrap gap-2">
+                        <input className="field min-w-[190px] flex-1 uppercase" required minLength={11} maxLength={11} autoComplete="off" value={mentorContactForm.ifsc_code} onChange={(event) => { const value = event.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 11); setMentorContactForm((current) => ({ ...current, ifsc_code: value, bank_name: '', branch_name: '' })); setIfscVerified(false); }} placeholder="11-character IFSC" />
+                        <button type="button" className="btn-secondary inline-flex items-center gap-2" onClick={verifyMentorIfsc} disabled={ifscBusy || mentorContactForm.ifsc_code.length !== 11}>{ifscBusy ? <RefreshCw size={13} className="animate-spin"/> : <ShieldCheck size={13}/>} {ifscBusy ? 'Verifying…' : 'Verify IFSC'}</button>
+                      </div>
+                    </label>
+                    {ifscVerified && <p className="mt-2 text-xs font-semibold text-green-800">✓ IFSC verified against Razorpay bank directory.</p>}
+                    <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                      <label className="label">Bank Name<input className="field mt-1" readOnly value={mentorContactForm.bank_name} placeholder="Populated after IFSC verification" /></label>
+                      <label className="label">Branch Name<input className="field mt-1" readOnly value={mentorContactForm.branch_name} placeholder="Populated after IFSC verification" /></label>
+                    </div>
+                  </div>
+                  <label className="label sm:col-span-2">Optional Payout Note
+                    <textarea className="field mt-1 min-h-20" maxLength={300} value={mentorContactForm.payout_note} onChange={(event) => setMentorContactForm((current) => ({ ...current, payout_note: event.target.value }))} placeholder="Short transfer coordination note (optional)" />
+                    <small className="mt-1 block text-muted">Maximum 300 characters. For safety, re-enter the bank account number and confirmation whenever editing saved payout details.</small>
                   </label>
                   <div className="flex flex-wrap justify-end gap-2 sm:col-span-2">
                     {hasSavedMentorContact && <button type="button" className="btn-secondary" onClick={() => setMentorContactEditing(false)}>Cancel</button>}
-                    <button type="submit" disabled={busyKey === 'save-mentor-contact'} className="btn-primary">{busyKey === 'save-mentor-contact' ? 'Saving…' : 'Save & Lock Mentor Settings'}</button>
+                    <button type="submit" disabled={busyKey === 'save-mentor-contact' || !ifscVerified || mentorContactForm.bank_account_number.length < 8 || mentorContactForm.bank_account_number !== mentorContactForm.confirm_bank_account_number} className="btn-primary">{busyKey === 'save-mentor-contact' ? 'Saving…' : 'Save & Lock Mentor Settings'}</button>
                   </div>
                 </form>
               )}
@@ -282,9 +379,9 @@ export default function PranabRoyMentorClient() {
                           <td className="p-3">{row.artist_name}</td>
                           <td className="p-3">{money(row.gross_amount)}</td>
                           <td className="p-3 font-semibold text-clay">{money(row.organization_fee)}</td>
-                          <td className="p-3"><span className={`rounded-full px-2.5 py-1 font-semibold ${isPaid ? 'bg-green-100 text-green-800' : 'bg-amber-100 text-amber-900'}`}>{isPaid ? 'Paid' : 'Pending'}</span><small className="mt-2 block text-muted">Received {money(row.organization_paid_amount)}</small>{row.organization_paid_at && <small className="block text-muted">{dateLabel(row.organization_paid_at)}</small>}</td>
+                          <td className="p-3"><span className={`rounded-full px-2.5 py-1 font-semibold ${isPaid ? 'bg-green-100 text-green-800' : 'bg-amber-100 text-amber-900'}`}>{isPaid ? 'Received / Paid' : 'Pending'}</span><small className="mt-2 block text-muted">Received {money(row.organization_paid_amount)}</small>{row.organization_paid_at && <small className="block text-muted">{dateLabel(row.organization_paid_at)}</small>}</td>
                           <td className="p-3"><input className="field min-w-40" maxLength={200} value={utrById[row.id] ?? row.organization_utr ?? ''} disabled={isPaid} onChange={(event) => setUtrById((current) => ({ ...current, [row.id]: event.target.value }))} placeholder="Optional UTR / note" /></td>
-                          <td className="p-3">{isPaid ? <span className="inline-flex items-center gap-1 text-green-800"><CheckCircle2 size={14} /> Received</span> : <button type="button" disabled={Boolean(busyKey)} onClick={() => performAction('mark_payout_received', { payoutId: row.id, utr: utrById[row.id] ?? row.organization_utr ?? '' }, `payout-${row.id}`, `Mark ${money(row.organization_fee)} mentor share for order ${row.order_ref || row.order_id} as received?`)} className="action-btn whitespace-nowrap">{busyKey === `payout-${row.id}` ? 'Saving…' : 'Mark Payout Received'}</button>}</td>
+                          <td className="p-3">{isPaid ? <span className="inline-flex items-center gap-1 text-green-800"><CheckCircle2 size={14} /> Received / Paid</span> : <button type="button" disabled={Boolean(busyKey)} onClick={() => performAction('mark_payout_received', { payoutId: row.id, utr: utrById[row.id] ?? row.organization_utr ?? '' }, `payout-${row.id}`, `Mark ${money(row.organization_fee)} mentor share for order ${row.order_ref || row.order_id} as received?`)} className="action-btn whitespace-nowrap">{busyKey === `payout-${row.id}` ? 'Saving…' : 'Mark Payout Received'}</button>}</td>
                         </tr>
                       );
                     })}
