@@ -1,4 +1,4 @@
-import { NextResponse } from 'next/server';
+import { NextResponse, after } from 'next/server';
 import crypto from 'node:crypto';
 import { requireServiceRole } from '@/lib/supabase';
 import { getUserFromRequest } from '@/lib/auth-server';
@@ -8,6 +8,7 @@ import { validateGradeOneArtistFee } from '@/lib/pricingEngine';
 import { calculatePainterParcel, getArtworkDimensionsIn, getDefaultPainterPackagingDepth, getDefaultPainterPackagingMethod, resolveFramedOuterDimensions } from '@/lib/painter-packaging';
 import { isArtOAddaSessionRequest } from '@/lib/art-o-adda-session';
 import { ART_O_ADDA_NAME, ART_O_ADDA_OWNER } from '@/lib/art-o-adda';
+import { detectAndSaveCleanCropBox } from '@/lib/clean-crop-box';
 
 export const runtime = 'nodejs';
 const IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/avif']);
@@ -321,7 +322,7 @@ export async function PATCH(request, { params }) {
     if (update.category !== undefined && !['Painting', 'Photography'].includes(update.category)) return NextResponse.json({ error: 'Choose Painting or Photography as the art form.' }, { status: 400 });
     if (['title', 'medium', 'dimensions'].some((key) => update[key] !== undefined && !String(update[key]).trim())) return NextResponse.json({ error: 'Title, medium and dimensions cannot be blank.' }, { status: 400 });
 
-    const limit = artist.creator_role === 'Photographer' ? 1 : 4;
+    const limit = artist.creator_role === 'Photographer' ? 1 : 5;
     const previous = Array.isArray(existing.gallery_images) && existing.gallery_images.length ? existing.gallery_images : [existing.image_url].filter(Boolean);
     const existingMasterPaths = Array.isArray(existing.master_storage_paths) ? existing.master_storage_paths : [];
     const previousMasterPaths = previous.map((_, index) => existingMasterPaths[index] || (index === 0 ? existing.high_res_storage_path : index === 1 ? existing.framed_storage_path : '') || '');
@@ -382,7 +383,7 @@ export async function PATCH(request, { params }) {
     if (update.gallery_images !== undefined) {
       if (!update.gallery_images.length) return NextResponse.json({ error: 'Keep at least one artwork photo.' }, { status: 400 });
       if (artist.creator_role === 'Photographer' && update.gallery_images.length !== 1) return NextResponse.json({ error: 'A Fine-Art Photography listing must keep exactly one master photograph.' }, { status: 400 });
-      if (update.gallery_images.length > limit) return NextResponse.json({ error: artist.creator_role === 'Photographer' ? 'A Fine-Art Photography listing must contain exactly one master photograph.' : 'An Original Painting may keep no more than four photos.' }, { status: 400 });
+      if (update.gallery_images.length > limit) return NextResponse.json({ error: artist.creator_role === 'Photographer' ? 'A Fine-Art Photography listing must contain exactly one master photograph.' : 'An Original Painting may keep one master photo and up to four optional supporting views.' }, { status: 400 });
       update.image_url = update.gallery_images[0];
     }
     if (artist.creator_role !== 'Photographer') {
@@ -397,6 +398,12 @@ export async function PATCH(request, { params }) {
     if (!Object.keys(update).length) return NextResponse.json({ error: 'No changes supplied.' }, { status: 400 });
     const { data, error } = await supabase.from('paintings').update(update).eq('id', id).eq('artist_id', artist.id).select('*').single();
     if (error) throw error;
+    if (artist.creator_role !== 'Photographer' && String(data.image_url || '') !== String(existing.image_url || '')) {
+      after(async () => {
+        try { await detectAndSaveCleanCropBox(supabase, data.id, data.image_url); }
+        catch (cropError) { console.error(`Automatic raw-painting isolation failed for ${data.id}:`, cropError?.message || cropError); }
+      });
+    }
     const removedPaths = previous.filter((url) => !data.gallery_images?.includes(url)).map(storagePathFromUrl).filter(Boolean);
     if (removedPaths.length) { try { await supabase.storage.from('artworks').remove(removedPaths); } catch {} }
     const retainedMasterSet = new Set(Array.isArray(data.master_storage_paths) ? data.master_storage_paths.filter(Boolean) : []);

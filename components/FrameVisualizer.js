@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Camera, ImagePlus, X, RotateCcw } from 'lucide-react';
 import ArtworkProtectionOverlay from '@/components/ArtworkProtectionOverlay';
+import CleanPaintingImage from '@/components/CleanPaintingImage';
 
 const PRESENTATIONS = {
   only_print: 'Unframed archival print',
@@ -15,6 +16,12 @@ const PRESENTATIONS = {
   floating_frame: 'Floating frame',
 };
 
+const MUSEUM_INTERIORS = [
+  { key: 'limestone', label: 'Sunlit Limestone Gallery', short: 'Limestone Gallery' },
+  { key: 'heritage', label: 'Warm Heritage Residence', short: 'Heritage Residence' },
+  { key: 'study', label: "Collector's Quiet Study", short: 'Quiet Study' },
+];
+
 function ProtectedArtwork({ image, title, frameFinish, framed }) {
   return (
     <div className={`relative ${framed ? 'border-[10px] sm:border-[14px]' : 'border-[3px]'} bg-[#FFFDF8] p-1 shadow-[0_18px_32px_rgba(28,25,21,.28)]`} style={framed ? { borderColor: frameFinish?.color || '#655747' } : undefined}>
@@ -23,6 +30,55 @@ function ProtectedArtwork({ image, title, frameFinish, framed }) {
           <img src={image} alt={title || 'Artwork'} draggable={false} className="block max-h-[62vh] max-w-[78vw] object-contain select-none" style={{ WebkitTouchCallout: 'none' }} />
         </ArtworkProtectionOverlay>
       </div>
+    </div>
+  );
+}
+
+function RawOriginalArtwork({ image, title, cleanCropBox, widthIn, heightIn, className = '' }) {
+  const physicalWidth = Number(widthIn) > 0 ? Number(widthIn) : 12;
+  const physicalHeight = Number(heightIn) > 0 ? Number(heightIn) : 16;
+  const scale = Math.min(410 / physicalWidth, 255 / physicalHeight);
+  const width = Math.max(55, physicalWidth * scale);
+  const height = Math.max(55, physicalHeight * scale);
+  return (
+    <ArtworkProtectionOverlay className={`relative overflow-hidden ${className}`}>
+      <CleanPaintingImage
+        src={image}
+        cropBox={cleanCropBox}
+        alt={title || 'Original painting'}
+        className="relative shadow-[0_16px_34px_rgba(24,20,16,.24)]"
+        style={{ width: `${width}px`, height: 'auto', maxWidth: '76vw', maxHeight: '56vh' }}
+      />
+    </ArtworkProtectionOverlay>
+  );
+}
+
+function MuseumWall({ museum, children }) {
+  const backgrounds = {
+    limestone: 'linear-gradient(90deg,rgba(255,255,255,.55) 0%,rgba(255,255,255,0) 42%),linear-gradient(180deg,#E8DDCB 0%,#F5EBDD 78%,#D2C2AB 79%,#C8B69E 100%)',
+    heritage: 'linear-gradient(90deg,rgba(112,72,43,.08) 0 2%,transparent 2% 98%,rgba(112,72,43,.08) 98%),linear-gradient(180deg,#D9C2A3 0%,#E9D7BB 72%,#B28E68 73%,#997653 100%)',
+    study: 'linear-gradient(90deg,rgba(0,0,0,.16) 0 2%,transparent 2% 98%,rgba(0,0,0,.16) 98%),linear-gradient(180deg,#34473F 0%,#40564B 76%,#674C34 77%,#4E3928 100%)',
+  };
+  return (
+    <div className="relative flex min-h-[285px] items-center justify-center overflow-hidden rounded-xl border border-black/10 px-3 py-7 sm:min-h-[340px]" style={{ background: backgrounds[museum] || backgrounds.limestone }}>
+      {museum === 'limestone' && <>
+        <div className="pointer-events-none absolute -left-5 top-0 h-36 w-32 rotate-[-10deg] bg-white/25 blur-2xl" />
+        <div className="pointer-events-none absolute left-5 top-0 h-24 w-14 border-x border-white/35 bg-white/10" />
+        <div className="pointer-events-none absolute right-8 top-0 h-full w-px bg-[#9F8B70]/10" />
+      </>}
+      {museum === 'heritage' && <>
+        <div className="pointer-events-none absolute inset-4 rounded-[42%_42%_0_0] border border-[#9B7855]/20" />
+        <div className="pointer-events-none absolute inset-x-0 bottom-[21%] h-px bg-[#8E6D4B]/25" />
+        <div className="pointer-events-none absolute left-0 top-0 h-full w-7 bg-[#B89672]/10" />
+      </>}
+      {museum === 'study' && <>
+        <div className="pointer-events-none absolute inset-y-0 left-[8%] w-px bg-[#D5B98A]/20" />
+        <div className="pointer-events-none absolute inset-y-0 right-[8%] w-px bg-[#D5B98A]/20" />
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 h-[23%] border-t border-[#B58A5C]/25 bg-[#342A22]/30" />
+        <div className="pointer-events-none absolute bottom-[23%] left-[12%] right-[12%] h-px bg-[#D5B98A]/25" />
+      </>}
+      <div className="relative z-10 flex max-w-full items-center justify-center py-2">{children}</div>
+      <div className={`pointer-events-none absolute inset-x-0 bottom-0 h-[6%] ${museum === 'study' ? 'bg-[#2B241F]/45' : museum === 'heritage' ? 'bg-[#8B6B4C]/35' : 'bg-[#B4A18A]/35'}`} />
     </div>
   );
 }
@@ -37,6 +93,8 @@ export default function FrameVisualizer({
   sizeLabel = '',
   customWidth = null,
   customHeight = null,
+  isOriginalPainting = false,
+  cleanCropBox = null,
 }) {
   const [open, setOpen] = useState(false);
   const [wallMode, setWallMode] = useState('upload');
@@ -46,6 +104,7 @@ export default function FrameVisualizer({
   const [previewScale, setPreviewScale] = useState(100);
   const [wallOffset, setWallOffset] = useState({ x: 0, y: 0 });
   const [dragOrigin, setDragOrigin] = useState(null);
+  const [museumChoice, setMuseumChoice] = useState('limestone');
   const videoRef = useRef(null);
   const streamRef = useRef(null);
   const fileInputRef = useRef(null);
@@ -55,6 +114,7 @@ export default function FrameVisualizer({
   const formatName = PRESENTATIONS[presentationFormat] || PRESENTATIONS.only_print;
   const dimensions = customWidth && customHeight ? `${Number(customWidth)} × ${Number(customHeight)} in` : sizeLabel;
   const framed = !['only_print', 'gallery_wrap'].includes(presentationFormat);
+  const selectedMuseum = MUSEUM_INTERIORS.find((item) => item.key === museumChoice) || MUSEUM_INTERIORS[0];
 
   function stopCamera() {
     cameraGenerationRef.current += 1;
@@ -165,19 +225,41 @@ export default function FrameVisualizer({
 
   if (!image) return null;
 
+  const artworkDisplay = isOriginalPainting
+    ? <RawOriginalArtwork image={image} title={title} cleanCropBox={cleanCropBox} widthIn={customWidth} heightIn={customHeight} />
+    : <ProtectedArtwork image={image} title={title} frameFinish={frameFinish} framed={framed} />;
+
   return (
     <section className="mt-4 rounded-2xl border border-[#D8C7AA] bg-[#F5EDDF] p-3 sm:p-4" aria-label="View artwork on your wall">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <div className="min-w-0">
-          <p className="text-[9px] font-bold uppercase tracking-[.18em] text-[#8A672E]">Artwork preview · {substrateLabel || `Grade ${grade}`}</p>
+          <p className="text-[9px] font-bold uppercase tracking-[.18em] text-[#8A672E]">{isOriginalPainting ? 'Original painting · clean artwork view' : `Artwork preview · ${substrateLabel || `Grade ${grade}`}`}</p>
           {dimensions && <p className="mt-1 font-display text-sm text-[#231F1E]">{dimensions}</p>}
         </div>
-        <span className="text-right text-[9px] font-semibold uppercase tracking-wider text-[#526057]">{formatName}</span>
+        <span className="text-right text-[9px] font-semibold uppercase tracking-wider text-[#526057]">{isOriginalPainting ? 'Raw artwork · no synthetic frame' : formatName}</span>
       </div>
 
-      <div className="flex min-h-[220px] items-center justify-center overflow-hidden rounded-xl bg-[#FFFCF6] p-3 sm:min-h-[280px] sm:p-5">
-        <ProtectedArtwork image={image} title={title} frameFinish={frameFinish} framed={framed} />
-      </div>
+      {isOriginalPainting ? (
+        <>
+          <div className="mb-3 grid grid-cols-1 gap-2 sm:grid-cols-3" role="group" aria-label="Museum presentation interiors">
+            {MUSEUM_INTERIORS.map((interior) => (
+              <button key={interior.key} type="button" onClick={() => setMuseumChoice(interior.key)} aria-pressed={museumChoice === interior.key} className={`min-h-11 rounded-xl border px-3 py-2 text-[9px] font-bold uppercase tracking-[.09em] transition ${museumChoice === interior.key ? 'border-[#98713B] bg-[#2F4239] text-[#F7F1E3]' : 'border-[#D5C5AA] bg-white/75 text-[#526057] hover:bg-white'}`}>
+                {interior.label}
+              </button>
+            ))}
+          </div>
+          <MuseumWall museum={museumChoice}>
+            <div className="text-center">
+              {artworkDisplay}
+              <p className={`mt-3 text-[9px] font-semibold uppercase tracking-[.16em] ${museumChoice === 'study' ? 'text-[#EEE1CC]' : 'text-[#6E604E]'}`}>{selectedMuseum.short}</p>
+            </div>
+          </MuseumWall>
+        </>
+      ) : (
+        <div className="flex min-h-[220px] items-center justify-center overflow-hidden rounded-xl bg-[#FFFCF6] p-3 sm:min-h-[280px] sm:p-5">
+          {artworkDisplay}
+        </div>
+      )}
 
       <button
         type="button"
@@ -186,7 +268,7 @@ export default function FrameVisualizer({
       >
         <ImagePlus size={16} /> + View on Your Wall
       </button>
-      <p className="mt-2 text-[10px] leading-5 text-[#766756]">Upload a room photo or use your device camera to position this artwork on your wall.</p>
+      <p className="mt-2 text-[10px] leading-5 text-[#766756]">{isOriginalPainting ? 'The same isolated, unaltered artwork is used in each room view. Upload a room photo or use the live camera to place it on your wall.' : 'Upload a room photo or use your device camera to position this artwork on your wall.'}</p>
 
       {open && (
         <div className="fixed inset-0 z-[120] flex items-center justify-center bg-[#171412]/80 p-2 backdrop-blur-sm sm:p-5" role="dialog" aria-modal="true" aria-label="View artwork on your wall" onMouseDown={(event) => { if (event.target === event.currentTarget) closePreview(); }}>
@@ -224,12 +306,14 @@ export default function FrameVisualizer({
                 {wallMode === 'camera' && <video ref={videoRef} muted playsInline className="pointer-events-none absolute inset-0 h-full w-full object-cover" />}
                 {wallMode === 'studio' && <div className="pointer-events-none absolute inset-x-0 top-[79%] h-px bg-[#A98A6C]/45"/>}
                 <div className="relative z-10 cursor-grab active:cursor-grabbing" style={{ transform: `translate(${wallOffset.x}px, ${wallOffset.y}px) scale(${previewScale / 100})`, touchAction: 'none' }} onPointerDown={(event) => { if (event.button !== 0 && event.pointerType !== 'touch') return; event.preventDefault(); event.currentTarget.parentElement?.setPointerCapture?.(event.pointerId); setDragOrigin({ pointerX: event.clientX, pointerY: event.clientY, x: wallOffset.x, y: wallOffset.y }); }}>
-                  <ProtectedArtwork image={image} title={title} frameFinish={frameFinish} framed={framed} />
+                  {isOriginalPainting
+                    ? <RawOriginalArtwork image={image} title={title} cleanCropBox={cleanCropBox} widthIn={customWidth} heightIn={customHeight}/>
+                    : <ProtectedArtwork image={image} title={title} frameFinish={frameFinish} framed={framed}/>}
                 </div>
               </div>
             </div>
             <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-[#D5C5AA] bg-white/50 px-4 py-3 sm:px-6">
-              <p className="text-[10px] leading-5 text-[#766756]">Preview only · Artwork proportions and selected frame finish are preserved.</p>
+              <p className="text-[10px] leading-5 text-[#766756]">{isOriginalPainting ? 'Preview only · Raw painting pixels are unchanged; no artificial frame is added.' : 'Preview only · Artwork proportions and selected frame finish are preserved.'}</p>
               <button type="button" onClick={closePreview} className="min-h-11 rounded-full bg-[#2F4239] px-6 py-3 text-[10px] font-bold uppercase tracking-[.14em] text-white">Close Preview</button>
             </footer>
           </section>

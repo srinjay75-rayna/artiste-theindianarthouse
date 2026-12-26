@@ -55,6 +55,7 @@ export default function ArtOAddaPortalClient() {
             Official Digital Collective on Artiste™<br />Founder &amp; Mentor: Sri Pranab Roy
           </p>
           <div className="mx-auto mt-7 h-px w-24 bg-[#B88746]" />
+          <Link href="/art-o-adda/pranab-roy" className="mt-5 inline-flex items-center rounded-full border border-[#B88746]/60 bg-[#F9F4EA] px-5 py-2.5 text-[10px] font-bold uppercase tracking-[.13em] text-[#76582F] transition hover:bg-[#2F4239] hover:text-[#F7F1E3]">Art O Adda Mentor Login ↗</Link>
         </header>
 
         {!unlocked ? (

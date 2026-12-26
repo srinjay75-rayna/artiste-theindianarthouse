@@ -54,14 +54,21 @@ export async function GET(request) {
     if (artist) {
       const payoutColumns = creatorRole === 'Photographer'
         ? 'id,order_id,order_ref,artist_name,creator_role,gross_amount,artist_payout,payout_status,payout_paid_amount,payout_utr,payout_proof_url,paid_at,payout_paid_at,delivered_at,payout_available_at,created_at'
-        : 'id,order_id,order_ref,artist_name,creator_role,commission_rate,gross_amount,platform_fee,artist_payout,payout_status,payout_paid_amount,payout_utr,payout_proof_url,paid_at,payout_paid_at,delivered_at,payout_available_at,created_at';
+        : 'id,order_id,order_ref,artist_name,creator_role,commission_rate,gross_amount,platform_fee,organization_fee,organization_name,artist_payout,payout_status,payout_paid_amount,payout_utr,payout_proof_url,paid_at,payout_paid_at,delivered_at,payout_available_at,created_at';
       const [{ data: payouts, error: payoutError }, { data: payout, error: payoutAccountError }] = await Promise.all([
         supabase.from('artist_payouts').select(payoutColumns).eq('artist_id', artist.id).order('created_at', { ascending: false }),
         supabase.from('artist_payout_accounts').select('artist_id,account_holder_name,bank_account_number_masked,ifsc_code,bank_name,branch_name,upi_id,verified_at,updated_at').eq('artist_id', artist.id).maybeSingle(),
       ]);
       if (payoutError) throw payoutError;
       if (payoutAccountError) throw payoutAccountError;
-      ledger = payouts || [];
+      // Art O Adda artists see one clean 70/30 split. Merge the separate 15%
+      // mentor and 15% Artiste platform allocations before returning the ledger;
+      // never expose the internal mentor allocation as a separate field.
+      ledger = (payouts || []).map((row) => {
+        if (String(row.organization_name || '').trim() !== ART_O_ADDA_NAME) return row;
+        const { organization_fee: _organizationFee, organization_name: _organizationName, ...publicRow } = row;
+        return { ...publicRow, platform_fee: Number(row.platform_fee || 0) + Number(row.organization_fee || 0) };
+      });
       for (const row of ledger) {
         if (row.payout_proof_url) {
           const { data: signed } = await supabase.storage.from('payout-proofs').createSignedUrl(row.payout_proof_url, 60 * 60);

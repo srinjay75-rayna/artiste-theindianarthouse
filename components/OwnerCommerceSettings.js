@@ -62,7 +62,7 @@ const createEmptyBundleDraft = () => ({
 });
 
 export default function OwnerCommerceSettings({ paintings = [], initialView = 'photography', workspaceVisible = true, refreshKey = 0 }) {
-  const view = initialView === 'discounts' ? 'discounts' : 'photography';
+  const view = initialView === 'art-o-adda' ? 'art-o-adda' : initialView === 'discounts' ? 'discounts' : 'photography';
   const [snapshot, setSnapshot] = useState({ global: {}, global_grades: [], artworks: [], pricing_artists: [], bundle_discounts: [] });
   const [pricingArtistId, setPricingArtistId] = useState('');
   const [pricingSelectionMode, setPricingSelectionMode] = useState('all');
@@ -82,6 +82,7 @@ export default function OwnerCommerceSettings({ paintings = [], initialView = 'p
   const [grade5, setGrade5] = useState({ small: '', large: '', cost: '', note: '', finishes: [], pricesPublished: false });
   const [artOAddaFrames, setArtOAddaFrames] = useState([]);
   const [artOAddaPickup, setArtOAddaPickup] = useState({ full_name: '', phone: '', address: '', landmark: '', locality: '', city: 'Kolkata', state: 'West Bengal', pincode: '' });
+  const [artOAddaMentorContact, setArtOAddaMentorContact] = useState({ email: '', phone: '', whatsapp: '', payout_note: '' });
   const [artOAddaRates, setArtOAddaRates] = useState({ default: { unframed: 0, frame_1: 0, frame_2: 0, margin_2_frame_1: 0 } });
   const [newArtOAddaFrame, setNewArtOAddaFrame] = useState({ name: '', color: '#6B5745' });
   const [finishDraft, setFinishDraft] = useState({ name: '', color: '#A6722E' });
@@ -103,7 +104,7 @@ export default function OwnerCommerceSettings({ paintings = [], initialView = 'p
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
-  const [collapsedSections, setCollapsedSections] = useState({ supportPhone: true, profit: true, discount: true, release: true, photoStop: true, grade5: true, bundle: true, occasion: true, artOAddaPickup: true });
+  const [collapsedSections, setCollapsedSections] = useState({ supportPhone: true, profit: true, discount: true, release: true, photoStop: true, grade5: true, bundle: true, occasion: true, artOAddaPickup: true, artOAddaMentor: true });
 
   useEffect(() => {
     const objectUrl = testCoaResult?.blobUrl;
@@ -125,6 +126,12 @@ export default function OwnerCommerceSettings({ paintings = [], initialView = 'p
     setPackingCostsByGradeSize(data.global?.photography_packing_costs_by_grade_size && typeof data.global.photography_packing_costs_by_grade_size === 'object' ? data.global.photography_packing_costs_by_grade_size : {});
     setArtOAddaFrames(Array.isArray(data.global?.art_o_adda_painting_frame_catalogue) ? data.global.art_o_adda_painting_frame_catalogue : []);
     setArtOAddaPickup({ full_name: data.global?.art_o_adda_studio_pickup?.contact_name || data.global?.art_o_adda_studio_pickup?.full_name || '', phone: normaliseIndianPhone(data.global?.art_o_adda_studio_pickup?.phone || ''), address: data.global?.art_o_adda_studio_pickup?.address || '', landmark: data.global?.art_o_adda_studio_pickup?.landmark || '', locality: data.global?.art_o_adda_studio_pickup?.locality || '', city: data.global?.art_o_adda_studio_pickup?.city || 'Kolkata', state: data.global?.art_o_adda_studio_pickup?.state || 'West Bengal', pincode: data.global?.art_o_adda_studio_pickup?.pincode || '' });
+    setArtOAddaMentorContact({
+      email: data.global?.art_o_adda_mentor_contact?.email || '',
+      phone: normaliseIndianPhone(data.global?.art_o_adda_mentor_contact?.phone || ''),
+      whatsapp: normaliseIndianPhone(data.global?.art_o_adda_mentor_contact?.whatsapp || ''),
+      payout_note: data.global?.art_o_adda_mentor_contact?.payout_note || '',
+    });
     setArtOAddaRates(data.global?.art_o_adda_framing_rates && typeof data.global.art_o_adda_framing_rates === 'object' ? data.global.art_o_adda_framing_rates : { default: { unframed: 0, frame_1: 0, frame_2: 0, margin_2_frame_1: 0 } });
     setPhotoStop({
       name: data.global?.photo_stop_partner_name || 'Photo Stop',
@@ -614,6 +621,23 @@ export default function OwnerCommerceSettings({ paintings = [], initialView = 'p
     finally { setBusy(''); }
   }
 
+  async function saveArtOAddaMentorContact() {
+    if (busy) return;
+    setBusy('artOAddaMentor'); setError(''); setNotice('');
+    try {
+      const response = await hostFetch('/api/owner/commerce-settings', {
+        method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'save_art_o_adda_mentor_contact', mentor_contact: artOAddaMentorContact }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || 'Could not save Art O Adda mentor contact details.');
+      setNotice(data.message || 'Art O Adda mentor and order-email settings saved.');
+      setSectionCollapsed('artOAddaMentor', true);
+      await load();
+    } catch (saveError) { setError(saveError.message || 'Could not save Art O Adda mentor contact details.'); }
+    finally { setBusy(''); }
+  }
+
   async function saveArtOAddaStudioPickup() {
     if (busy) return;
     setBusy('artOAddaPickup'); setError(''); setNotice('');
@@ -716,12 +740,25 @@ export default function OwnerCommerceSettings({ paintings = [], initialView = 'p
 
   return <section className="grid gap-6">
     <div hidden={!workspaceVisible}>
-    <div className="flex flex-wrap items-end justify-between gap-3"><div><p className="eyebrow">Private Host workspace</p><h2 className="mt-1 font-display text-3xl">{view === 'photography' ? 'Fine-Art Photography' : 'Consolidated Discounts & Offers'}</h2><p className="mt-1 max-w-3xl text-xs leading-5 text-muted">{view === 'photography' ? 'Grade I–V pricing, edition release locks, bespoke Sovereign configuration and confidential production partner routing.' : 'Global and individual discounts, curated series / bundle offers and the floating occasion announcement banner.'}</p></div><span className="pill"><LockKeyhole size={11} className="mr-1"/> Host authenticated</span></div>
+    <div className="flex flex-wrap items-end justify-between gap-3"><div><p className="eyebrow">Private Host workspace</p><h2 className="mt-1 font-display text-3xl">{view === 'photography' ? 'Fine-Art Photography' : view === 'art-o-adda' ? 'Art O Adda Mentor & Order Settings' : 'Consolidated Discounts & Offers'}</h2><p className="mt-1 max-w-3xl text-xs leading-5 text-muted">{view === 'photography' ? 'Grade I–V pricing, edition release locks, bespoke Sovereign configuration and confidential production partner routing.' : view === 'art-o-adda' ? 'Private Host-only contact and payout routing for Art O Adda Mentor Sri Pranab Roy, including automatic paid-order and Painting COA email notifications.' : 'Global and individual discounts, curated series / bundle offers and the floating occasion announcement banner.'}</p></div><span className="pill"><LockKeyhole size={11} className="mr-1"/> Host authenticated</span></div>
     {loading && <p className="rounded-xl border border-[#D5C5AA] bg-white/70 p-4 text-xs text-muted">Loading private host settings…</p>}
     {error && <p role="alert" className="rounded-xl bg-red-50 p-3 text-sm text-red-800">{error}</p>}
     {notice && <p role="status" className="rounded-xl bg-green-50 p-3 text-sm text-green-800">{notice}</p>}
 
-    <section className="rounded-3xl border border-[#D5C5AA] bg-[#F9F4EA] p-5 md:p-6">
+    <section className="rounded-3xl border border-[#D5C5AA] bg-[#F9F4EA] p-5 md:p-6" hidden={view !== 'art-o-adda'}>
+      {collapsedSections.artOAddaMentor ? savedSummary('artOAddaMentor', 'Art O Adda Mentor & Order Email Settings', [artOAddaMentorContact.email || 'No mentor email saved', formatIndianPhone(artOAddaMentorContact.phone) || 'No phone saved', formatIndianPhone(artOAddaMentorContact.whatsapp) || 'No WhatsApp saved'].join(' · ')) : <>
+        <div className="flex flex-wrap items-start justify-between gap-4"><div><p className="eyebrow">Private mentor coordination · Kolkata</p><h3 className="mt-1 font-display text-2xl">Art O Adda Mentor &amp; Order Email Settings</h3><p className="mt-2 max-w-3xl text-xs leading-5 text-muted">Save Sri Pranab Roy’s contact and payout instructions. When a paid order contains an Art O Adda original painting, the saved email receives the complete order details and generated Painting COA PDF attachment.</p></div><span className="pill">Host-only · Lockable</span></div>
+        <div className="mt-4 grid gap-3 md:grid-cols-2">
+          <label className="label">Sri Pranab Roy — Order &amp; COA Email<input className="field mt-1" type="email" maxLength={254} autoComplete="email" value={artOAddaMentorContact.email} onChange={(event) => setArtOAddaMentorContact((current) => ({ ...current, email: event.target.value }))} placeholder="mentor@example.com"/><small className="mt-1 block text-muted">Leave blank to disable automatic mentor order email delivery.</small></label>
+          <label className="label">Primary Phone Number<div className="mt-1 flex items-center rounded-xl border border-[#D5C5AA] bg-white px-3"><span className="mr-2 text-sm text-muted">+91</span><input className="w-full bg-transparent py-3 text-sm outline-none" type="tel" inputMode="numeric" autoComplete="tel-national" maxLength={18} value={artOAddaMentorContact.phone} onChange={(event) => setArtOAddaMentorContact((current) => ({ ...current, phone: normaliseIndianPhone(event.target.value) }))} placeholder="10-digit mobile number"/></div></label>
+          <label className="label">WhatsApp Number<div className="mt-1 flex items-center rounded-xl border border-[#D5C5AA] bg-white px-3"><span className="mr-2 text-sm text-muted">+91</span><input className="w-full bg-transparent py-3 text-sm outline-none" type="tel" inputMode="numeric" autoComplete="tel-national" maxLength={18} value={artOAddaMentorContact.whatsapp} onChange={(event) => setArtOAddaMentorContact((current) => ({ ...current, whatsapp: normaliseIndianPhone(event.target.value) }))} placeholder="10-digit WhatsApp number"/></div></label>
+          <label className="label md:col-span-2">Payout UPI / Bank Details &amp; Mentor Note<textarea className="field mt-1 min-h-24" maxLength={1000} value={artOAddaMentorContact.payout_note} onChange={(event) => setArtOAddaMentorContact((current) => ({ ...current, payout_note: event.target.value }))} placeholder="UPI ID, account instructions, or payout coordination note"/><small className="mt-1 block text-muted">This private note is shown in mentor order emails and the secured mentor portal.</small></label>
+        </div>
+        <div className="mt-4 flex flex-wrap justify-end gap-2"><button type="button" className="btn-secondary" onClick={() => setSectionCollapsed('artOAddaMentor', true)}>Cancel</button><button type="button" disabled={Boolean(busy)} onClick={saveArtOAddaMentorContact} className="btn-primary inline-flex items-center gap-2">{spin('artOAddaMentor')} Save &amp; Lock Mentor Settings</button></div>
+      </>}
+    </section>
+
+    <section className="rounded-3xl border border-[#D5C5AA] bg-[#F9F4EA] p-5 md:p-6" hidden={view !== 'photography'}>
       {collapsedSections.supportPhone ? savedSummary('supportPhone', 'Host Support Contact', [formatIndianPhone(supportPhone), secondarySupportPhone ? formatIndianPhone(secondarySupportPhone) : 'Second number not supplied'].filter(Boolean).join(' · ')) : <>
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div><p className="eyebrow">Printed on official customer Bills of Supply</p><h3 className="mt-1 font-display text-2xl">Host Support Contact</h3><p className="mt-1 text-xs leading-5 text-muted">Both numbers appear across the website and in the bottom-left official invoice footer. Enter 10-digit Indian mobile numbers only; +91 is added automatically.</p></div>

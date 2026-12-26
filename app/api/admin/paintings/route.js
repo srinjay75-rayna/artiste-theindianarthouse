@@ -1,7 +1,8 @@
-import { NextResponse } from 'next/server';
+import { NextResponse, after } from 'next/server';
 import crypto from 'node:crypto';
 import { isAdminRequest } from '@/lib/admin-auth';
 import { requireServiceRole } from '@/lib/supabase';
+import { detectAndSaveCleanCropBox } from '@/lib/clean-crop-box';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -75,6 +76,10 @@ export async function POST(request) {
       await supabase.storage.from('paintings').remove([uploadedPath]);
       throw originError;
     }
+    after(async () => {
+      try { await detectAndSaveCleanCropBox(supabase, data.id, data.image_url); }
+      catch (cropError) { console.error(`Automatic raw-painting isolation failed for ${data.id}:`, cropError?.message || cropError); }
+    });
     return NextResponse.json({ painting: data }, { status: 201 });
   } catch (error) {
     return NextResponse.json({ error: error.message || 'Upload failed.' }, { status: 500 });

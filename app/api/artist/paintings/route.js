@@ -1,4 +1,4 @@
-import { NextResponse } from 'next/server';
+import { NextResponse, after } from 'next/server';
 import crypto from 'node:crypto';
 import { requireServiceRole } from '@/lib/supabase';
 import { getUserFromRequest } from '@/lib/auth-server';
@@ -9,6 +9,7 @@ import { calculatePainterParcel, getDefaultPainterPackagingDepth, getDefaultPain
 import { enrichPhotographyInventory } from '@/lib/photography-inventory';
 import { isArtOAddaSessionRequest } from '@/lib/art-o-adda-session';
 import { ART_O_ADDA_NAME, ART_O_ADDA_OWNER } from '@/lib/art-o-adda';
+import { detectAndSaveCleanCropBox } from '@/lib/clean-crop-box';
 
 export const runtime = 'nodejs';
 const IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/avif', 'image/tiff']);
@@ -26,7 +27,7 @@ async function getArtistForPortal(supabase, user) {
   return data;
 }
 
-function imageLimit(category) { return category === 'Photography' ? 1 : 4; }
+function imageLimit(category) { return category === 'Photography' ? 1 : 5; }
 
 function normalisePhotoAspectRatio(value) {
   const raw = String(value || '').trim().replace(/\s/g, '');
@@ -91,9 +92,9 @@ export async function POST(request) {
     const photographerStudio = artist.creator_role === 'Photographer';
     const category = photographerStudio ? 'Photography' : 'Painting';
     const files = Array.isArray(body.files) ? body.files : [];
-    const limit = 4;
+    const limit = 5;
     if ((photographerStudio && files.length !== 1) || (!photographerStudio && (files.length < 1 || files.length > limit))) {
-      return NextResponse.json({ error: photographerStudio ? 'Upload exactly 1 high-resolution Fine-Art Photography master image.' : 'Upload 1–4 original artwork images.' }, { status: 400 });
+      return NextResponse.json({ error: photographerStudio ? 'Upload exactly 1 high-resolution Fine-Art Photography master image.' : 'Upload 1 master original artwork photo; up to 4 additional views are optional.' }, { status: 400 });
     }
     const galleryImages = [];
     const masterPaths = [];
@@ -320,6 +321,12 @@ export async function POST(request) {
     if (!artist.is_approved) {
       const { error: activateError } = await supabase.from('artists').update({ is_approved: true, approved: true }).eq('id', artist.id).eq('is_suspended', false);
       if (activateError) throw activateError;
+    }
+    if (!photographerStudio) {
+      after(async () => {
+        try { await detectAndSaveCleanCropBox(supabase, data.id, data.image_url); }
+        catch (cropError) { console.error(`Automatic raw-painting isolation failed for ${data.id}:`, cropError?.message || cropError); }
+      });
     }
     return NextResponse.json({ painting: data, message: `Your ${category === 'Photography' ? 'fine-art photograph' : 'original painting'} is now published in the Artiste™ gallery.` }, { status: 201 });
   } catch (error) {

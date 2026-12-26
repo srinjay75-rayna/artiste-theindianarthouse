@@ -1210,7 +1210,7 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
 
   async function uploadArtwork(event) {
     event.preventDefault();
-    const photoLimit = photographerStudio ? 1 : 4;
+    const photoLimit = photographerStudio ? 1 : 5;
     const minimumPhotos = 1;
     if (photographerStudio) {
       const gradeOneFee = Number(form.artist_fee_grade_1);
@@ -1225,7 +1225,7 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
       }
     }
     if (photos.length < minimumPhotos || photos.length > photoLimit) {
-      setActionResult('publish', 'error', photographerStudio ? 'Choose exactly 1 master photograph for Fine-Art Photography.' : 'Choose between 1 and 4 master images for Original Painting.');
+      setActionResult('publish', 'error', photographerStudio ? 'Choose exactly 1 master photograph for Fine-Art Photography.' : 'Choose one master photo and up to four additional views for Original Painting.');
       return;
     }
     if (photos.some((file) => file.size > 50 * 1024 * 1024)) {
@@ -1974,13 +1974,13 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
                           accept="image/jpeg,image/png,image/webp,image/avif,image/tiff"
                           multiple
                           required
-                          onChange={(e) => setPhotos(Array.from(e.target.files || []).slice(0, 4))}
+                          onChange={(e) => setPhotos(Array.from(e.target.files || []).slice(0, 5))}
                           className="mt-2 block w-full text-xs"
                         />
 
                         <small className="mt-1 block text-muted">
                           {photos.length} selected ·{' '}
-                          {'Add 1–4 images to show different views of this artwork · up to 50 MB each. A lightweight gallery preview is generated automatically.'}
+                          {'One master photo is required; up to four additional views are optional. One photo is enough · maximum five photos total · up to 50 MB each. A lightweight gallery preview is generated automatically.'}
                         </small>
                       </label>
 
@@ -2160,10 +2160,10 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
                         <small className="mt-1 block text-muted">This amount is added to the public MRP. It is paid entirely to you and is excluded from the artwork commission split.</small>
                       </label>
                       <section className="overflow-hidden rounded-2xl border border-[#B88746]/70 bg-[#F7F2E7] p-4 shadow-[0_8px_24px_rgba(77,59,35,0.07)]">
-                        <p className="border-b border-[#B88746]/45 pb-3 text-xs leading-6 text-[#51483F]">Your artwork selling price (excluding packing cost) is split <b>{Math.round(artistShareRate * 100)}% Artist / {Math.round(artistCommissionRate * 100)}% Platform</b> ({artist?.is_founding_artist ? 'Founding Artist' : 'Standard Artist'}). Any self-packing cost entered above is added separately and 100% recovered by you.</p>
+                        <p className="border-b border-[#B88746]/45 pb-3 text-xs leading-6 text-[#51483F]">Your artwork selling price (excluding packing cost) is split <b>{isArtOAdda ? 'ARTIST SHARE 70% · PLATFORM & COLLECTIVE SHARE 30%' : `${Math.round(artistShareRate * 100)}% Artist / ${Math.round(artistCommissionRate * 100)}% Platform`}</b>{!isArtOAdda ? ` (${artist?.is_founding_artist ? 'Founding Artist' : 'Standard Artist'})` : ''}. Any self-packing cost entered above is added separately and 100% recovered by you.</p>
                         <div className="mt-3 grid gap-2 sm:grid-cols-3">
                           <div className="rounded-xl border border-[#2F4239] bg-[#2F4239] p-3 text-[#F7F2E7]"><span className="block text-[9px] font-bold uppercase tracking-[.14em] text-[#E6D4B2]">Artist share</span><b className="mt-1 block font-display text-2xl">{money(previewArtistTotal)}</b><small className="mt-1 block text-[10px] leading-4 text-[#E5E7DF]">Includes 100% self-packing recovery</small></div>
-                          <div className="rounded-xl border border-[#D6C6A9] bg-white/75 p-3"><span className="block text-[9px] font-bold uppercase tracking-[.14em] text-[#78684F]">Platform commission</span><b className="mt-1 block font-display text-xl text-[#3E463F]">{money(previewPlatformShare)}</b><small className="mt-1 block text-[10px] leading-4 text-muted">Artwork selling price only</small></div>
+                          <div className="rounded-xl border border-[#D6C6A9] bg-white/75 p-3"><span className="block text-[9px] font-bold uppercase tracking-[.14em] text-[#78684F]">{isArtOAdda ? 'Platform & collective share' : 'Platform commission'}</span><b className="mt-1 block font-display text-xl text-[#3E463F]">{money(previewPlatformShare)}</b><small className="mt-1 block text-[10px] leading-4 text-muted">Artwork selling price only</small></div>
                           <div className="rounded-xl border border-[#D6C6A9] bg-white/75 p-3"><span className="block text-[9px] font-bold uppercase tracking-[.14em] text-[#78684F]">Collector total</span><b className="mt-1 block font-display text-xl text-[#3E463F]">{money(previewArtworkPrice + previewSelfPackingCost)}</b><small className="mt-1 block text-[10px] leading-4 text-muted">Before courier charges</small></div>
                         </div>
                       </section>
@@ -2754,8 +2754,8 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
                                       </label>
                                     )}
                                     {artist?.creator_role !== 'Photographer' && <section className="overflow-hidden rounded-xl border border-[#B88746]/70 bg-[#F7F2E7] p-3 shadow-sm sm:col-span-2">
-                                      <p className="border-b border-[#B88746]/45 pb-2 text-xs leading-5 text-[#51483F]">Your artwork selling price (excluding packing cost) is split <b>{Math.round(artistShareRate * 100)}% Artist / {Math.round(artistCommissionRate * 100)}% Platform</b> ({artist?.is_founding_artist ? 'Founding Artist' : 'Standard Artist'}). Any self-packing cost entered above is added separately and 100% recovered by you.</p>
-                                      <div className="mt-2 grid grid-cols-3 gap-2 text-xs"><div className="rounded-lg bg-[#2F4239] p-2 text-[#F7F2E7]"><span className="block text-[9px] font-bold uppercase tracking-wider text-[#E6D4B2]">Artist share</span><b className="mt-1 block">{money(editArtistPayout)}</b></div><div className="rounded-lg border border-[#D6C6A9] bg-white/75 p-2"><span className="block text-[9px] font-bold uppercase tracking-wider text-[#78684F]">Platform commission</span><b className="mt-1 block text-[#3E463F]">{money(editPlatformPayout)}</b></div><div className="rounded-lg border border-[#D6C6A9] bg-white/75 p-2"><span className="block text-[9px] font-bold uppercase tracking-wider text-[#78684F]">Collector total</span><b className="mt-1 block text-[#3E463F]">{money(editArtworkPrice + editSelfPackingCost)}</b></div></div>
+                                      <p className="border-b border-[#B88746]/45 pb-2 text-xs leading-5 text-[#51483F]">Your artwork selling price (excluding packing cost) is split <b>{isArtOAdda ? 'ARTIST SHARE 70% · PLATFORM & COLLECTIVE SHARE 30%' : `${Math.round(artistShareRate * 100)}% Artist / ${Math.round(artistCommissionRate * 100)}% Platform`}</b>{!isArtOAdda ? ` (${artist?.is_founding_artist ? 'Founding Artist' : 'Standard Artist'})` : ''}. Any self-packing cost entered above is added separately and 100% recovered by you.</p>
+                                      <div className="mt-2 grid grid-cols-3 gap-2 text-xs"><div className="rounded-lg bg-[#2F4239] p-2 text-[#F7F2E7]"><span className="block text-[9px] font-bold uppercase tracking-wider text-[#E6D4B2]">Artist share</span><b className="mt-1 block">{money(editArtistPayout)}</b></div><div className="rounded-lg border border-[#D6C6A9] bg-white/75 p-2"><span className="block text-[9px] font-bold uppercase tracking-wider text-[#78684F]">{isArtOAdda ? 'Platform & collective share' : 'Platform commission'}</span><b className="mt-1 block text-[#3E463F]">{money(editPlatformPayout)}</b></div><div className="rounded-lg border border-[#D6C6A9] bg-white/75 p-2"><span className="block text-[9px] font-bold uppercase tracking-wider text-[#78684F]">Collector total</span><b className="mt-1 block text-[#3E463F]">{money(editArtworkPrice + editSelfPackingCost)}</b></div></div>
                                     </section>}
 
                                   </div>
@@ -2801,7 +2801,7 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
                                   </div>
 
                                   <label className="label">
-                                    {artist?.creator_role === 'Photographer' ? 'Add one replacement master photograph' : 'Add photos (up to 4 total)'}
+                                    {artist?.creator_role === 'Photographer' ? 'Add one replacement master photograph' : 'Add photos (up to 5 total)'}
 
                                     <input
                                       className="mt-1 block w-full text-xs"
@@ -2874,6 +2874,7 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
                     </div>
 
                         <ArtistPrivateEarnings
+                          isArtOAdda={isArtOAdda}
                           ledger={ledger}
                           creatorRole={artist?.creator_role || 'Painter'}
                           isFoundingArtist={Boolean(artist?.is_founding_artist)}

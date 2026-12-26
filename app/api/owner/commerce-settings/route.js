@@ -238,6 +238,20 @@ export async function POST(request) {
   try {
     const body = await request.json();
     const supabase = requireServiceRole();
+    if (body.action === 'save_art_o_adda_mentor_contact') {
+      const raw = body.mentor_contact && typeof body.mentor_contact === 'object' && !Array.isArray(body.mentor_contact) ? body.mentor_contact : {};
+      const email = String(raw.email || '').trim().toLowerCase();
+      const phone = normaliseIndianPhone(raw.phone || '');
+      const whatsapp = normaliseIndianPhone(raw.whatsapp || '');
+      const payout_note = String(raw.payout_note || '').trim();
+      if (email && (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))) throw new Error('Enter a valid mentor email address or leave it blank to disable notifications.');
+      if (raw.phone && !/^\d{10}$/.test(phone)) throw new Error('Enter a valid 10-digit Indian mentor phone number.');
+      if (raw.whatsapp && !/^\d{10}$/.test(whatsapp)) throw new Error('Enter a valid 10-digit Indian WhatsApp number.');
+      if (payout_note.length > 1000) throw new Error('The mentor payout note must be 1,000 characters or fewer.');
+      const mentor_contact = { email, phone, whatsapp, payout_note };
+      await saveSettingsRow(supabase, 'photography_global_settings', 'id', 1, { art_o_adda_mentor_contact: mentor_contact });
+      return NextResponse.json({ ok: true, mentor_contact, message: 'Art O Adda mentor contact, payout note and automatic order-email settings saved.' });
+    }
     if (body.action === 'save_art_o_adda_studio_pickup') {
       const pickup = await registerArtOAddaStudioPickup(body.pickup || body);
       await saveSettingsRow(supabase, 'photography_global_settings', 'id', 1, { art_o_adda_studio_pickup: pickup });
