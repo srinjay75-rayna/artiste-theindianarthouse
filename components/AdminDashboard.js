@@ -179,6 +179,7 @@ export default function AdminDashboard() {
   const [trackingSyncBusyId, setTrackingSyncBusyId] = useState('');
   const [packerPartner, setPackerPartner] = useState({});
   const [payoutPayment, setPayoutPayment] = useState({ amount: '', utr: '', proof: null });
+  const [mentorUtrById, setMentorUtrById] = useState({});
   const [ledgerForm, setLedgerForm] = useState({ ledger_code: '', ledger_name: '', ledger_type: 'asset', description: '' });
   const [showLedgerCreator, setShowLedgerCreator] = useState(false);
   const [accountingReport, setAccountingReport] = useState('trial-balance');
@@ -206,6 +207,7 @@ export default function AdminDashboard() {
     setNotice('');
     let completed = 0;
     let failed = 0;
+    let firstError = '';
     for (const painting of pending) {
       try {
         await request('/api/paintings/detect-artwork-box', {
@@ -216,11 +218,12 @@ export default function AdminDashboard() {
         completed += 1;
       } catch (isolationError) {
         failed += 1;
+        if (!firstError) firstError = isolationError?.message || 'Unknown error';
         console.warn(`AI isolation failed for painting ${painting.id}:`, isolationError?.message || isolationError);
       }
     }
     setCropIsolationBusy(false);
-    setNotice(`AI artwork isolation finished: ${completed} saved, ${failed} failed, across ${pending.length} existing painting(s).`);
+    setNotice(`AI artwork isolation finished: ${completed} saved, ${failed} failed, across ${pending.length} existing painting(s).${firstError ? ` Reason: ${firstError}` : ''}`);
     setRefreshVersion((version) => version + 1);
   }
   function sendPackerWhatsApp(order) {
@@ -352,6 +355,22 @@ export default function AdminDashboard() {
 
   useEffect(() => { load().catch((e) => setError(e.message)); }, [load]);
 
+  useEffect(() => {
+    let active = true;
+    const refreshLivePayouts = async () => {
+      try {
+        const response = await hostFetch('/api/admin/overview', { cache: 'no-store' });
+        const data = await response.json().catch(() => ({}));
+        if (active && response.ok) {
+          setOrders(data.orders || []);
+          setPayouts(data.payouts || []);
+        }
+      } catch {}
+    };
+    const timer = setInterval(refreshLivePayouts, 12000);
+    return () => { active = false; clearInterval(timer); };
+  }, []);
+
   async function refreshVault() {
     if (refreshing) return;
     setRefreshing(true); setError(''); setNotice('');
@@ -439,6 +458,22 @@ export default function AdminDashboard() {
     if (payoutAlreadyPaid(row) > 0) return `Part-Paid · ${money(remaining)} Pending`;
     return 'Pending';
   };
+  const weeklyCutoff = Date.now() - (7 * 24 * 60 * 60 * 1000);
+  const weeklyOrders = orders.filter((order) => {
+    if (order.is_test_order === true || String(order.status || '').toLowerCase() !== 'paid') return false;
+    const paidAt = new Date(order.paid_at || order.created_at || 0).getTime();
+    return Number.isFinite(paidAt) && paidAt >= weeklyCutoff;
+  });
+  const weeklyOrderIds = new Set(weeklyOrders.map((order) => String(order.id)));
+  const weeklyPayouts = payouts.filter((row) => weeklyOrderIds.has(String(row.order_id)));
+  const weeklySales = weeklyOrders.reduce((sum, order) => sum + Number(order.total_amount ?? (order.amount_paise != null ? Number(order.amount_paise) / 100 : (order.artwork_price || 0))), 0);
+  const weeklyArtistOwed = weeklyPayouts.reduce((sum, row) => sum + Number(row.artist_payout || 0), 0);
+  const weeklyArtistPaid = weeklyPayouts.reduce((sum, row) => sum + payoutAlreadyPaid(row), 0);
+  const weeklyMentorRows = weeklyPayouts.filter((row) => String(row.organization_name || '').trim() === 'Art O Adda');
+  const weeklyMentorOwed = weeklyMentorRows.reduce((sum, row) => sum + Number(row.organization_fee || 0), 0);
+  const weeklyMentorPaid = weeklyMentorRows.reduce((sum, row) => sum + (Number(row.organization_paid_amount || 0) || (String(row.organization_payout_status || '').toLowerCase() === 'paid' ? Number(row.organization_fee || 0) : 0)), 0);
+  const weeklyPhotographyHostEarnings = weeklyOrders.reduce((sum, order) => sum + (Array.isArray(order.items) ? order.items.reduce((itemSum, item) => itemSum + Number(item.photography_host_profit || 0), 0) : 0), 0);
+  const weeklyArtisteNetEarnings = weeklyPayouts.reduce((sum, row) => sum + Number(row.platform_fee || 0), 0) + weeklyPhotographyHostEarnings;
 
   function downloadAccountsCsv() {
     const headers = ['Order ID', 'Date', 'Item Title', 'Creator Name', 'Creator Role', 'Gross Sale INR', 'Courier Cost INR', 'Platform Commission INR', 'Commission Rate', 'Net Creator Payout INR', 'Payout Status'];
@@ -502,6 +537,34 @@ export default function AdminDashboard() {
       await load();
     } catch (e) { setError(e.message); }
     finally { setBusy(false); }
+  }
+
+  async function markMentorPayoutPaid(row) {
+    if (!row?.id || String(row.organization_name || '').trim() !== 'Art O Adda') return;
+    setBusy(true); setError(''); setNotice('');
+    try {
+      const result = await request('/api/owner/art-o-adda-mentor-payout', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ payout_id: row.id, utr: mentorUtrById[row.id] ?? row.organization_utr ?? '' }),
+      });
+      setNotice(result.message || 'Art O Adda mentor share marked as paid.');
+      await load();
+    } catch (mentorPayoutError) {
+      setError(mentorPayoutError.message || 'Could not mark the mentor share as paid.');
+    } finally { setBusy(false); }
+  }
+
+  function renderMentorPayoutAction(row) {
+    if (String(row?.organization_name || '').trim() !== 'Art O Adda') return null;
+    const isPaid = String(row.organization_payout_status || '').toLowerCase() === 'paid';
+    return <div className="mt-2 min-w-[220px] rounded-lg border border-[#D5C5AA] bg-white/70 p-2">
+      <p className="text-[10px] font-bold uppercase tracking-wider text-[#795629]">Mentor 15% Share · {money(row.organization_fee)}</p>
+      {isPaid ? <><span className="mt-1 inline-flex rounded-full bg-green-100 px-2.5 py-1 text-[10px] font-semibold text-green-800">Received / Paid</span><small className="mt-1 block text-[10px] text-muted">Paid {money(row.organization_paid_amount)} · {row.organization_paid_at ? new Date(row.organization_paid_at).toLocaleString('en-IN') : 'Date unavailable'}</small>{row.organization_utr && <small className="block break-all text-[10px] text-muted">UTR: {row.organization_utr}</small>}</> : <>
+        <input className="field mt-2 py-2 text-xs" maxLength={200} value={mentorUtrById[row.id] ?? row.organization_utr ?? ''} onChange={(event) => setMentorUtrById((current) => ({ ...current, [row.id]: event.target.value }))} placeholder="Mentor transfer UTR (optional)" aria-label={`Mentor share UTR for ${row.order_ref || row.id}`} />
+        <button type="button" disabled={busy} onClick={() => markMentorPayoutPaid(row)} className="action-btn mt-2 w-full">{busy ? 'Saving…' : 'Mark Mentor 15% Share Paid'}</button>
+      </>}
+    </div>;
   }
 
   async function createCustomLedger(event) {
@@ -623,6 +686,16 @@ export default function AdminDashboard() {
         {notice && <p className="mb-4 rounded-xl bg-green-50 p-3 text-sm text-green-800">{notice}</p>}
       {error && <p className="mb-4 rounded-xl bg-red-50 p-3 text-sm text-red-800">{error}</p>}
 
+        {['Orders', 'ACCOUNTS & LEDGER'].includes(tab) && <section className="mb-6 rounded-3xl border border-[#B88746]/50 bg-gradient-to-br from-[#F9F4EA] to-[#EFE4D1] p-5 shadow-sm md:p-6">
+          <div className="flex flex-wrap items-end justify-between gap-3"><div><p className="eyebrow">Rolling seven-day performance</p><h2 className="mt-1 font-display text-2xl">This Week&apos;s Sales, Host Earnings &amp; Payouts Due (Last 7 Days)</h2></div><span className="pill">Last 7 × 24 hours</span></div>
+          <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            <div className="rounded-2xl border border-[#D5C5AA] bg-white/75 p-4"><p className="eyebrow">Weekly Confirmed Sales</p><p className="mt-2 font-display text-3xl">{money(weeklySales)}</p><small className="text-muted">{weeklyOrders.length} paid order(s)</small></div>
+            <div className="rounded-2xl border border-[#D5C5AA] bg-white/75 p-4"><p className="eyebrow">Weekly Artiste™ Net Earnings</p><p className="mt-2 font-display text-3xl">{money(weeklyArtisteNetEarnings)}</p><small className="text-muted">Platform allocation + photography host margin</small></div>
+            <div className="rounded-2xl border border-[#D5C5AA] bg-white/75 p-4"><p className="eyebrow">Weekly Artist Payouts Owed vs. Paid</p><p className="mt-2 font-display text-2xl">{money(weeklyArtistOwed)}</p><small className="text-muted">Owed · {money(weeklyArtistPaid)} paid · {money(Math.max(0, weeklyArtistOwed - weeklyArtistPaid))} pending</small></div>
+            <div className="rounded-2xl border border-[#D5C5AA] bg-white/75 p-4"><p className="eyebrow">Weekly Art O Adda Mentor (15%) Share Owed vs. Paid</p><p className="mt-2 font-display text-2xl">{money(weeklyMentorOwed)}</p><small className="text-muted">Owed · {money(weeklyMentorPaid)} paid · {money(Math.max(0, weeklyMentorOwed - weeklyMentorPaid))} pending</small></div>
+          </div>
+        </section>}
+
         {tab === 'Paintings' && <>
           <section className="mb-6 rounded-3xl border border-[#D5C5AA] bg-[#F9F4EA] p-5 md:p-6">
             <div className="flex flex-wrap items-end justify-between gap-3">
@@ -689,7 +762,7 @@ export default function AdminDashboard() {
           <div className="mt-10 border-t border-[#D5C5AA] pt-7">
             <div className="mb-4 flex flex-wrap items-end justify-between gap-3"><div><h3 className="font-display text-2xl">Approved Applications</h3><p className="mt-1 text-xs text-muted">Permanent approval archive with submitted details, portfolio links, assigned tier, approval timestamp and accepted agreements.</p></div><span className="pill">{approvedApplications.length} approved</span></div>
             <div className="grid gap-3">{approvedApplications.map((application) => <article key={application.id} className="rounded-2xl border border-[#D5C5AA] bg-[#F9F4EA] p-4"><div className="flex flex-wrap items-start justify-between gap-3"><div><h4 className="font-display text-xl">{application.studio_name}</h4><p className="text-xs text-muted">{application.full_name} · {application.email} · {application.whatsapp_number}</p><p className="mt-1 text-xs text-muted">{application.city} – {application.pincode} · {application.instagram_handle ? `@${application.instagram_handle}` : 'Instagram not supplied'}</p><p className="mt-2 text-xs">{application.creator_role === 'Photographer' ? 'Photographer · guaranteed Grade I–V fixed payout schedule' : `${application.approval_tier || (Number(application.commission_rate) === 0.2 ? '80/20' : '75/25')} Painter tier`} · {application.approved_at ? new Date(application.approved_at).toLocaleString('en-IN') : 'Approval timestamp unavailable'}</p></div><a className="action-btn inline-flex items-center gap-2" href={`/api/admin/artist-applications/${application.id}/pdf`}><FileText size={13}/> Download Approval PDF</a></div><details className="mt-3 text-xs"><summary className="cursor-pointer font-semibold">Full submitted details and accepted agreements</summary><div className="mt-2 grid gap-2"><p><b>Bio:</b> {application.art_style_bio}</p><p><b>Portfolio:</b> {(application.artwork_photos || []).join(' · ')}</p>{['original_work','commission_and_payout','secure_packing','promotion_permission'].map((key) => <p key={key}><b>{key.replaceAll('_', ' ')}:</b> {applicationAgreementText(application, key)}</p>)}</div></details></article>)}
-            {!approvedApplications.length && <p className="rounded-2xl border border-dashed p-7 text-center text-sm text-muted">Approved applications will be preserved here for the permanent archive.</p>}</div>
+            {!approvedApplications.length && <p className="rounded-2xl border border-dashed p-7 text-center text-sm text-muted">Approved Applications will be preserved here for the permanent archive.</p></div>
           </div>
         </section>}
         {tab === 'Orders' && <section>
@@ -745,13 +818,13 @@ export default function AdminDashboard() {
                   </div>;
                   })}</div> : <p className="rounded-xl border border-dashed p-4 text-xs text-muted">No shipment records are attached to this order yet. Check the payment / fulfilment event log before dispatch.</p>}
                 </div>
-                {orderPayouts.length > 0 && <div className="border-t border-[#eee6db] p-4"><h3 className="mb-3 font-display text-xl">Payout actions for this order</h3><div className="grid gap-2 md:grid-cols-2">{orderPayouts.map((row) => <div key={row.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#eee6db] p-3 text-xs"><div><b>{row.artist_name} · {roleName(row.creator_role)}</b><p>{money(row.gross_amount)} sale · {row.creator_role === 'Photographer' ? 'Fixed photography artist payout' : String(row.organization_name || '').trim() === 'Art O Adda' ? `${money(row.platform_fee)} Artiste™ platform fee · ${money(row.organization_fee)} mentor share` : `${money(row.platform_fee)} platform fee (${Math.round(Number(row.commission_rate ?? 0.25) * 100)}%)`} · {money(row.artist_payout)} net</p><p><span className={payoutRemaining(row) <= 0 ? 'inline-flex rounded-full bg-green-100 px-2.5 py-1 font-semibold text-green-800' : payoutAlreadyPaid(row) > 0 ? 'inline-flex rounded-full bg-amber-100 px-2.5 py-1 font-semibold text-amber-900' : 'inline-flex rounded-full bg-[#eee6db] px-2.5 py-1 text-muted'}>{payoutStatusLabel(row)}</span></p><p className="text-[10px] text-muted">Paid: {money(payoutAlreadyPaid(row))} · Remaining: {money(payoutRemaining(row))}</p><p className="text-[10px] text-muted">{row.payout_available_at ? `Standard 72-hour cycle ends ${new Date(row.payout_available_at).toLocaleString('en-IN')}` : 'Awaiting Delivered + 72 hours'}</p>{row.payout_proof_signed_url && <a className="text-xs font-semibold text-clay underline" href={row.payout_proof_signed_url} target="_blank" rel="noreferrer">View Payment Proof</a>}</div><button disabled={busy || payoutRemaining(row) <= 0 || !payoutIsEligible(row)} title={!payoutIsEligible(row) ? 'Available 72 hours after delivery is marked Delivered.' : undefined} className="action-btn" onClick={() => openPayoutModal(row)}>Mark Payout Paid</button></div>)}</div></div>}
+                {orderPayouts.length > 0 && <div className="border-t border-[#eee6db] p-4"><h3 className="mb-3 font-display text-xl">Payout actions for this order</h3><div className="grid gap-2 md:grid-cols-2">{orderPayouts.map((row) => <div key={row.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#eee6db] p-3 text-xs"><div><b>{row.artist_name} · {roleName(row.creator_role)}</b><p>{money(row.gross_amount)} sale · {row.creator_role === 'Photographer' ? 'Fixed photography artist payout' : String(row.organization_name || '').trim() === 'Art O Adda' ? `${money(row.platform_fee)} Artiste™ platform fee · ${money(row.organization_fee)} mentor share` : `${money(row.platform_fee)} platform fee (${Math.round(Number(row.commission_rate ?? 0.25) * 100)}%)`} · {money(row.artist_payout)} net</p><p><span className={payoutRemaining(row) <= 0 ? 'inline-flex rounded-full bg-green-100 px-2.5 py-1 font-semibold text-green-800' : payoutAlreadyPaid(row) > 0 ? 'inline-flex rounded-full bg-amber-100 px-2.5 py-1 font-semibold text-amber-900' : 'inline-flex rounded-full bg-[#eee6db] px-2.5 py-1 text-muted'}>{payoutStatusLabel(row)}</span></p><p className="text-[10px] text-muted">Paid: {money(payoutAlreadyPaid(row))} · Remaining: {money(payoutRemaining(row))}</p><p className="text-[10px] text-muted">{row.payout_available_at ? `Standard 72-hour cycle ends ${new Date(row.payout_available_at).toLocaleString('en-IN')}` : 'Awaiting Delivered + 72 hours'}</p>{row.payout_proof_signed_url && <a className="text-xs font-semibold text-clay underline" href={row.payout_proof_signed_url} target="_blank" rel="noreferrer">View Payment Proof</a>}</div><div className="flex min-w-[220px] flex-col items-stretch gap-2"><button disabled={busy || payoutRemaining(row) <= 0 || !payoutIsEligible(row)} title={!payoutIsEligible(row) ? 'Available 72 hours after delivery is marked Delivered.' : undefined} className="action-btn" onClick={() => openPayoutModal(row)}>Mark Payout Paid</button>{renderMentorPayoutAction(row)}</div></div>)}</div></div>}
               </article>;
             })}
-            {!orders.length && <p className="rounded-2xl border border-dashed p-10 text-center text-muted">Customer orders will appear here after payment confirmation.</p>}
+            {!orders.length && <p className="rounded-2xl border border-dashed p-10 text-center text-sm text-muted">Customer orders will appear here after payment confirmation.</p>}
           </div>
           <div className="mt-9"><div className="mb-4 flex flex-wrap items-end justify-between gap-3"><div><h3 className="font-display text-2xl">Complete Artist earnings &amp; payout ledger</h3><p className="mt-1 text-xs text-muted">Artist payout may be recorded only after 72 hours have elapsed from courier delivery marked Delivered.</p></div><span className="pill">{payouts.length} Artist ledger entries</span></div>
-            <div className="overflow-x-auto rounded-2xl border border-[#D5C5AA] bg-[#F9F4EA]"><table className="w-full min-w-[900px] text-left text-sm"><thead className="bg-[#f0e9df] text-[10px] uppercase tracking-wider"><tr>{['Order','Creator / role','Sale value','Platform commission','Net creator payout','Payout status','Action'].map((x) => <th className="p-4" key={x}>{x}</th>)}</tr></thead><tbody>{payouts.map((row) => <tr key={row.id} className="border-t border-[#eee6db]"><td className="p-4">{row.order_ref}</td><td className="p-4 font-semibold">{row.artist_name}<small className="block text-[10px] font-normal text-muted">{row.creator_role === 'Photographer' ? 'Photographer · fixed Grade I–V payout' : String(row.organization_name || '').trim() === 'Art O Adda' ? 'Art O Adda Painter · 70% artist / 30% platform & collective' : `Painter · ${Math.round(Number(row.commission_rate ?? 0.25) * 100)}% platform allocation`}</small>{String(row.organization_name || '') === 'Art O Adda' && <small className="block text-[10px] font-semibold text-[#876239]">Art O Adda mentor 15% · {money(row.organization_fee)} · {row.organization_payout_status || 'Pending'} · received {money(row.organization_paid_amount)}</small>}{String(row.organization_name || '') === 'Art O Adda' && row.organization_utr && <small className="block text-[10px] text-muted">Mentor UTR / note: {row.organization_utr}</small>}</td><td className="p-4">{money(row.gross_amount)}</td><td className="p-4">{money(row.platform_fee)}</td><td className="p-4 font-semibold text-clay">{money(row.artist_payout)}</td><td className="p-4"><span className={payoutRemaining(row) <= 0 ? 'font-semibold text-green-800' : ''}>{payoutStatusLabel(row)}</span><small className="block text-[10px] text-muted">Paid {money(payoutAlreadyPaid(row))} · Pending {money(payoutRemaining(row))}</small><small className="block text-[10px] text-muted">{row.payout_available_at ? `Standard 72-hour cycle ends ${new Date(row.payout_available_at).toLocaleString('en-IN')}` : 'Awaiting Delivered + 72 hours'}</small>{row.payout_proof_signed_url && <a className="text-xs font-semibold text-clay underline" href={row.payout_proof_signed_url} target="_blank" rel="noreferrer">View Payment Proof</a>}</td><td className="p-4"><button disabled={busy || payoutRemaining(row) <= 0 || !payoutIsEligible(row)} title={!payoutIsEligible(row) ? 'Available 72 hours after delivery is marked Delivered.' : undefined} className="action-btn" onClick={() => openPayoutModal(row)}>Mark Payout Paid</button></td></tr>)}</tbody></table>{!payouts.length && <p className="p-8 text-center text-sm text-muted">Artist payout entries appear after paid orders.</p>}</div>
+            <div className="overflow-x-auto rounded-2xl border border-[#D5C5AA] bg-[#F9F4EA]"><table className="w-full min-w-[900px] text-left text-sm"><thead className="bg-[#f0e9df] text-[10px] uppercase tracking-wider"><tr>{['Order','Creator / role','Sale value','Platform commission','Net creator payout','Payout status','Action'].map((x) => <th className="p-4" key={x}>{x}</th>)}</tr></thead><tbody>{payouts.map((row) => <tr key={row.id} className="border-t border-[#eee6db]"><td className="p-4">{row.order_ref}</td><td className="p-4 font-semibold">{row.artist_name}<small className="block text-[10px] font-normal text-muted">{row.creator_role === 'Photographer' ? 'Photographer · fixed Grade I–V payout' : String(row.organization_name || '').trim() === 'Art O Adda' ? 'Art O Adda Painter · 70% artist / 30% platform & collective' : `Painter · ${Math.round(Number(row.commission_rate ?? 0.25) * 100)}% platform allocation`}</small>{String(row.organization_name || '') === 'Art O Adda' && <small className="block text-[10px] font-semibold text-[#876239]">Art O Adda mentor 15% · {money(row.organization_fee)} · {row.organization_payout_status || 'Pending'} · received {money(row.organization_paid_amount)}</small>}{String(row.organization_name || '') === 'Art O Adda' && row.organization_utr && <small className="block text-[10px] text-muted">Mentor UTR / note: {row.organization_utr}</small>}</td><td className="p-4">{money(row.gross_amount)}</td><td className="p-4">{money(row.platform_fee)}</td><td className="p-4 font-semibold text-clay">{money(row.artist_payout)}</td><td className="p-4"><span className={payoutRemaining(row) <= 0 ? 'font-semibold text-green-800' : ''}>{payoutStatusLabel(row)}</span><small className="block text-[10px] text-muted">Paid {money(payoutAlreadyPaid(row))} · Pending {money(payoutRemaining(row))}</small><small className="block text-[10px] text-muted">{row.payout_available_at ? `Standard 72-hour cycle ends ${new Date(row.payout_available_at).toLocaleString('en-IN')}` : 'Awaiting Delivered + 72 hours'}</small>{row.payout_proof_signed_url && <a className="text-xs font-semibold text-clay underline" href={row.payout_proof_signed_url} target="_blank" rel="noreferrer">View Payment Proof</a>}</td><td className="p-4"><div className="grid min-w-[220px] gap-2"><button disabled={busy || payoutRemaining(row) <= 0 || !payoutIsEligible(row)} title={!payoutIsEligible(row) ? 'Available 72 hours after delivery is marked Delivered.' : undefined} className="action-btn" onClick={() => openPayoutModal(row)}>Mark Payout Paid</button>{renderMentorPayoutAction(row)}</div></td></tr>)}</tbody></table>{!payouts.length && <p className="p-8 text-center text-sm text-muted">Artist payout entries appear after paid orders.</p>}</div>
           </div>
         </section>}
         {tab === 'Open Creative Entries' && <section>
