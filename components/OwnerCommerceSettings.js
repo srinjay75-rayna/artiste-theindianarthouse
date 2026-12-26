@@ -2,7 +2,7 @@
 import { hostFetch } from '@/lib/host-fetch';
 import { formatIndianPhone, lookupIndianPincode, normaliseIndianPhone } from '@/lib/india-address';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { BadgePercent, CheckCircle2, Crown, LockKeyhole, Plus, Save, ShieldCheck, Sparkles, Trash2 } from 'lucide-react';
+import { BadgePercent, CheckCircle2, Crown, LockKeyhole, Plus, RefreshCw, Save, ShieldCheck, Sparkles, Trash2 } from 'lucide-react';
 import HostCouponManager from '@/components/HostCouponManager';
 import IndianAddressForm from '@/components/IndianAddressForm';
 import { MASTER_SIZE_GROUPS, getMasterFormatsForSubstrate, sanitiseMasterGradationMatrix, sanitisePhotographyFrameCatalogue } from '@/lib/photography-master-gradation';
@@ -61,7 +61,7 @@ const createEmptyBundleDraft = () => ({
   artwork_ids: [],
 });
 
-export default function OwnerCommerceSettings({ paintings = [], initialView = 'photography', workspaceVisible = true, refreshKey = 0 }) {
+export default function OwnerCommerceSettings({ paintings = [], artists = [], initialView = 'photography', workspaceVisible = true, refreshKey = 0 }) {
   const view = initialView === 'art-o-adda' ? 'art-o-adda' : initialView === 'discounts' ? 'discounts' : 'photography';
   const [snapshot, setSnapshot] = useState({ global: {}, global_grades: [], artworks: [], pricing_artists: [], bundle_discounts: [] });
   const [pricingArtistId, setPricingArtistId] = useState('');
@@ -82,7 +82,6 @@ export default function OwnerCommerceSettings({ paintings = [], initialView = 'p
   const [grade5, setGrade5] = useState({ small: '', large: '', cost: '', note: '', finishes: [], pricesPublished: false });
   const [artOAddaFrames, setArtOAddaFrames] = useState([]);
   const [artOAddaPickup, setArtOAddaPickup] = useState({ full_name: '', phone: '', address: '', landmark: '', locality: '', city: 'Kolkata', state: 'West Bengal', pincode: '' });
-  const [artOAddaMentorContact, setArtOAddaMentorContact] = useState({ email: '', phone: '', whatsapp: '', payout_note: '' });
   const [artOAddaRates, setArtOAddaRates] = useState({ default: { unframed: 0, frame_1: 0, frame_2: 0, margin_2_frame_1: 0 } });
   const [newArtOAddaFrame, setNewArtOAddaFrame] = useState({ name: '', color: '#6B5745' });
   const [finishDraft, setFinishDraft] = useState({ name: '', color: '#A6722E' });
@@ -91,12 +90,14 @@ export default function OwnerCommerceSettings({ paintings = [], initialView = 'p
   const [occasion, setOccasion] = useState({ enabled: false, message: '', starts: '', ends: '', scrollDuration: '14' });
   const [photoStop, setPhotoStop] = useState({ name: 'Photo Stop', contactName: '', email: '', phone: '', whatsapp: '', address: '', landmark: '', locality: '', city: '', state: '', pincode: '', instructions: '' });
   const [testArtworkId, setTestArtworkId] = useState('');
+  const [mentorTestPaintingId, setMentorTestPaintingId] = useState('');
   const [testSubstrateKey, setTestSubstrateKey] = useState('grade_2_canvas');
   const [testSizeKey, setTestSizeKey] = useState('8x12');
   const [testExactSizeLabel, setTestExactSizeLabel] = useState('8 × 12 in');
   const [testPresentationFormat, setTestPresentationFormat] = useState('gallery_wrap');
   const [testFrameFinishId, setTestFrameFinishId] = useState('');
   const [testCoaResult, setTestCoaResult] = useState(null);
+  const [mentorTestBusy, setMentorTestBusy] = useState(false);
   const [grade5Vendor, setGrade5Vendor] = useState({ name: '', contactName: '', email: '', phone: '', whatsapp: '', address: '', landmark: '', locality: '', city: '', state: '', pincode: '', instructions: '' });
   const [supportPhone, setSupportPhone] = useState('9748172985');
   const [secondarySupportPhone, setSecondarySupportPhone] = useState('');
@@ -104,7 +105,7 @@ export default function OwnerCommerceSettings({ paintings = [], initialView = 'p
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
-  const [collapsedSections, setCollapsedSections] = useState({ supportPhone: true, profit: true, discount: true, release: true, photoStop: true, grade5: true, bundle: true, occasion: true, artOAddaPickup: true, artOAddaMentor: true });
+  const [collapsedSections, setCollapsedSections] = useState({ supportPhone: true, profit: true, discount: true, release: true, photoStop: true, grade5: true, bundle: true, occasion: true, artOAddaPickup: true });
 
   useEffect(() => {
     const objectUrl = testCoaResult?.blobUrl;
@@ -126,12 +127,6 @@ export default function OwnerCommerceSettings({ paintings = [], initialView = 'p
     setPackingCostsByGradeSize(data.global?.photography_packing_costs_by_grade_size && typeof data.global.photography_packing_costs_by_grade_size === 'object' ? data.global.photography_packing_costs_by_grade_size : {});
     setArtOAddaFrames(Array.isArray(data.global?.art_o_adda_painting_frame_catalogue) ? data.global.art_o_adda_painting_frame_catalogue : []);
     setArtOAddaPickup({ full_name: data.global?.art_o_adda_studio_pickup?.contact_name || data.global?.art_o_adda_studio_pickup?.full_name || '', phone: normaliseIndianPhone(data.global?.art_o_adda_studio_pickup?.phone || ''), address: data.global?.art_o_adda_studio_pickup?.address || '', landmark: data.global?.art_o_adda_studio_pickup?.landmark || '', locality: data.global?.art_o_adda_studio_pickup?.locality || '', city: data.global?.art_o_adda_studio_pickup?.city || 'Kolkata', state: data.global?.art_o_adda_studio_pickup?.state || 'West Bengal', pincode: data.global?.art_o_adda_studio_pickup?.pincode || '' });
-    setArtOAddaMentorContact({
-      email: data.global?.art_o_adda_mentor_contact?.email || '',
-      phone: normaliseIndianPhone(data.global?.art_o_adda_mentor_contact?.phone || ''),
-      whatsapp: normaliseIndianPhone(data.global?.art_o_adda_mentor_contact?.whatsapp || ''),
-      payout_note: data.global?.art_o_adda_mentor_contact?.payout_note || '',
-    });
     setArtOAddaRates(data.global?.art_o_adda_framing_rates && typeof data.global.art_o_adda_framing_rates === 'object' ? data.global.art_o_adda_framing_rates : { default: { unframed: 0, frame_1: 0, frame_2: 0, margin_2_frame_1: 0 } });
     setPhotoStop({
       name: data.global?.photo_stop_partner_name || 'Photo Stop',
@@ -207,6 +202,8 @@ export default function OwnerCommerceSettings({ paintings = [], initialView = 'p
   }
 
   const pricingArtistPhotos = useMemo(() => snapshot.artworks.filter((item) => item.category === 'Photography' && String(item.artist_id) === String(pricingArtistId)), [snapshot.artworks, pricingArtistId]);
+  const artOAddaArtistIds = useMemo(() => new Set((artists || []).filter((artist) => String(artist.organization_name || '').trim() === 'Art O Adda').map((artist) => String(artist.id))), [artists]);
+  const artOAddaPaintingOptions = useMemo(() => (paintings || []).filter((painting) => String(painting.category || '').toLowerCase() !== 'photography' && artOAddaArtistIds.has(String(painting.artist_id))), [paintings, artOAddaArtistIds]);
   const pricingTargetIds = useMemo(() => pricingSelectionMode === 'all'
     ? pricingArtistPhotos.map((item) => item.id)
     : pricingArtworkIds.filter((id) => pricingArtistPhotos.some((item) => String(item.id) === String(id))), [pricingSelectionMode, pricingArtistPhotos, pricingArtworkIds]);
@@ -621,21 +618,23 @@ export default function OwnerCommerceSettings({ paintings = [], initialView = 'p
     finally { setBusy(''); }
   }
 
-  async function saveArtOAddaMentorContact() {
-    if (busy) return;
-    setBusy('artOAddaMentor'); setError(''); setNotice('');
+  async function sendTestArtOAddaMentorEmail() {
+    if (mentorTestBusy || busy) return;
+    setMentorTestBusy(true); setError(''); setNotice('');
     try {
-      const response = await hostFetch('/api/owner/commerce-settings', {
-        method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'save_art_o_adda_mentor_contact', mentor_contact: artOAddaMentorContact }),
+      const response = await hostFetch('/api/owner/test-art-o-adda-mentor-email', {
+        method: 'POST', credentials: 'same-origin', cache: 'no-store',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ paintingId: mentorTestPaintingId || null }),
       });
       const data = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(data.error || 'Could not save Art O Adda mentor contact details.');
-      setNotice(data.message || 'Art O Adda mentor and order-email settings saved.');
-      setSectionCollapsed('artOAddaMentor', true);
-      await load();
-    } catch (saveError) { setError(saveError.message || 'Could not save Art O Adda mentor contact details.'); }
-    finally { setBusy(''); }
+      if (!response.ok || !data.ok) throw new Error(data.error || `Test email failed (HTTP ${response.status}). Check the SMTP settings and saved mentor email.`);
+      setNotice(`SMTP accepted the TEST-ONLY order and Painting COA PDF email for ${data.recipient}. Reference: ${data.reference}. Attachment: ${data.attachment_filename || 'Painting COA PDF'}. SMTP acceptance confirms relay acceptance, not final inbox delivery; please check Inbox, Spam and Promotions.`);
+    } catch (testError) {
+      setError(testError.message || 'Could not send the Art O Adda mentor test email.');
+    } finally {
+      setMentorTestBusy(false);
+    }
   }
 
   async function saveArtOAddaStudioPickup() {
@@ -746,16 +745,28 @@ export default function OwnerCommerceSettings({ paintings = [], initialView = 'p
     {notice && <p role="status" className="rounded-xl bg-green-50 p-3 text-sm text-green-800">{notice}</p>}
 
     <section className="rounded-3xl border border-[#D5C5AA] bg-[#F9F4EA] p-5 md:p-6" hidden={view !== 'art-o-adda'}>
-      {collapsedSections.artOAddaMentor ? savedSummary('artOAddaMentor', 'Art O Adda Mentor & Order Email Settings', [artOAddaMentorContact.email || 'No mentor email saved', formatIndianPhone(artOAddaMentorContact.phone) || 'No phone saved', formatIndianPhone(artOAddaMentorContact.whatsapp) || 'No WhatsApp saved'].join(' · ')) : <>
-        <div className="flex flex-wrap items-start justify-between gap-4"><div><p className="eyebrow">Private mentor coordination · Kolkata</p><h3 className="mt-1 font-display text-2xl">Art O Adda Mentor &amp; Order Email Settings</h3><p className="mt-2 max-w-3xl text-xs leading-5 text-muted">Save Sri Pranab Roy’s contact and payout instructions. When a paid order contains an Art O Adda original painting, the saved email receives the complete order details and generated Painting COA PDF attachment.</p></div><span className="pill">Host-only · Lockable</span></div>
-        <div className="mt-4 grid gap-3 md:grid-cols-2">
-          <label className="label">Sri Pranab Roy — Order &amp; COA Email<input className="field mt-1" type="email" maxLength={254} autoComplete="email" value={artOAddaMentorContact.email} onChange={(event) => setArtOAddaMentorContact((current) => ({ ...current, email: event.target.value }))} placeholder="mentor@example.com"/><small className="mt-1 block text-muted">Leave blank to disable automatic mentor order email delivery.</small></label>
-          <label className="label">Primary Phone Number<div className="mt-1 flex items-center rounded-xl border border-[#D5C5AA] bg-white px-3"><span className="mr-2 text-sm text-muted">+91</span><input className="w-full bg-transparent py-3 text-sm outline-none" type="tel" inputMode="numeric" autoComplete="tel-national" maxLength={18} value={artOAddaMentorContact.phone} onChange={(event) => setArtOAddaMentorContact((current) => ({ ...current, phone: normaliseIndianPhone(event.target.value) }))} placeholder="10-digit mobile number"/></div></label>
-          <label className="label">WhatsApp Number<div className="mt-1 flex items-center rounded-xl border border-[#D5C5AA] bg-white px-3"><span className="mr-2 text-sm text-muted">+91</span><input className="w-full bg-transparent py-3 text-sm outline-none" type="tel" inputMode="numeric" autoComplete="tel-national" maxLength={18} value={artOAddaMentorContact.whatsapp} onChange={(event) => setArtOAddaMentorContact((current) => ({ ...current, whatsapp: normaliseIndianPhone(event.target.value) }))} placeholder="10-digit WhatsApp number"/></div></label>
-          <label className="label md:col-span-2">Payout UPI / Bank Details &amp; Mentor Note<textarea className="field mt-1 min-h-24" maxLength={1000} value={artOAddaMentorContact.payout_note} onChange={(event) => setArtOAddaMentorContact((current) => ({ ...current, payout_note: event.target.value }))} placeholder="UPI ID, account instructions, or payout coordination note"/><small className="mt-1 block text-muted">This private note is shown in mentor order emails and the secured mentor portal.</small></label>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div><p className="eyebrow">Mentor coordination · Kolkata</p><h3 className="mt-1 font-display text-2xl">Art O Adda Mentor Contact · Read Only</h3><p className="mt-2 max-w-3xl text-xs leading-5 text-muted">Sri Pranab Roy manages his email, phone and payout instructions inside the secured Mentor Portal. This Host Vault view is read-only.</p></div>
+        <button type="button" className="btn-secondary inline-flex items-center gap-2" disabled={loading || Boolean(busy) || mentorTestBusy} onClick={() => { setError(''); setNotice(''); setLoading(true); load().catch((loadError) => setError(loadError.message)).finally(() => setLoading(false)); }}><RefreshCw size={13} className={loading ? 'animate-spin' : ''}/> Refresh</button>
+      </div>
+      <div className="mt-4 rounded-2xl border border-[#CFC0A8] bg-[#FAF5EB] p-4">
+        <p className="inline-flex items-center gap-2 text-[9px] font-bold uppercase tracking-[.14em] text-[#24332C]"><LockKeyhole size={13}/> LOCKED · READ ONLY</p>
+        <div className="mt-3 grid gap-3 sm:grid-cols-2">
+          <div><p className="eyebrow">Order &amp; Painting COA Email</p><p className="mt-1 break-all text-sm font-semibold">{snapshot.global?.art_o_adda_mentor_contact?.email || 'Not configured in Mentor Portal'}</p></div>
+          <div><p className="eyebrow">Primary Phone</p><p className="mt-1 text-sm font-semibold">{formatIndianPhone(snapshot.global?.art_o_adda_mentor_contact?.phone) || 'Not supplied'}</p></div>
+          <div><p className="eyebrow">WhatsApp Number</p><p className="mt-1 text-sm font-semibold">{formatIndianPhone(snapshot.global?.art_o_adda_mentor_contact?.whatsapp) || 'Not supplied'}</p></div>
+          <div className="sm:col-span-2"><p className="eyebrow">Payout UPI / Bank Details &amp; Note</p><p className="mt-1 whitespace-pre-wrap text-sm">{snapshot.global?.art_o_adda_mentor_contact?.payout_note || 'No payout note saved.'}</p></div>
         </div>
-        <div className="mt-4 flex flex-wrap justify-end gap-2"><button type="button" className="btn-secondary" onClick={() => setSectionCollapsed('artOAddaMentor', true)}>Cancel</button><button type="button" disabled={Boolean(busy)} onClick={saveArtOAddaMentorContact} className="btn-primary inline-flex items-center gap-2">{spin('artOAddaMentor')} Save &amp; Lock Mentor Settings</button></div>
-      </>}
+      </div>
+      <div className="mt-5 rounded-2xl border border-[#D5C5AA] bg-white/70 p-4">
+        <div className="flex flex-wrap items-start justify-between gap-3"><div><p className="eyebrow">SMTP delivery check</p><h4 className="mt-1 font-display text-xl">TEST ORDER &amp; COA EMAIL TO SRI PRANAB ROY</h4><p className="mt-1 max-w-3xl text-xs leading-5 text-muted">Sends a clearly marked TEST-ONLY sample order email with a newly generated Painting COA PDF. It does not create an order, reserve stock, or trigger shipping.</p></div><span className="pill">No order / no stock change</span></div>
+        <div className="mt-4 grid gap-3 sm:grid-cols-[1fr_auto] sm:items-end">
+          <label className="label">Art O Adda painting for test<select className="field mt-1" value={mentorTestPaintingId} onChange={(event) => setMentorTestPaintingId(event.target.value)}><option value="">Latest Art O Adda painting</option>{artOAddaPaintingOptions.map((painting) => <option key={painting.id} value={painting.id}>{painting.title || 'Untitled painting'} · {painting.artist_name || 'Artist'} · {money(painting.price)}</option>)}</select></label>
+          <button type="button" className="btn-primary inline-flex items-center justify-center gap-2" disabled={mentorTestBusy || Boolean(busy) || loading || !snapshot.global?.art_o_adda_mentor_contact?.email} onClick={sendTestArtOAddaMentorEmail}>{mentorTestBusy ? <span className="inline-spinner"/> : <Sparkles size={14}/>} {mentorTestBusy ? 'Sending test email…' : 'SEND TEST ORDER & COA EMAIL'}</button>
+        </div>
+        {!snapshot.global?.art_o_adda_mentor_contact?.email && <p className="mt-3 text-xs text-amber-800">Sri Pranab Roy must first save a notification email inside the Mentor Portal.</p>}
+        {snapshot.global?.art_o_adda_mentor_contact?.email && !artOAddaPaintingOptions.length && <p className="mt-3 text-xs text-amber-800">No Art O Adda original painting is currently available for a test attachment.</p>}
+      </div>
     </section>
 
     <section className="rounded-3xl border border-[#D5C5AA] bg-[#F9F4EA] p-5 md:p-6" hidden={view !== 'photography'}>

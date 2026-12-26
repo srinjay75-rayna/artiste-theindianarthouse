@@ -1,11 +1,21 @@
 'use client';
 
 import Link from 'next/link';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, CheckCircle2, LogOut, RefreshCw, ShieldCheck, Trash2 } from 'lucide-react';
 
 const money = (value) => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 2 }).format(Number(value || 0));
 const dateLabel = (value) => value ? new Date(value).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }) : '—';
+
+function mobileDigits(value) {
+  let digits = String(value || '').replace(/\D/g, '');
+  if (digits.startsWith('91') && digits.length === 12) digits = digits.slice(2);
+  if (digits.startsWith('0') && digits.length === 11) digits = digits.slice(1);
+  return digits;
+}
+
+const emptyContact = { email: '', phone: '', whatsapp: '', payout_note: '' };
+const paintingFilters = ['Listed Works', 'Sold Works', 'Delisted', 'All'];
 
 export default function PranabRoyMentorClient() {
   const [passcode, setPasscode] = useState('');
@@ -15,33 +25,66 @@ export default function PranabRoyMentorClient() {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [utrById, setUtrById] = useState({});
+  const [mentorContactForm, setMentorContactForm] = useState(emptyContact);
+  const [mentorContactEditing, setMentorContactEditing] = useState(false);
+  const [paintingFilter, setPaintingFilter] = useState('Listed Works');
+
+  const hasSavedMentorContact = Boolean(
+    dashboard?.mentor_contact?.email
+    || dashboard?.mentor_contact?.phone
+    || dashboard?.mentor_contact?.payout_note
+  );
+
+  const filteredPaintings = useMemo(() => {
+    const paintings = Array.isArray(dashboard?.paintings) ? dashboard.paintings : [];
+    if (paintingFilter === 'Listed Works') return paintings.filter((painting) => painting.status === 'Listed / Available');
+    if (paintingFilter === 'Sold Works') return paintings.filter((painting) => painting.status === 'Sold');
+    if (paintingFilter === 'Delisted') return paintings.filter((painting) => painting.status === 'Delisted');
+    return paintings;
+  }, [dashboard?.paintings, paintingFilter]);
 
   const loadDashboard = useCallback(async () => {
     const response = await fetch('/api/art-o-adda/mentor', { credentials: 'same-origin', cache: 'no-store' });
     const data = await response.json().catch(() => ({}));
     if (response.status === 401) {
       setDashboard(null);
+      setMentorContactForm(emptyContact);
+      setMentorContactEditing(false);
       return false;
     }
     if (!response.ok) throw new Error(data.error || 'Could not load the mentor portal.');
     setDashboard(data);
+    const contact = data.mentor_contact || {};
+    setMentorContactForm({
+      email: String(contact.email || ''),
+      phone: mobileDigits(contact.phone),
+      whatsapp: mobileDigits(contact.whatsapp),
+      payout_note: String(contact.payout_note || ''),
+    });
+    const isContactSaved = Boolean(contact.email || contact.phone || contact.payout_note);
+    setMentorContactEditing(!isContactSaved);
     return true;
   }, []);
 
   useEffect(() => {
     let active = true;
     setLoading(true);
-    loadDashboard().catch((loadError) => { if (active) setError(loadError.message || 'Could not load mentor portal.'); })
+    loadDashboard()
+      .catch((loadError) => { if (active) setError(loadError.message || 'Could not load mentor portal.'); })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, [loadDashboard]);
 
   async function submitLogin(event) {
     event.preventDefault();
-    setBusyKey('login'); setError(''); setNotice('');
+    setBusyKey('login');
+    setError('');
+    setNotice('');
     try {
       const response = await fetch('/api/art-o-adda/mentor', {
-        method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'login', passcode }),
       });
       const data = await response.json().catch(() => ({}));
@@ -49,42 +92,91 @@ export default function PranabRoyMentorClient() {
       setPasscode('');
       await loadDashboard();
       setNotice('Welcome to the Art O Adda Mentor Portal.');
-    } catch (loginError) { setError(loginError.message || 'Mentor login failed.'); }
-    finally { setBusyKey(''); }
+    } catch (loginError) {
+      setError(loginError.message || 'Mentor login failed.');
+    } finally {
+      setBusyKey('');
+    }
   }
 
   async function performAction(action, payload, key, confirmText = '') {
     if (confirmText && !window.confirm(confirmText)) return;
-    setBusyKey(key); setError(''); setNotice('');
+    setBusyKey(key);
+    setError('');
+    setNotice('');
     try {
       const response = await fetch('/api/art-o-adda/mentor', {
-        method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action, ...payload }),
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error || 'The mentor action could not be completed.');
       setNotice(data.message || 'Saved.');
       await loadDashboard();
-    } catch (actionError) { setError(actionError.message || 'The mentor action could not be completed.'); }
-    finally { setBusyKey(''); }
+    } catch (actionError) {
+      setError(actionError.message || 'The mentor action could not be completed.');
+    } finally {
+      setBusyKey('');
+    }
+  }
+
+  async function saveMentorContact(event) {
+    event.preventDefault();
+    setBusyKey('save-mentor-contact');
+    setError('');
+    setNotice('');
+    try {
+      const response = await fetch('/api/art-o-adda/mentor', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'save_mentor_contact', ...mentorContactForm }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || 'Could not save mentor contact details.');
+      setMentorContactForm({
+        email: String(data.mentor_contact?.email || ''),
+        phone: mobileDigits(data.mentor_contact?.phone),
+        whatsapp: mobileDigits(data.mentor_contact?.whatsapp),
+        payout_note: String(data.mentor_contact?.payout_note || ''),
+      });
+      setMentorContactEditing(false);
+      setNotice(data.message || 'Mentor contact and order-email settings saved.');
+      await loadDashboard();
+    } catch (saveError) {
+      setError(saveError.message || 'Could not save mentor contact details.');
+    } finally {
+      setBusyKey('');
+    }
   }
 
   async function logout() {
     setBusyKey('logout');
     try {
       await fetch('/api/art-o-adda/mentor', {
-        method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'logout' }),
       });
       setDashboard(null);
+      setMentorContactForm(emptyContact);
+      setMentorContactEditing(false);
       setNotice('You have been logged out.');
-    } finally { setBusyKey(''); }
+    } finally {
+      setBusyKey('');
+    }
   }
 
   return (
     <main className="paper-grain min-h-screen px-4 py-8 sm:px-7 md:py-12">
       <div className="mx-auto max-w-7xl">
-        <Link href="/art-o-adda" className="inline-flex items-center gap-2 text-[10px] font-bold uppercase tracking-[.18em] text-clay"><ArrowLeft size={13}/> Art O Adda Collective</Link>
+        <Link href="/art-o-adda" className="inline-flex items-center gap-2 text-[10px] font-bold uppercase tracking-[.18em] text-clay">
+          <ArrowLeft size={13} /> Art O Adda Collective
+        </Link>
+
         <header className="mx-auto max-w-3xl py-10 text-center md:py-14">
           <p className="eyebrow">Private leadership access · Kolkata</p>
           <h1 className="mt-3 font-display text-4xl leading-tight md:text-6xl">Mentor <em className="text-clay">Portal</em></h1>
@@ -95,11 +187,16 @@ export default function PranabRoyMentorClient() {
         {error && <p role="alert" className="mx-auto mb-4 max-w-3xl rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800">{error}</p>}
         {notice && <p role="status" className="mx-auto mb-4 max-w-3xl rounded-xl border border-green-200 bg-green-50 p-3 text-sm text-green-800">{notice}</p>}
 
-        {loading ? <p className="mx-auto max-w-md rounded-2xl border border-[#D5C5AA] bg-[#F9F4EA] p-6 text-center text-sm text-muted">Loading secure mentor portal…</p> : !dashboard ? (
+        {loading ? (
+          <p className="mx-auto max-w-md rounded-2xl border border-[#D5C5AA] bg-[#F9F4EA] p-6 text-center text-sm text-muted">Loading secure mentor portal…</p>
+        ) : !dashboard ? (
           <form onSubmit={submitLogin} className="mx-auto max-w-md rounded-3xl border border-[#D5C5AA] bg-[#F9F4EA] p-7 shadow-soft">
-            <div className="flex items-center gap-2 text-[#80613A]"><ShieldCheck size={17}/><p className="eyebrow">Art O Adda Mentor Login</p></div>
+            <div className="flex items-center gap-2 text-[#80613A]"><ShieldCheck size={17} /><p className="eyebrow">Art O Adda Mentor Login</p></div>
             <h2 className="mt-2 font-display text-3xl">Welcome, Sri Pranab Roy</h2>
-            <label className="label mt-6 block">Mentor passcode<input className="field mt-2" type="password" autoComplete="current-password" value={passcode} onChange={(event) => setPasscode(event.target.value)} required /></label>
+            <label className="label mt-6 block">
+              Mentor passcode
+              <input className="field mt-2" type="password" autoComplete="current-password" value={passcode} onChange={(event) => setPasscode(event.target.value)} required />
+            </label>
             <button className="btn-primary mt-5 w-full" disabled={busyKey === 'login'}>{busyKey === 'login' ? 'Verifying…' : 'Unlock Mentor Portal'}</button>
             <p className="mt-4 text-center text-[10px] leading-5 text-muted">This private dashboard is separate from the Art O Adda artist-members portal.</p>
           </form>
@@ -107,8 +204,64 @@ export default function PranabRoyMentorClient() {
           <div className="space-y-8">
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#D5C5AA] bg-[#F9F4EA] p-4">
               <div><p className="eyebrow">Secure mentor session</p><p className="mt-1 text-sm font-semibold">Art O Adda · Sri Pranab Roy</p></div>
-              <div className="flex gap-2"><button type="button" onClick={() => loadDashboard().catch((e) => setError(e.message))} className="btn-secondary inline-flex items-center gap-2"><RefreshCw size={13}/> Refresh</button><button type="button" onClick={logout} disabled={busyKey === 'logout'} className="btn-secondary inline-flex items-center gap-2"><LogOut size={13}/> Log Out</button></div>
+              <div className="flex gap-2">
+                <button type="button" onClick={() => loadDashboard().catch((loadError) => setError(loadError.message))} className="btn-secondary inline-flex items-center gap-2"><RefreshCw size={13} /> Refresh</button>
+                <button type="button" onClick={logout} disabled={busyKey === 'logout'} className="btn-secondary inline-flex items-center gap-2"><LogOut size={13} /> Log Out</button>
+              </div>
             </div>
+
+            <section className="rounded-3xl border border-[#D5C5AA] bg-[#F9F4EA] p-5 md:p-6">
+              <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <p className="eyebrow">Private mentor coordination · Kolkata</p>
+                  <h2 className="mt-1 font-display text-2xl">Art O Adda Mentor &amp; Order Email Settings</h2>
+                  <p className="mt-2 max-w-3xl text-xs leading-5 text-muted">These details are used for paid-order confirmations and Painting COA PDF email notifications. The payout note is also included in the mentor order email.</p>
+                </div>
+                <span className="pill">Mentor-managed · Secure</span>
+              </div>
+
+              {hasSavedMentorContact && !mentorContactEditing ? (
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#CFC0A8] bg-[#FAF5EB] p-4">
+                  <div className="min-w-0">
+                    <p className="inline-flex items-center gap-2 text-[9px] font-bold uppercase tracking-[.14em] text-[#24332C]"><ShieldCheck size={13} /> LOCKED · EDIT</p>
+                    <p className="mt-1 break-all text-sm font-semibold text-[#231F1E]">{dashboard.mentor_contact?.email || 'No notification email saved'}</p>
+                    <p className="mt-1 text-[10px] text-muted">Phone: {dashboard.mentor_contact?.phone ? `+91 ${mobileDigits(dashboard.mentor_contact.phone)}` : 'Not saved'} · WhatsApp: {dashboard.mentor_contact?.whatsapp ? `+91 ${mobileDigits(dashboard.mentor_contact.whatsapp)}` : 'Not saved'}</p>
+                    {dashboard.mentor_contact?.payout_note && <p className="mt-2 whitespace-pre-wrap text-xs text-muted">{dashboard.mentor_contact.payout_note}</p>}
+                  </div>
+                  <button type="button" className="btn-secondary" onClick={() => setMentorContactEditing(true)}>EDIT</button>
+                </div>
+              ) : (
+                <form onSubmit={saveMentorContact} className="grid gap-3 sm:grid-cols-2">
+                  <label className="label sm:col-span-2">
+                    Email for automatic order &amp; Painting COA PDF notifications
+                    <input className="field mt-1" type="email" required maxLength={254} autoComplete="email" value={mentorContactForm.email} onChange={(event) => setMentorContactForm((current) => ({ ...current, email: event.target.value }))} placeholder="mentor@example.com" />
+                  </label>
+                  <label className="label">
+                    Primary Phone
+                    <div className="mt-1 flex items-center rounded-xl border border-[#D5C5AA] bg-white px-3">
+                      <span className="mr-2 text-sm text-muted">+91</span>
+                      <input className="w-full bg-transparent py-3 text-sm outline-none" type="tel" inputMode="numeric" autoComplete="tel-national" pattern="[6-9][0-9]{9}" minLength={10} maxLength={10} required value={mentorContactForm.phone} onChange={(event) => setMentorContactForm((current) => ({ ...current, phone: event.target.value.replace(/\D/g, '').slice(0, 10) }))} placeholder="10-digit mobile number" />
+                    </div>
+                  </label>
+                  <label className="label">
+                    WhatsApp Number
+                    <div className="mt-1 flex items-center rounded-xl border border-[#D5C5AA] bg-white px-3">
+                      <span className="mr-2 text-sm text-muted">+91</span>
+                      <input className="w-full bg-transparent py-3 text-sm outline-none" type="tel" inputMode="numeric" autoComplete="tel-national" pattern="[6-9][0-9]{9}" minLength={10} maxLength={10} required value={mentorContactForm.whatsapp} onChange={(event) => setMentorContactForm((current) => ({ ...current, whatsapp: event.target.value.replace(/\D/g, '').slice(0, 10) }))} placeholder="10-digit WhatsApp number" />
+                    </div>
+                  </label>
+                  <label className="label sm:col-span-2">
+                    Payout UPI / Bank Details &amp; Note
+                    <textarea className="field mt-1 min-h-24" maxLength={1000} value={mentorContactForm.payout_note} onChange={(event) => setMentorContactForm((current) => ({ ...current, payout_note: event.target.value }))} placeholder="UPI ID, account instructions, or payout coordination note" />
+                    <small className="mt-1 block text-muted">Maximum 1,000 characters. This note is private and included in the automatic mentor order email.</small>
+                  </label>
+                  <div className="flex flex-wrap justify-end gap-2 sm:col-span-2">
+                    {hasSavedMentorContact && <button type="button" className="btn-secondary" onClick={() => setMentorContactEditing(false)}>Cancel</button>}
+                    <button type="submit" disabled={busyKey === 'save-mentor-contact'} className="btn-primary">{busyKey === 'save-mentor-contact' ? 'Saving…' : 'Save & Lock Mentor Settings'}</button>
+                  </div>
+                </form>
+              )}
+            </section>
 
             <section>
               <div className="mb-4"><p className="eyebrow">Mentor 15% share · settlement tracker</p><h2 className="mt-1 font-display text-3xl">Mentor Share &amp; Payouts</h2><p className="mt-1 text-xs text-muted">Order-by-order mentor share recorded from completed Art O Adda painting sales.</p></div>
@@ -117,25 +270,64 @@ export default function PranabRoyMentorClient() {
                 <div className="rounded-2xl border border-[#D5C5AA] bg-[#F9F4EA] p-5"><p className="eyebrow">Received</p><p className="mt-2 font-display text-3xl text-green-800">{money(dashboard.totals?.received)}</p></div>
                 <div className="rounded-2xl border border-[#D5C5AA] bg-[#F9F4EA] p-5"><p className="eyebrow">Pending balance</p><p className="mt-2 font-display text-3xl text-[#93652E]">{money(dashboard.totals?.pending)}</p></div>
               </div>
-              <div className="mt-4 overflow-x-auto rounded-2xl border border-[#D5C5AA] bg-[#F9F4EA]"><table className="w-full min-w-[900px] text-left text-xs"><thead className="bg-[#f0e9df] text-[10px] uppercase tracking-wider"><tr>{['Order','Contributing artist','Sale value','Mentor 15% share','Payout status','UTR / note','Action'].map((label) => <th className="p-3" key={label}>{label}</th>)}</tr></thead><tbody>{(dashboard.payouts || []).map((row) => {
-                const isPaid = String(row.organization_payout_status || '').toLowerCase() === 'paid';
-                return <tr key={row.id} className="border-t border-[#e9dfd1] align-top"><td className="p-3"><b>{row.order_ref || row.order_id}</b><small className="mt-1 block text-muted">{dateLabel(row.created_at)}</small></td><td className="p-3">{row.artist_name}</td><td className="p-3">{money(row.gross_amount)}</td><td className="p-3 font-semibold text-clay">{money(row.organization_fee)}</td><td className="p-3"><span className={`rounded-full px-2.5 py-1 font-semibold ${isPaid ? 'bg-green-100 text-green-800' : 'bg-amber-100 text-amber-900'}`}>{isPaid ? 'Paid' : 'Pending'}</span><small className="mt-2 block text-muted">Received {money(row.organization_paid_amount)}</small>{row.organization_paid_at && <small className="block text-muted">{dateLabel(row.organization_paid_at)}</small>}</td><td className="p-3"><input className="field min-w-40" maxLength={200} value={utrById[row.id] ?? row.organization_utr ?? ''} disabled={isPaid} onChange={(event) => setUtrById((current) => ({ ...current, [row.id]: event.target.value }))} placeholder="Optional UTR / note" /></td><td className="p-3">{isPaid ? <span className="inline-flex items-center gap-1 text-green-800"><CheckCircle2 size={14}/> Received</span> : <button type="button" disabled={Boolean(busyKey)} onClick={() => performAction('mark_payout_received', { payoutId: row.id, utr: utrById[row.id] ?? row.organization_utr ?? '' }, `payout-${row.id}`, `Mark ${money(row.organization_fee)} mentor share for order ${row.order_ref || row.order_id} as received?`)} className="action-btn whitespace-nowrap">{busyKey === `payout-${row.id}` ? 'Saving…' : 'Mark Payout Received'}</button>}</td></tr>;
-              })}</tbody></table>{!dashboard.payouts?.length && <p className="p-6 text-center text-sm text-muted">No Art O Adda mentor share entries have been recorded yet.</p>}</div>
+              <div className="mt-4 overflow-x-auto rounded-2xl border border-[#D5C5AA] bg-[#F9F4EA]">
+                <table className="w-full min-w-[900px] text-left text-xs">
+                  <thead className="bg-[#f0e9df] text-[10px] uppercase tracking-wider"><tr>{['Order', 'Contributing artist', 'Sale value', 'Mentor 15% share', 'Payout status', 'UTR / note', 'Action'].map((label) => <th className="p-3" key={label}>{label}</th>)}</tr></thead>
+                  <tbody>
+                    {(dashboard.payouts || []).map((row) => {
+                      const isPaid = String(row.organization_payout_status || '').toLowerCase() === 'paid';
+                      return (
+                        <tr key={row.id} className="border-t border-[#e9dfd1] align-top">
+                          <td className="p-3"><b>{row.order_ref || row.order_id}</b><small className="mt-1 block text-muted">{dateLabel(row.created_at)}</small></td>
+                          <td className="p-3">{row.artist_name}</td>
+                          <td className="p-3">{money(row.gross_amount)}</td>
+                          <td className="p-3 font-semibold text-clay">{money(row.organization_fee)}</td>
+                          <td className="p-3"><span className={`rounded-full px-2.5 py-1 font-semibold ${isPaid ? 'bg-green-100 text-green-800' : 'bg-amber-100 text-amber-900'}`}>{isPaid ? 'Paid' : 'Pending'}</span><small className="mt-2 block text-muted">Received {money(row.organization_paid_amount)}</small>{row.organization_paid_at && <small className="block text-muted">{dateLabel(row.organization_paid_at)}</small>}</td>
+                          <td className="p-3"><input className="field min-w-40" maxLength={200} value={utrById[row.id] ?? row.organization_utr ?? ''} disabled={isPaid} onChange={(event) => setUtrById((current) => ({ ...current, [row.id]: event.target.value }))} placeholder="Optional UTR / note" /></td>
+                          <td className="p-3">{isPaid ? <span className="inline-flex items-center gap-1 text-green-800"><CheckCircle2 size={14} /> Received</span> : <button type="button" disabled={Boolean(busyKey)} onClick={() => performAction('mark_payout_received', { payoutId: row.id, utr: utrById[row.id] ?? row.organization_utr ?? '' }, `payout-${row.id}`, `Mark ${money(row.organization_fee)} mentor share for order ${row.order_ref || row.order_id} as received?`)} className="action-btn whitespace-nowrap">{busyKey === `payout-${row.id}` ? 'Saving…' : 'Mark Payout Received'}</button>}</td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+                {!dashboard.payouts?.length && <p className="p-6 text-center text-sm text-muted">No Art O Adda mentor share entries have been recorded yet.</p>}
+              </div>
             </section>
 
             <section>
-              <div className="mb-4"><p className="eyebrow">Collective catalogue · original works</p><h2 className="mt-1 font-display text-3xl">All Art O Adda Paintings</h2><p className="mt-1 text-xs text-muted">Review contributing artists, listing status and original artwork details. Sold works remain visible for records.</p></div>
-              <div className="grid gap-3 lg:grid-cols-2">
-                {(dashboard.paintings || []).map((painting) => {
-                  const sold = painting.status === 'Sold';
-                  const live = painting.status === 'Live';
-                  return <article key={painting.id} className="flex flex-col gap-4 rounded-2xl border border-[#D5C5AA] bg-[#F9F4EA] p-4 sm:flex-row">
-                    <div className="min-w-0 flex-1"><div className="flex flex-wrap items-center gap-2"><h3 className="font-display text-2xl">{painting.title}</h3><span className={`rounded-full px-2.5 py-1 text-[9px] font-bold uppercase ${sold ? 'bg-slate-200 text-slate-700' : live ? 'bg-green-100 text-green-800' : 'bg-amber-100 text-amber-900'}`}>{painting.status}</span></div><p className="mt-2 text-xs text-muted">Contributing artist: <b className="text-ink">{painting.artist_name}</b></p><p className="mt-1 text-xs text-muted">Dimensions: {painting.dimensions_display} · Price: <b className="text-ink">{money(painting.price)}</b></p></div>
-                    <div className="flex shrink-0 flex-wrap items-start gap-2"><button type="button" disabled={sold || Boolean(busyKey)} onClick={() => performAction('set_painting_status', { paintingId: painting.id, is_approved: !live }, `painting-${painting.id}`)} className="action-btn">{busyKey === `painting-${painting.id}` ? 'Saving…' : live ? 'Delist' : 'Relist'}</button>{!sold && <button type="button" disabled={Boolean(busyKey)} onClick={() => performAction('delete_painting', { paintingId: painting.id }, `delete-${painting.id}`, `Permanently delete the unsold painting “${painting.title}”?`)} className="action-btn danger inline-flex items-center gap-1"><Trash2 size={13}/>{busyKey === `delete-${painting.id}` ? 'Deleting…' : 'Delete'}</button>}</div>
-                  </article>;
+              <div className="mb-4"><p className="eyebrow">Collective catalogue · original works</p><h2 className="mt-1 font-display text-3xl">All Art O Adda Paintings</h2><p className="mt-1 text-xs text-muted">Review contributing artists, remaining inventory, listing status and original artwork details. Sold works remain visible for records.</p></div>
+              <div className="mb-4 flex flex-wrap gap-2" role="tablist" aria-label="Art O Adda painting filters">
+                {paintingFilters.map((filter) => {
+                  const count = filter === 'All' ? (dashboard.paintings || []).length : filter === 'Listed Works' ? (dashboard.paintings || []).filter((painting) => painting.status === 'Listed / Available').length : filter === 'Sold Works' ? (dashboard.paintings || []).filter((painting) => painting.status === 'Sold').length : (dashboard.paintings || []).filter((painting) => painting.status === 'Delisted').length;
+                  return <button key={filter} type="button" role="tab" aria-selected={paintingFilter === filter} onClick={() => setPaintingFilter(filter)} className={`rounded-full border px-4 py-2 text-[10px] font-bold uppercase tracking-wider ${paintingFilter === filter ? 'border-[#2F4239] bg-[#2F4239] text-[#F7F1E3]' : 'border-[#D5C5AA] bg-[#F9F4EA] text-[#2F4239]'}`}>{filter} · {count}</button>;
                 })}
               </div>
-              {!dashboard.paintings?.length && <p className="rounded-2xl border border-dashed border-[#D5C5AA] p-8 text-center text-sm text-muted">No Art O Adda original paintings are currently listed.</p>}
+              <div className="grid gap-3 lg:grid-cols-2">
+                {filteredPaintings.map((painting) => {
+                  const sold = painting.status === 'Sold';
+                  const listed = painting.status === 'Listed / Available';
+                  const stock = Number(painting.stock_quantity || 0);
+                  return (
+                    <article key={painting.id} className="flex min-w-0 gap-3 rounded-2xl border border-[#D5C5AA] bg-[#F9F4EA] p-3 sm:gap-4 sm:p-4">
+                      {painting.image_url ? <img src={painting.image_url} alt={painting.title || 'Art O Adda painting'} className="h-28 w-24 shrink-0 rounded-xl border border-[#e4d8c7] object-cover sm:h-32 sm:w-28" /> : <div className="flex h-28 w-24 shrink-0 items-center justify-center rounded-xl bg-[#eee5d9] text-[9px] text-muted sm:h-32 sm:w-28">No preview</div>}
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-start justify-between gap-2">
+                          <h3 className="font-display text-xl leading-tight">{painting.title}</h3>
+                          <span className={`rounded-full px-2.5 py-1 text-[9px] font-bold uppercase ${sold ? 'bg-slate-200 text-slate-700' : listed ? 'bg-green-100 text-green-800' : 'bg-amber-100 text-amber-900'}`}>{painting.status}</span>
+                        </div>
+                        <p className="mt-2 text-xs text-muted">Contributing artist: <b className="text-ink">{painting.artist_name}</b></p>
+                        <p className="mt-1 text-xs text-muted">{painting.medium || 'Medium not recorded'} · {painting.dimensions_display}</p>
+                        <p className="mt-1 text-xs text-muted">Price: <b className="text-ink">{money(painting.price)}</b>{stock > 0 ? ` · ${stock} in stock` : ' · Out of stock'}</p>
+                        <div className="mt-3 flex flex-wrap items-center gap-2">
+                          <button type="button" disabled={sold || Boolean(busyKey)} onClick={() => performAction('set_painting_status', { paintingId: painting.id, is_approved: !listed }, `painting-${painting.id}`)} className="action-btn">{busyKey === `painting-${painting.id}` ? 'Saving…' : listed ? 'Delist' : 'Relist'}</button>
+                          {!sold && <button type="button" disabled={Boolean(busyKey)} onClick={() => performAction('delete_painting', { paintingId: painting.id }, `delete-${painting.id}`, `Permanently delete the unsold painting “${painting.title}”?`)} className="action-btn danger inline-flex items-center gap-1"><Trash2 size={13} />{busyKey === `delete-${painting.id}` ? 'Deleting…' : 'Delete'}</button>}
+                        </div>
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+              {!filteredPaintings.length && <p className="rounded-2xl border border-dashed border-[#D5C5AA] p-8 text-center text-sm text-muted">No paintings match this filter.</p>}
             </section>
             <p className="text-center text-[9px] uppercase tracking-[.18em] text-muted">Private mentor workspace · Artiste™ — The Indian Art House</p>
           </div>

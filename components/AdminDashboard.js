@@ -1,7 +1,7 @@
 "use client";
 import { useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { ArrowLeft, ArrowUpRight, CheckCircle2, Download, RefreshCw, ShieldCheck, Trash2, UserRound, Wallet, XCircle, FileText, Plus, Printer, X, Sparkles } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, Download, RefreshCw, ShieldCheck, Trash2, UserRound, Wallet, XCircle, FileText, Plus, Printer, X, Sparkles } from 'lucide-react';
 import OwnerCommerceSettings from '@/components/OwnerCommerceSettings';
 import { ArtisteLogoMark } from '@/components/ArtisteLogo';
 import GaneshPartnerSettings from '@/components/GaneshPartnerSettings';
@@ -10,8 +10,6 @@ import ArtworkProfitOverride from '@/components/ArtworkProfitOverride';
 import { hostFetch } from '@/lib/host-fetch';
 
 const money = (v) => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }).format(Number(v || 0));
-const blank = { title: '', medium: '', dimensions: '', price: '', weight_kg: '0.5', length_in: '', breadth_in: '', height_in: '' };
-const inchesToCm = (value) => { const number = Number(value); return Number.isFinite(number) ? String(Number((number * 2.54).toFixed(2))) : ''; };
 const workspaceTabs = {
   'Fine-Art Photography': ['Photography Pricing & Releases'],
   'Original Paintings': ['Paintings'],
@@ -184,8 +182,7 @@ export default function AdminDashboard() {
   const [ledgerForm, setLedgerForm] = useState({ ledger_code: '', ledger_name: '', ledger_type: 'asset', description: '' });
   const [showLedgerCreator, setShowLedgerCreator] = useState(false);
   const [accountingReport, setAccountingReport] = useState('trial-balance');
-  const [form, setForm] = useState(blank);
-  const [photo, setPhoto] = useState(null);
+  const [originalPaintingsFilter, setOriginalPaintingsFilter] = useState('Listed Paintings');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -458,27 +455,6 @@ export default function AdminDashboard() {
     window.dispatchEvent(new Event('artiste:admin-session'));
     router.refresh();
   }
-  function update(e) { setForm({ ...form, [e.target.name]: e.target.value }); }
-  async function upload(e) {
-    e.preventDefault();
-    if (!photo) return setError('Choose an artwork photo.');
-    setBusy(true); setError(''); setNotice('');
-    try {
-      const data = new FormData();
-      Object.entries(form).forEach(([k, v]) => {
-        if (!['length_in', 'breadth_in', 'height_in'].includes(k)) data.append(k, v);
-      });
-      data.append('length_cm', inchesToCm(form.length_in));
-      data.append('breadth_cm', inchesToCm(form.breadth_in));
-      data.append('height_cm', inchesToCm(form.height_in));
-      data.append('photo', photo);
-      await request('/api/admin/paintings', { method: 'POST', body: data });
-      setForm(blank); setPhoto(null);
-      const input = document.getElementById('owner-photo'); if (input) input.value = '';
-      setNotice('Artwork added to the public gallery.'); await load();
-    } catch (e) { setError(e.message); }
-    finally { setBusy(false); }
-  }
   async function updatePainting(p, patch) {
     setBusy(true); setError('');
     try { await request(`/api/admin/paintings/${p.id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(patch) }); await load(); }
@@ -599,6 +575,14 @@ export default function AdminDashboard() {
   }
 
   const originalPaintings = (paintings || []).filter((painting) => String(painting.category || '').toLowerCase() !== 'photography' && String(painting.creator_role || '').toLowerCase() !== 'photographer' && painting.print_lab_managed !== true);
+  const paintingIsSold = (painting) => painting.is_sold === true || Number(painting.stock_quantity ?? (painting.is_sold ? 0 : 1)) <= 0;
+  const listedOriginalPaintings = originalPaintings.filter((painting) => !paintingIsSold(painting) && painting.is_approved === true);
+  const soldOriginalPaintings = originalPaintings.filter(paintingIsSold);
+  const visibleOriginalPaintings = originalPaintingsFilter === 'Sold Paintings'
+    ? soldOriginalPaintings
+    : originalPaintingsFilter === 'All'
+      ? originalPaintings
+      : listedOriginalPaintings;
   const paintingProfitContext = (painting) => {
     const artist = artists.find((row) => String(row.id) === String(painting.artist_id));
     const baseArtistPrice = Number(painting.price || 0);
@@ -639,26 +623,42 @@ export default function AdminDashboard() {
         {notice && <p className="mb-4 rounded-xl bg-green-50 p-3 text-sm text-green-800">{notice}</p>}
       {error && <p className="mb-4 rounded-xl bg-red-50 p-3 text-sm text-red-800">{error}</p>}
 
-        {tab === 'Paintings' && <><section className="mb-6 rounded-3xl border border-[#D5C5AA] bg-[#F9F4EA] p-5 md:p-6"><div className="flex flex-wrap items-end justify-between gap-3"><div><p className="eyebrow">Original Paintings · pricing &amp; creator settlement</p><h2 className="mt-1 font-display text-2xl">Painting Commission &amp; Pricing Overview</h2><p className="mt-1 max-w-3xl text-xs leading-5 text-muted">Retail prices remain listed against each original work below. Creator settlement applies 80/20 to independent Founding Painters, 75/25 to independent Standard Painters, and 70/30 artist / platform &amp; collective for Art O Adda. Packing is calculated separately and is excluded from each artwork split.</p></div><div className="flex flex-wrap items-center gap-2"><span className="pill">{originalPaintings.length} listed artwork(s)</span><button type="button" onClick={isolateExistingPaintingBackgrounds} disabled={cropIsolationBusy || !originalPaintings.some((painting) => !painting.clean_crop_box)} className="action-btn inline-flex items-center gap-2 disabled:opacity-50">{cropIsolationBusy ? <RefreshCw size={13} className="animate-spin"/> : <Sparkles size={13}/>} {cropIsolationBusy ? 'Isolating paintings…' : 'AI Isolate Existing Painting Backgrounds'}</button></div></div><div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-3"><div className="rounded-2xl border border-[#D5C5AA] bg-white/60 p-4"><p className="eyebrow">Founding Painters</p><p className="mt-1 font-display text-2xl">80% Painter · 20% Platform</p><p className="mt-1 text-xs text-muted">{foundingPainters} independent founding Painter profile(s)</p></div><div className="rounded-2xl border border-[#D5C5AA] bg-white/60 p-4"><p className="eyebrow">Standard Painters</p><p className="mt-1 font-display text-2xl">75% Painter · 25% Platform</p><p className="mt-1 text-xs text-muted">{standardPainters} independent standard Painter profile(s)</p></div><div className="rounded-2xl border border-[#B88746]/45 bg-[#F7F2E7] p-4"><p className="eyebrow">Art O Adda Collective</p><p className="mt-1 font-display text-2xl">70% Artist · 30% Combined</p><p className="mt-1 text-xs text-muted">{collectivePainters} collective Painter profile(s) · private internal 15% / 15% split</p></div></div></section><div className="grid gap-8 lg:grid-cols-[.85fr_1.15fr]">
-          <section className="h-fit rounded-3xl border border-[#D5C5AA] bg-[#F9F4EA] p-6 shadow-soft">
-            <h2 className="font-display text-3xl">Add owner artwork</h2>
-            <form onSubmit={upload} className="mt-5 grid gap-3">
-              <label className="label">Artwork photo<input id="owner-photo" type="file" accept="image/jpeg,image/png,image/webp,image/avif" required onChange={(e) => setPhoto(e.target.files?.[0] || null)} className="mt-2 block w-full text-xs"/></label>
-              {[['title', 'Title'], ['medium', 'Medium'], ['dimensions', 'Canvas size (inches)'], ['price', 'Price (INR)'], ['weight_kg', 'Packed weight (kg)']].map(([n, l]) => <label key={n} className="label">{l}<input name={n} value={form[n]} onChange={update} required className="field mt-1" type={['price', 'weight_kg'].includes(n) ? 'number' : 'text'} step={n === 'weight_kg' ? '0.1' : n === 'price' ? '0.01' : undefined} min={n === 'weight_kg' ? '0.2' : n === 'price' ? '1' : undefined}/></label>)}
-              <div className="grid grid-cols-3 gap-2">{['length_in', 'breadth_in', 'height_in'].map((n) => <label key={n} className="label">{n.replace('_in', '')} (in)<input name={n} value={form[n]} onChange={update} required type="number" min="0.2" max="118.11" step="0.01" className="field mt-1" placeholder="in"/></label>)}</div>
-              <button disabled={busy} className="btn-primary">{busy ? 'Saving…' : 'Publish artwork'} <ArrowUpRight size={15}/></button>
-            </form>
+        {tab === 'Paintings' && <>
+          <section className="mb-6 rounded-3xl border border-[#D5C5AA] bg-[#F9F4EA] p-5 md:p-6">
+            <div className="flex flex-wrap items-end justify-between gap-3">
+              <div><p className="eyebrow">Original Paintings · pricing &amp; creator settlement</p><h2 className="mt-1 font-display text-2xl">Painting Commission &amp; Pricing Overview</h2><p className="mt-1 max-w-3xl text-xs leading-5 text-muted">Retail prices remain listed against each original work below. Creator settlement applies 80/20 to independent Founding Painters, 75/25 to independent Standard Painters, and 70/30 artist / platform &amp; collective for Art O Adda. Packing is calculated separately and is excluded from each artwork split.</p></div>
+              <div className="flex flex-wrap items-center gap-2"><span className="pill">{listedOriginalPaintings.length} listed · {soldOriginalPaintings.length} sold</span><button type="button" onClick={isolateExistingPaintingBackgrounds} disabled={cropIsolationBusy || !originalPaintings.some((painting) => !painting.clean_crop_box)} className="action-btn inline-flex items-center gap-2 disabled:opacity-50">{cropIsolationBusy ? <RefreshCw size={13} className="animate-spin"/> : <Sparkles size={13}/>} {cropIsolationBusy ? 'Isolating paintings…' : 'AI Isolate Existing Painting Backgrounds'}</button></div>
+            </div>
+            <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+              <div className="rounded-2xl border border-[#D5C5AA] bg-white/60 p-4"><p className="eyebrow">Founding Painters</p><p className="mt-1 font-display text-2xl">80% Painter · 20% Platform</p><p className="mt-1 text-xs text-muted">{foundingPainters} independent founding Painter profile(s)</p></div>
+              <div className="rounded-2xl border border-[#D5C5AA] bg-white/60 p-4"><p className="eyebrow">Standard Painters</p><p className="mt-1 font-display text-2xl">75% Painter · 25% Platform</p><p className="mt-1 text-xs text-muted">{standardPainters} independent standard Painter profile(s)</p></div>
+              <div className="rounded-2xl border border-[#B88746]/45 bg-[#F7F2E7] p-4"><p className="eyebrow">Art O Adda Collective</p><p className="mt-1 font-display text-2xl">70% Artist · 30% Combined</p><p className="mt-1 text-xs text-muted">{collectivePainters} collective Painter profile(s) · private internal 15% / 15% split</p></div>
+            </div>
           </section>
-          <section><h2 className="mb-4 font-display text-3xl">All artworks <span className="text-muted">({originalPaintings.length})</span></h2><div className="grid gap-3">
-            {originalPaintings.map((p) => <article key={p.id} className="flex gap-3 rounded-2xl border border-[#D5C5AA] bg-[#F9F4EA] p-3"><img src={p.image_url} alt={p.title} className="h-24 w-20 rounded-xl object-cover"/><div className="min-w-0 flex-1"><div className="flex flex-wrap items-center gap-2"><b className="font-display text-xl">{p.title}</b><span className="pill">{p.is_sold ? 'Sold' : 'Available'}</span><span className="pill">{p.is_approved ? 'Approved' : 'Pending'}</span></div><p className="text-xs text-muted">Created by {p.artist_name || 'Artiste™ Studio'} · {money(p.price)}</p><div className="mt-2 flex flex-wrap gap-2"><button className="action-btn" disabled={busy} onClick={() => updatePainting(p, { is_sold: !p.is_sold })}>Mark {p.is_sold ? 'available' : 'sold'}</button><button className="action-btn" disabled={busy} onClick={() => updatePainting(p, { is_approved: !p.is_approved })}>{p.is_approved ? 'Unpublish' : 'Approve'}</button><button className="action-btn danger inline-flex items-center gap-1" disabled={busy} onClick={() => deletePainting(p)}><Trash2 size={13}/> Delete</button></div><ArtworkProfitOverride artworkId={p.id} title={p.title} currentValue={p.host_profit_markup_pct ?? null} creatorRole="Painter" pricingContext={paintingProfitContext(p)}/></div></article>)}
-          </div></section>
-        </div></>}
+          <div className="mb-5 flex flex-wrap gap-2" role="tablist" aria-label="Original painting inventory filter">
+            {[['Listed Paintings', listedOriginalPaintings.length], ['Sold Paintings', soldOriginalPaintings.length], ['All', originalPaintings.length]].map(([label, count]) => <button key={label} type="button" role="tab" aria-selected={originalPaintingsFilter === label} onClick={() => setOriginalPaintingsFilter(label)} className={`rounded-full border px-4 py-2 text-[10px] font-bold uppercase tracking-wider transition-colors ${originalPaintingsFilter === label ? 'border-[#2F4239] bg-[#2F4239] text-[#F7F1E3]' : 'border-[#D5C5AA] bg-[#F9F4EA] text-[#231F1E]'}`}>{label} · {count}</button>)}
+          </div>
+          {visibleOriginalPaintings.length ? <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            {visibleOriginalPaintings.map((painting) => {
+              const sold = paintingIsSold(painting);
+              const stock = Math.max(0, Number(painting.stock_quantity ?? (sold ? 0 : 1)));
+              const status = sold ? 'Sold' : painting.is_approved === true ? 'Listed / Available' : 'Delisted';
+              const dimensions = painting.dimensions || [painting.artwork_width_in, painting.artwork_height_in].filter((value) => Number(value) > 0).join(' × ') + (Number(painting.artwork_width_in) > 0 && Number(painting.artwork_height_in) > 0 ? ' in' : '');
+              return <article key={painting.id} className="min-w-0 overflow-hidden rounded-2xl border border-[#D5C5AA] bg-[#F9F4EA] shadow-sm">
+                <div className="relative aspect-[4/3] bg-[#E9E0D2]">{painting.image_url ? <img src={painting.image_url} alt={painting.title || 'Original painting'} loading="lazy" className="h-full w-full object-cover"/> : <div className="flex h-full items-center justify-center text-xs text-muted">Artwork preview unavailable</div>}<span className={`absolute left-3 top-3 rounded-full px-3 py-1 text-[9px] font-bold uppercase tracking-wider ${sold ? 'bg-red-100 text-red-800' : painting.is_approved ? 'bg-green-100 text-green-800' : 'bg-amber-100 text-amber-900'}`}>{status}</span></div>
+                <div className="p-3"><h3 className="line-clamp-2 min-h-[2.8rem] font-display text-lg leading-tight">{painting.title || 'Untitled painting'}</h3><p className="mt-1 truncate text-[11px] text-muted">{painting.artist_name || 'Artiste™ Studio'}</p><p className="mt-2 text-sm font-bold">{money(painting.price)}</p><div className="mt-2 flex flex-wrap gap-1.5"><span className="pill">{stock > 1 ? `Stock: ${stock}` : stock === 1 ? 'Stock: 1' : 'Out of stock'}</span><span className="pill">{painting.is_approved ? 'Published' : 'Unpublished'}</span></div>
+                  <details className="group mt-3 border-t border-[#D5C5AA] pt-3"><summary className="cursor-pointer list-none text-[10px] font-bold uppercase tracking-wider text-[#795629] marker:content-none">Open Details &amp; Controls <span className="float-right group-open:rotate-180">⌄</span></summary><div className="mt-3 space-y-3"><div className="rounded-xl bg-white/70 p-3 text-xs leading-5"><b>Dimensions</b><br/>{dimensions || 'Not recorded'}<br/><b>Medium</b><br/>{painting.medium || 'Not recorded'}<br/><b>Inventory</b><br/>{stock} remaining</div><div className="flex flex-wrap gap-2"><button type="button" className="action-btn" disabled={busy} onClick={() => updatePainting(painting, { is_sold: !sold })}>Mark {sold ? 'Available' : 'Sold'}</button><button type="button" className="action-btn" disabled={busy} onClick={() => updatePainting(painting, { is_approved: !painting.is_approved })}>{painting.is_approved ? 'Unpublish' : 'Publish'}</button><button type="button" className="action-btn danger inline-flex items-center gap-1" disabled={busy} onClick={() => deletePainting(painting)}><Trash2 size={13}/> Delete</button></div><ArtworkProfitOverride artworkId={painting.id} title={painting.title} currentValue={painting.host_profit_markup_pct ?? null} creatorRole="Painter" pricingContext={paintingProfitContext(painting)}/></div></details>
+                </div>
+              </article>;
+            })}
+          </div> : <p className="rounded-2xl border border-dashed border-[#D5C5AA] bg-[#F9F4EA] p-10 text-center text-sm text-muted">No paintings match this inventory view.</p>}
+        </>}
 
         {workspace === 'Host Engine & Operations' && tab === 'Packing & Dispatch Partners' && <section className="rounded-3xl border border-[#D5C5AA] bg-[#F9F4EA] p-5 md:p-6"><p className="eyebrow">Host Engine · Partner &amp; Dispatch Control</p><h2 className="mt-1 font-display text-2xl">Ganesh Packers and Movers</h2><p className="mt-1 mb-4 max-w-3xl text-xs leading-5 text-muted">Manage the existing ledger-linked packing partner contact, dispatch address, pickup instructions, WhatsApp and email recipients, and private eligible-painting packing buffer.</p><GaneshPartnerSettings refreshKey={refreshVersion}/></section>}
 
         {workspace === 'Fine-Art Photography' && tab === 'Photography Pricing & Releases' && <MasterGradationController />}
         <OwnerCommerceSettings paintings={paintings} initialView={workspace === 'Consolidated Discounts & Offers' ? 'discounts' : 'photography'} workspaceVisible={workspace === 'Consolidated Discounts & Offers' ? tab === 'Discounts & Offers' : tab === 'Photography Pricing & Releases'} refreshKey={refreshVersion}/>
-        <OwnerCommerceSettings paintings={paintings} initialView="art-o-adda" workspaceVisible={workspace === 'Original Paintings' && tab === 'Paintings'} refreshKey={refreshVersion}/>
+        <OwnerCommerceSettings paintings={paintings} artists={artists} initialView="art-o-adda" workspaceVisible={workspace === 'Original Paintings' && tab === 'Paintings'} refreshKey={refreshVersion}/>
 
         {tab === 'Artists' && <section>
           <h2 className="mb-6 font-display text-3xl">Artist applications <span className="text-muted">({artists.length})</span></h2>

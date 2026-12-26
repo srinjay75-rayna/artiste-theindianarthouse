@@ -13,6 +13,7 @@ export const dynamic = 'force-dynamic';
 const ORGANIZATION = 'Art O Adda';
 const money = (value) => Math.round(Number(value || 0) * 100) / 100;
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 function jsonError(message, status = 400) {
   return NextResponse.json({ error: message }, { status, headers: { 'Cache-Control': 'no-store' } });
@@ -39,8 +40,22 @@ function storagePathFromPublicUrl(value, bucket) {
   }
 }
 
+function normalizeIndianMobile(value, label) {
+  let digits = String(value || '').replace(/\D/g, '');
+  if (digits.startsWith('91') && digits.length === 12) digits = digits.slice(2);
+  if (digits.startsWith('0') && digits.length === 11) digits = digits.slice(1);
+  if (!/^[6-9]\d{9}$/.test(digits)) throw new Error(`${label} must be a valid 10-digit Indian mobile number.`);
+  return digits;
+}
+
 async function getDashboardData(supabase) {
-  const artists = await loadOrganizationArtists(supabase);
+  const [{ data: settingsRow, error: settingsError }, artists] = await Promise.all([
+    supabase.from('photography_global_settings').select('art_o_adda_mentor_contact').eq('id', 1).maybeSingle(),
+    loadOrganizationArtists(supabase),
+  ]);
+  if (settingsError) throw settingsError;
+  const mentorContact = settingsRow?.art_o_adda_mentor_contact && typeof settingsRow.art_o_adda_mentor_contact === 'object'
+    ? settingsRow.art_o_adda_mentor_contact : {};
   const artistIds = artists.map((artist) => artist.id);
   const artistById = new Map(artists.map((artist) => [String(artist.id), artist]));
   let paintings = [];
@@ -48,7 +63,7 @@ async function getDashboardData(supabase) {
 
   if (artistIds.length) {
     const { data: paintingRows, error: paintingsError } = await supabase.from('paintings')
-      .select('id,title,dimensions,artwork_width_in,artwork_height_in,price,is_approved,is_sold,stock_quantity,category,artist_id,created_at')
+      .select('id,title,medium,image_url,dimensions,artwork_width_in,artwork_height_in,price,is_approved,is_sold,stock_quantity,category,artist_id,created_at')
       .in('artist_id', artistIds)
       .order('created_at', { ascending: false });
     if (paintingsError) throw paintingsError;
@@ -56,11 +71,15 @@ async function getDashboardData(supabase) {
       .filter((painting) => String(painting.category || 'Painting').toLowerCase() !== 'photography')
       .map((painting) => {
         const artist = artistById.get(String(painting.artist_id));
-        const isSold = painting.is_sold === true || Number(painting.stock_quantity ?? 1) <= 0;
+        const remainingStock = painting.is_sold === true ? 0 : Math.max(0, Number(painting.stock_quantity ?? 1));
+        const isSold = painting.is_sold === true || remainingStock <= 0;
         return {
           ...painting,
+          stock_quantity: remainingStock,
+          image_url: String(painting.image_url || ''),
+          medium: String(painting.medium || ''),
           artist_name: artist?.artist_name || 'Art O Adda Artist',
-          status: isSold ? 'Sold' : painting.is_approved === true ? 'Live' : 'Delisted',
+          status: isSold ? 'Sold' : painting.is_approved === true ? 'Listed / Available' : 'Delisted',
           dimensions_display: painting.dimensions || (
             Number(painting.artwork_width_in) > 0 && Number(painting.artwork_height_in) > 0
               ? `${painting.artwork_width_in} × ${painting.artwork_height_in} in`
@@ -89,6 +108,12 @@ async function getDashboardData(supabase) {
   return {
     organization: ORGANIZATION,
     mentor: 'Sri Pranab Roy',
+    mentor_contact: {
+      email: String(mentorContact.email || ''),
+      phone: String(mentorContact.phone || ''),
+      whatsapp: String(mentorContact.whatsapp || ''),
+      payout_note: String(mentorContact.payout_note || ''),
+    },
     paintings,
     payouts,
     totals: { receivable, received, pending: money(Math.max(0, receivable - received)) },
@@ -140,6 +165,26 @@ export async function POST(request) {
 
     if (!isPranabRoyAuthenticated(request)) return jsonError('Mentor login required.', 401);
     const supabase = requireServiceRole();
+
+    if (action === 'save_mentor_contact') {
+      const email = String(body?.email || '').trim().toLowerCase();
+      if (!email || email.length > 254 || !EMAIL_PATTERN.test(email)) return jsonError('Enter a valid mentor order and COA notification email address.');
+      let phone; let whatsapp;
+      try {
+        phone = normalizeIndianMobile(body?.phone, 'Primary phone');
+        whatsapp = normalizeIndianMobile(body?.whatsapp, 'WhatsApp number');
+      } catch (validationError) {
+        return jsonError(validationError.message);
+      }
+      const payout_note = String(body?.payout_note || '').trim();
+      if (payout_note.length > 1000) return jsonError('Payout UPI / bank details and note must be 1,000 characters or fewer.');
+      const mentor_contact = { email, phone, whatsapp, payout_note };
+      const { error: saveError } = await supabase.from('photography_global_settings')
+        .upsert({ id: 1, art_o_adda_mentor_contact: mentor_contact }, { onConflict: 'id' });
+      if (saveError) throw saveError;
+      return NextResponse.json({ ok: true, mentor_contact, message: 'Mentor contact and order-email settings saved securely.' }, { headers: { 'Cache-Control': 'no-store' } });
+    }
+
     const artists = await loadOrganizationArtists(supabase);
     const artistIds = artists.map((artist) => artist.id);
     const artistIdSet = new Set(artistIds.map(String));

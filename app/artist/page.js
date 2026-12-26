@@ -408,6 +408,7 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
   const [verifiedIfsc, setVerifiedIfsc] = useState(null);
 
   const [artworks, setArtworks] = useState([]);
+  const [artistWorksFilter, setArtistWorksFilter] = useState('Listed Works');
   const [stockDrafts, setStockDrafts] = useState({});
   const [ledger, setLedger] = useState([]);
   const [fulfilmentOrders, setFulfilmentOrders] = useState([]);
@@ -1633,6 +1634,10 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
     String(application?.status || application?.application_status || '').trim().toLowerCase() === 'approved'
   );
   const foundingLockMessage = 'Locked — This section will only open once Artiste™ approves your Founding Artist application.';
+  const isStudioWorkSold = (painting) => painting?.is_sold === true || Number(painting?.stock_quantity ?? (painting?.is_sold ? 0 : 1)) <= 0;
+  const listedStudioWorks = artworks.filter((painting) => !isStudioWorkSold(painting));
+  const soldStudioWorks = artworks.filter(isStudioWorkSold);
+  const visibleStudioWorks = artistWorksFilter === 'Sold Works' ? soldStudioWorks : listedStudioWorks;
 
   /* ==========================================
      AUTHENTICATION LOADING SCREEN
@@ -2384,9 +2389,13 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
                         My Works &amp; Earnings
                       </h2>
 
-                      <div className="mt-5 grid gap-3">
+                      <div className="mt-4 flex flex-wrap gap-2" role="tablist" aria-label="My works inventory">
+                        {[['Listed Works', listedStudioWorks.length], ['Sold Works', soldStudioWorks.length]].map(([label, count]) => <button key={label} type="button" role="tab" aria-selected={artistWorksFilter === label} onClick={() => setArtistWorksFilter(label)} className={`rounded-full border px-4 py-2 text-[10px] font-bold uppercase tracking-wider ${artistWorksFilter === label ? 'border-[#2F4239] bg-[#2F4239] text-[#F7F1E3]' : 'border-[#D5C5AA] bg-white/60 text-[#231F1E]'}`}>{label} · {count}</button>)}
+                      </div>
+                      <p className="mt-2 text-[10px] leading-5 text-muted">Your available works and completed sales stay organised here. Stock indicators update from the current inventory record.</p>
+                      <div className="mt-4 grid gap-3">
 
-                        {artworks.map((painting) => (
+                        {visibleStudioWorks.map((painting) => (
                           <article
                             key={painting.id}
                             className="flex gap-3 rounded-2xl border border-[#D5C5AA] bg-[#F9F4EA] p-3"
@@ -2446,7 +2455,7 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
 
                                 {' · '}
 
-                                {Number(painting.stock_quantity ?? (painting.is_sold ? 0 : 1)) <= 0
+                                {isStudioWorkSold(painting)
                                   ? 'SOLD OUT'
                                   : painting.category === 'Photography'
                                     ? `${Number(painting.stock_quantity || 0)} in stock · G1 / G2 / G3 / G4 remaining: ${(painting.edition_inventory?.grade_breakdown || [0, 0, 0, 0]).join(' / ')}`
@@ -2458,6 +2467,10 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
                                   ? 'Published'
                                   : 'Unpublished by Artiste™'}
                               </p>
+                              <div className="mt-2 flex flex-wrap gap-1.5">
+                                <span className={`rounded-full px-2.5 py-1 text-[9px] font-bold uppercase tracking-wider ${isStudioWorkSold(painting) ? 'bg-red-100 text-red-800' : 'bg-green-100 text-green-800'}`}>{isStudioWorkSold(painting) ? 'Sold' : 'Available'}</span>
+                                {!isStudioWorkSold(painting) && Number(painting.stock_quantity ?? (painting.is_sold ? 0 : 1)) > 1 && <span className="rounded-full border border-[#B88746]/40 bg-[#F2E5D1] px-2.5 py-1 text-[9px] font-bold text-[#795629]">{Number(painting.stock_quantity)} in stock</span>}
+                              </div>
 
                               {painting.category === 'Photography' && (
                                 <p className="mt-1 text-[10px] text-muted">
