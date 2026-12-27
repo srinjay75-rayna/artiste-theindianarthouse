@@ -75,7 +75,7 @@ export default function ArtOAddaPortalClient() {
                 <p className="eyebrow">The roster</p>
                 <h2 className="mt-2 font-display text-4xl">Our Collective Artists</h2>
               </div>
-              <button type="button" onClick={() => router.push('/art-o-adda/artist')} className="btn-primary">Join Art O Adda Collective ↗</button>
+              <button type="button" onClick={() => router.push('/art-o-adda/artist')} className="inline-flex items-center justify-center gap-2 rounded-full border border-[#B88746] bg-[#18221D] px-7 py-3.5 text-xs font-bold uppercase tracking-[0.2em] text-[#F7F1E3] shadow-md transition-all duration-200 hover:bg-[#2F4239] hover:shadow-lg">Join Art O Adda Collective ↗</button>
             </div>
 
             <div className="mt-8 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
