@@ -46,11 +46,14 @@ function resolveSurface({ mode, medium, deliveryFormat }) {
   return { presentation: 'canvas', depthIn: 1.5, label: 'Gallery-wrapped canvas, 1.5″ deep' };
 }
 
-export default function ArtworkPresentationPreview({ image, title, dimensions, mode = 'unframed', frameFinish = null, presentationFormat = '', isOriginalPainting = false, cleanCropBox = null, medium = '', deliveryFormat = '' }) {
+export default function ArtworkPresentationPreview({ image, title, dimensions, mode = 'unframed', frameFinish = null, presentationFormat = '', isOriginalPainting = false, cleanCropBox = null, medium = '', deliveryFormat = '', frameOuterSize = '' }) {
   if (!image) return null;
   const size = readDimensions(dimensions);
   const formats = { unframed: 'only_print', framed: 'print_1_frame', margin_2_frame_1: 'margin_2_frame', photograph: 'only_print' };
-  const surface = resolveSurface({ mode, medium, deliveryFormat });
+  // A Host-supplied frame is shown as its own photograph, never drawn around the painting.
+  const separateFrame = Boolean(frameFinish?.image_url);
+  const surface = resolveSurface({ mode: separateFrame || /^(frame_|margin_)/.test(mode) ? 'unframed' : mode, medium, deliveryFormat });
+  const piece = surface.presentation === 'paper' ? 'paper' : (surface.depthIn ?? 1.5) < 1 ? 'board' : 'canvas';
   const renderStudio = isOriginalPainting
     ? (fallback) => (
       <Interactive3DPaintingViewer
@@ -62,7 +65,6 @@ export default function ArtworkPresentationPreview({ image, title, dimensions, m
         depthIn={surface.depthIn ?? 1.5}
         matIn={surface.matIn ?? 2}
         mouldingIn={surface.mouldingIn ?? 1}
-        frameFinish={frameFinish}
         surfaceLabel={surface.label}
         fallback={fallback}
       />
@@ -84,7 +86,19 @@ export default function ArtworkPresentationPreview({ image, title, dimensions, m
         isOriginalPainting={isOriginalPainting}
         cleanCropBox={cleanCropBox}
         renderStudio={renderStudio}
+        surface={piece}
       />
+      {separateFrame && (
+        <section className="mt-4 grid grid-cols-[minmax(0,38%)_minmax(0,1fr)] items-center gap-4 rounded-2xl border border-[#D8C7AA] bg-[#F5EDDF] p-3" aria-label="Your chosen frame">
+          <img src={frameFinish.image_url} alt={`${frameFinish.name || 'Chosen'} frame sample`} className="aspect-square w-full rounded-xl bg-white object-cover" />
+          <div className="min-w-0">
+            <p className="text-[13px] font-semibold text-[#8A672E]">Your frame</p>
+            <p className="font-display text-2xl leading-tight text-[#231F1E]">{frameFinish.name}</p>
+            {frameFinish.finish && <p className="mt-0.5 text-sm text-[#5C5A50]">{frameFinish.finish}</p>}
+            {frameOuterSize && <p className="mt-2 text-[13px] leading-5 text-[#5C5A50]">Framed size: <b className="font-semibold text-[#18221D]">{frameOuterSize} in</b></p>}
+          </div>
+        </section>
+      )}
     </div>
   );
 }

@@ -1,10 +1,11 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { Camera, ImagePlus, Rotate3d, X, RotateCcw } from 'lucide-react';
+import { Camera, ImagePlus, Rotate3d, Ruler, X, RotateCcw } from 'lucide-react';
 import ArtworkProtectionOverlay from '@/components/ArtworkProtectionOverlay';
 import CleanPaintingImage from '@/components/CleanPaintingImage';
 import SegmentedToggle from '@/components/SegmentedToggle';
+import TrueScaleRoom from '@/components/TrueScaleRoom';
 
 const PRESENTATIONS = {
   only_print: 'Unframed archival print',
@@ -35,21 +36,15 @@ function ProtectedArtwork({ image, title, frameFinish, framed }) {
   );
 }
 
-function RawOriginalArtwork({ image, title, cleanCropBox, widthIn, heightIn, className = '' }) {
+function RawOriginalArtwork({ image, title, widthIn, heightIn, surface = 'canvas', className = '' }) {
   const physicalWidth = Number(widthIn) > 0 ? Number(widthIn) : 12;
   const physicalHeight = Number(heightIn) > 0 ? Number(heightIn) : 16;
   const scale = Math.min(410 / physicalWidth, 255 / physicalHeight);
   const width = Math.max(55, physicalWidth * scale);
   const height = Math.max(55, physicalHeight * scale);
   return (
-    <ArtworkProtectionOverlay className={`relative overflow-hidden ${className}`}>
-      <CleanPaintingImage
-        src={image}
-        cropBox={cleanCropBox}
-        alt={title || 'Original painting'}
-        className="relative shadow-[0_16px_34px_rgba(24,20,16,.24)]"
-        style={{ width: `${width}px`, height: 'auto', maxWidth: '76vw', maxHeight: '56vh' }}
-      />
+    <ArtworkProtectionOverlay className={`relative !overflow-visible ${className}`}>
+      <CleanPaintingImage src={image} alt={title || 'Original painting'} surface={surface} maxWidth={`${Math.min(width, 410)}px`} maxHeight={`${height}px`} style={{ width: `min(${width}px, 76vw)` }} />
     </ArtworkProtectionOverlay>
   );
 }
@@ -98,6 +93,7 @@ export default function FrameVisualizer({
   cleanCropBox = null,
   // Optional: (fallbackNode) => node. Adds a 3D view beside the wall rooms.
   renderStudio = null,
+  surface = 'canvas',
 }) {
   const [open, setOpen] = useState(false);
   const [wallMode, setWallMode] = useState('upload');
@@ -116,6 +112,7 @@ export default function FrameVisualizer({
 
   const formatName = PRESENTATIONS[presentationFormat] || PRESENTATIONS.only_print;
   const dimensions = customWidth && customHeight ? `${Number(customWidth)} × ${Number(customHeight)} in` : sizeLabel;
+  const canShowScale = isOriginalPainting && Number(customWidth) > 0 && Number(customHeight) > 0;
   const framed = !['only_print', 'gallery_wrap'].includes(presentationFormat);
   const selectedMuseum = MUSEUM_INTERIORS.find((item) => item.key === museumChoice) || MUSEUM_INTERIORS[0];
 
@@ -229,7 +226,7 @@ export default function FrameVisualizer({
   if (!image) return null;
 
   const artworkDisplay = isOriginalPainting
-    ? <RawOriginalArtwork image={image} title={title} cleanCropBox={cleanCropBox} widthIn={customWidth} heightIn={customHeight} />
+    ? <RawOriginalArtwork image={image} title={title} surface={surface} widthIn={customWidth} heightIn={customHeight} />
     : <ProtectedArtwork image={image} title={title} frameFinish={frameFinish} framed={framed} />;
 
   const wallRoom = isOriginalPainting ? (
@@ -245,10 +242,10 @@ export default function FrameVisualizer({
     <section className="mt-4 rounded-2xl border border-[#D8C7AA] bg-[#F5EDDF] p-3 sm:p-4" aria-label="View artwork on your wall">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <div className="min-w-0">
-          <p className="text-[9px] font-bold uppercase tracking-[.18em] text-[#8A672E]">{isOriginalPainting ? 'Original painting · clean artwork view' : `Artwork preview · ${substrateLabel || `Grade ${grade}`}`}</p>
+          <p className="text-[9px] font-bold uppercase tracking-[.18em] text-[#8A672E]">{isOriginalPainting ? 'See it before you own it' : `Artwork preview · ${substrateLabel || `Grade ${grade}`}`}</p>
           {dimensions && <p className="mt-1 font-display text-sm text-[#231F1E]">{dimensions}</p>}
         </div>
-        <span className="text-right text-[9px] font-semibold uppercase tracking-wider text-[#526057]">{!isOriginalPainting ? formatName : museumChoice === 'studio3d' ? 'Drag to turn in 3D' : 'Raw artwork · no synthetic frame'}</span>
+        <span className="text-right text-[9px] font-semibold uppercase tracking-wider text-[#526057]">{!isOriginalPainting ? formatName : museumChoice === 'studio3d' ? 'Drag to turn it' : museumChoice === 'scale' ? 'Drawn to scale' : 'The real painting, unretouched'}</span>
       </div>
 
       {isOriginalPainting ? (
@@ -262,10 +259,13 @@ export default function FrameVisualizer({
             onChange={setMuseumChoice}
             options={[
               ...(renderStudio ? [{ value: 'studio3d', label: '3D Touch & Rotate', icon: Rotate3d }] : []),
+              ...(canShowScale ? [{ value: 'scale', label: 'True Size', icon: Ruler }] : []),
               ...MUSEUM_INTERIORS.map((interior) => ({ value: interior.key, label: interior.short })),
             ]}
           />
-          {museumChoice === 'studio3d' && renderStudio ? renderStudio(wallRoom) : wallRoom}
+          {museumChoice === 'studio3d' && renderStudio ? renderStudio(wallRoom)
+            : museumChoice === 'scale' && canShowScale ? <TrueScaleRoom image={image} title={title || 'This painting'} widthIn={Number(customWidth)} heightIn={Number(customHeight)} surface={surface} />
+              : wallRoom}
         </>
       ) : (
         <div className="flex min-h-[220px] items-center justify-center overflow-hidden rounded-xl bg-[#FFFCF6] p-3 sm:min-h-[280px] sm:p-5">
@@ -319,7 +319,7 @@ export default function FrameVisualizer({
                 {wallMode === 'studio' && <div className="pointer-events-none absolute inset-x-0 top-[79%] h-px bg-[#A98A6C]/45"/>}
                 <div className="relative z-10 cursor-grab active:cursor-grabbing" style={{ transform: `translate(${wallOffset.x}px, ${wallOffset.y}px) scale(${previewScale / 100})`, touchAction: 'none' }} onPointerDown={(event) => { if (event.button !== 0 && event.pointerType !== 'touch') return; event.preventDefault(); event.currentTarget.parentElement?.setPointerCapture?.(event.pointerId); setDragOrigin({ pointerX: event.clientX, pointerY: event.clientY, x: wallOffset.x, y: wallOffset.y }); }}>
                   {isOriginalPainting
-                    ? <RawOriginalArtwork image={image} title={title} cleanCropBox={cleanCropBox} widthIn={customWidth} heightIn={customHeight}/>
+                    ? <RawOriginalArtwork image={image} title={title} surface={surface} widthIn={customWidth} heightIn={customHeight}/>
                     : <ProtectedArtwork image={image} title={title} frameFinish={frameFinish} framed={framed}/>}
                 </div>
               </div>

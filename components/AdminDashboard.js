@@ -7,6 +7,7 @@ import { ArtisteLogoMark } from '@/components/ArtisteLogo';
 import GaneshPartnerSettings from '@/components/GaneshPartnerSettings';
 import MasterGradationController from '@/components/MasterGradationController';
 import ArtworkProfitOverride from '@/components/ArtworkProfitOverride';
+import HostOrderEmailsPanel from '@/components/HostOrderEmailsPanel';
 import HostWeeklyJournalPanel from '@/components/HostWeeklyJournalPanel';
 import SegmentedToggle from '@/components/SegmentedToggle';
 import { hostFetch } from '@/lib/host-fetch';
@@ -1201,6 +1202,8 @@ export default function AdminDashboard() {
             </div>
           </section>
         )}
+
+        {tab === 'Orders' && <HostOrderEmailsPanel refreshKey={refreshVersion}/>}
 
         {tab === 'Orders' && (
           <section>

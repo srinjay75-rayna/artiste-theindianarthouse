@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { isAdminRequest } from '@/lib/admin-auth';
 import { requireServiceRole } from '@/lib/supabase';
 import { buildCoaPdf } from '@/lib/coaGenerator';
+import { paintingSurface } from '@/lib/painting-coa';
 import { sendArtOAddaMentorOrderEmail } from '@/lib/art-o-adda-mentor-notifications';
 
 export const runtime = 'nodejs';
@@ -56,7 +57,7 @@ export async function POST(request) {
     if (!artistIds.length) return jsonError('No Art O Adda artist profiles were found for the test COA.', 404);
 
     const { data: paintingRows, error: paintingsError } = await supabase.from('paintings')
-      .select('id,title,medium,surface,substrate_specs,dimensions,artwork_width_in,artwork_height_in,price,artist_id,category,stock_quantity,created_at')
+      .select('id,title,medium,delivery_format,delivery_format_other,dimensions,artwork_width_in,artwork_height_in,price,artist_id,category,stock_quantity,created_at')
       .in('artist_id', artistIds)
       .order('created_at', { ascending: false })
       .limit(100);
@@ -81,7 +82,7 @@ export async function POST(request) {
     const title = safeString(painting.title) || 'Untitled Original Painting';
     const dimensions = paintingDimensions(painting);
     const medium = safeString(painting.medium) || 'Original fine art';
-    const surface = safeString(painting.surface || painting.substrate_specs) || 'Artist-declared surface';
+    const surface = paintingSurface(painting);
     const amount = roundMoney(painting.price);
     const issuedAt = new Date().toISOString();
     const reference = `TEST-ONLY-ART-O-ADDA-${Date.now().toString(36).toUpperCase()}`;

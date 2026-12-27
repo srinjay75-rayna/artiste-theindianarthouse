@@ -1,10 +1,13 @@
 'use client';
 
+import { useCallback, useRef, useState } from 'react';
+
 /**
- * Displays an original painting in a museum-style mat without applying a
- * viewport crop, zoom, transform, or aspect-ratio override. Existing cropBox
- * values remain accepted for caller compatibility, but the original image
- * is always rendered in full.
+ * The painting as an object: the whole photograph, uncropped, with real edge
+ * depth and a cast shadow. No mat, border or frame is drawn around it.
+ *
+ * fit="box"     fills a parent that has its own width and height.
+ * fit="height"  takes the parent's width, up to `maxHeight`.
  */
 export default function CleanPaintingImage({
   src,
@@ -14,69 +17,69 @@ export default function CleanPaintingImage({
   onClick,
   onError,
   style = {},
+  fit = 'height',
+  maxHeight = '72vh',
+  maxWidth = '100%',
+  surface = 'canvas',
+  interactive = false,
+  loading = 'lazy',
 }) {
+  const [ratio, setRatio] = useState(0);
+  const pieceRef = useRef(null);
+
+  const measure = useCallback((image) => {
+    if (image?.naturalWidth) setRatio(image.naturalWidth / image.naturalHeight);
+  }, []);
+
   if (!src) return null;
 
-  const preventContextMenu = (event) => event.preventDefault();
+  const follow = interactive ? (event) => {
+    if (event.pointerType === 'touch' || !pieceRef.current) return;
+    const box = event.currentTarget.getBoundingClientRect();
+    pieceRef.current.style.setProperty('--turn-y', `${((event.clientX - box.left) / box.width - 0.5) * 30}deg`);
+    pieceRef.current.style.setProperty('--turn-x', `${(0.5 - (event.clientY - box.top) / box.height) * 14}deg`);
+  } : undefined;
+  const rest = interactive ? () => {
+    pieceRef.current?.style.removeProperty('--turn-y');
+    pieceRef.current?.style.removeProperty('--turn-x');
+  } : undefined;
 
-  const stageStyle = {
-    position: 'relative',
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    width: '100%',
-    minWidth: 0,
-    height: 'auto',
-    boxSizing: 'border-box',
-    padding: 'clamp(16px, 2vw, 20px)',
-    borderRadius: '5px',
-    overflow: 'visible',
-    background: '#EDE6D8',
-    boxShadow: 'inset 0 0 0 1px rgba(255,255,255,.72), 0 12px 28px rgba(49,39,27,.16), 0 3px 8px rgba(49,39,27,.10)',
-    ...style,
-  };
-
-  const matStyle = {
-    position: 'relative',
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    width: '100%',
-    minWidth: 0,
-    height: 'auto',
-    boxSizing: 'border-box',
-    padding: 'clamp(5px, 1.5%, 10px)',
-    border: '1px solid rgba(165, 145, 113, .42)',
-    background: 'linear-gradient(135deg, #FCFAF4 0%, #F5F0E5 100%)',
-    boxShadow: '0 0 0 2px rgba(255,255,255,.62), 0 2px 4px rgba(48,38,26,.10), 0 15px 24px rgba(48,38,26,.18)',
-  };
+  // Quotes keep signed Storage addresses safe inside CSS url().
+  const picture = `url("${String(src).replace(/["\\\n]/g, (character) => encodeURIComponent(character))}")`;
+  const shape = ratio || 0.8;
 
   return (
     <div
-      className={`museum-painting-stage ${className}`}
+      className={`hung ${fit === 'box' ? 'hung--box' : ''} ${className}`}
       onClick={onClick}
-      onContextMenu={preventContextMenu}
-      style={stageStyle}
+      onPointerMove={follow}
+      onPointerLeave={rest}
+      onContextMenu={(event) => event.preventDefault()}
+      style={style}
     >
-      <div className="museum-painting-mat" style={matStyle}>
+      <div
+        ref={pieceRef}
+        className={`hung-piece hung-piece--${surface}`}
+        data-ready={ratio > 0}
+        style={{
+          '--ratio': shape,
+          '--picture': picture,
+          '--piece-width': fit === 'box' ? `min(86cqw, calc(88cqh * ${shape}))` : `min(${maxWidth}, calc(${maxHeight} * ${shape}))`,
+        }}
+      >
+        <span className="hung-shadow" aria-hidden="true" />
         <img
+          ref={measure}
           src={src}
           alt={alt}
+          loading={loading}
+          decoding="async"
           draggable={false}
+          onLoad={(event) => measure(event.currentTarget)}
           onError={onError}
-          onContextMenu={preventContextMenu}
-          className={`block ${imageClassName}`}
-          style={{
-            display: 'block',
-            width: '100%',
-            height: 'auto',
-            maxWidth: '100%',
-            objectFit: 'contain',
-            userSelect: 'none',
-            WebkitUserDrag: 'none',
-            WebkitTouchCallout: 'none',
-          }}
+          className={`hung-face ${imageClassName}`}
         />
+        {['left', 'right', 'top', 'bottom'].map((side) => <span key={side} className={`hung-side hung-side--${side}`} aria-hidden="true"><i /></span>)}
       </div>
     </div>
   );

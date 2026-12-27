@@ -28,6 +28,8 @@ import ImageCropperModal from '@/components/ImageCropperModal';
 import PerspectiveArtworkCropper from '@/components/PerspectiveArtworkCropper';
 import SegmentedToggle from '@/components/SegmentedToggle';
 import StudioStepRail from '@/components/StudioStepRail';
+import { restraightenArtwork } from '@/lib/artwork-straighten';
+import { internationalExportPrice } from '@/lib/art-o-adda';
 import AccountSettings from '@/components/AccountSettings';
 import PasswordInput from '@/components/PasswordInput';
 import { uploadArtworkFiles } from '@/lib/artwork-direct-upload';
@@ -63,6 +65,7 @@ class ArtistOrdersErrorBoundary extends Component {
   }
 }
 
+const Interactive3DPaintingViewer = dynamic(() => import('@/components/Interactive3DPaintingViewer'), { ssr: false });
 const ArtistPrivateEarnings = dynamic(
   () => import('@/components/ArtistPrivateEarnings'),
   { ssr: false, loading: () => null }
@@ -533,7 +536,8 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
   }
 
   function openNewPaintingCropper() {
-    const sourceFile = paintingUploadCrop?.file || paintingOriginalPhoto;
+    // Always start from the raw photo, so quality never drops on a second try.
+    const sourceFile = paintingOriginalPhoto;
     if (!sourceFile) return;
     const width = Number(form.artwork_width_in || 0);
     const height = Number(form.artwork_height_in || 0);
@@ -560,15 +564,20 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
     setPaintingEditMasterCrop(null);
   }
 
-  function openExistingPaintingCropper(painting) {
+  async function openExistingPaintingCropper(painting) {
     if (!painting?.id || photographerStudio || painting.category === 'Photography') return;
     const pendingCrop = paintingEditMasterCrop?.paintingId === painting.id
       ? paintingEditMasterCrop
       : null;
     const sourceFile = pendingCrop?.file || null;
-    const sourceImageUrl = sourceFile
-      ? ''
-      : String(painting.image_url || paintingEditGalleryImages[0] || '').trim();
+    let sourceImageUrl = sourceFile ? '' : String(painting.image_url || paintingEditGalleryImages[0] || '').trim();
+    if (!sourceFile) {
+      // The full-resolution master gives a far sharper result than the web preview.
+      try {
+        const master = await api(`/api/artist/paintings/${painting.id}/master`);
+        if (master.url) sourceImageUrl = master.url;
+      } catch (masterError) { console.warn('Using the gallery preview for re-cropping:', masterError?.message || masterError); }
+    }
     if (!sourceFile && !sourceImageUrl) {
       document.getElementById(`painting-master-crop-source-${painting.id}`)?.click();
       return;
@@ -1400,9 +1409,21 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
     setUploadProgress({ percent: 0, label: 'Preparing artwork uploads…' });
     try {
       if (!artist?.id) throw new Error('Your Artist profile could not be verified. Refresh the portal and try again.');
-      const uploads = await uploadArtworkFiles(photos, (progress) => {
+      let filesToUpload = photos;
+      if (!photographerStudio && paintingUploadCrop?.corners && paintingOriginalPhoto) {
+        const real = Number(form.artwork_width_in) / Number(form.artwork_height_in);
+        const drift = Math.abs(Math.log((paintingUploadCrop.width / paintingUploadCrop.height) / real));
+        // The size was corrected after cropping: render once more at the true shape.
+        if (drift > 0.004 && drift < 0.3) {
+          setUploadProgress({ percent: 0, label: 'Matching the picture to the painting’s real size…' });
+          const exact = await restraightenArtwork(paintingOriginalPhoto, { corners: paintingUploadCrop.corners, quarterTurns: paintingUploadCrop.quarterTurns, widthIn: Number(form.artwork_width_in), heightIn: Number(form.artwork_height_in) });
+          paintingPreviewUrlsRef.current.push(exact.previewUrl);
+          filesToUpload = [exact.file, ...photos.slice(1)];
+        }
+      }
+      const uploads = await uploadArtworkFiles(filesToUpload, (progress) => {
         setUploadProgress({ percent: Math.max(0, Math.min(100, Number(progress.percent || 0))), label: progress.label || 'Uploading artwork…' });
-      });
+      }, { sharpPreviews: !photographerStudio });
       const payload = {
         ...form,
         artist_id: artist.id,
@@ -1584,7 +1605,7 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
         setUploadProgress({ percent: 0, label: 'Preparing updated artwork files…' });
         uploads = await uploadArtworkFiles(paintingEditPhotos, (progress) => {
           setUploadProgress({ percent: Math.max(0, Math.min(100, Number(progress.percent || 0))), label: progress.label || 'Uploading artwork…' });
-        });
+        }, { sharpPreviews: artist?.creator_role !== 'Photographer' });
       }
       const payload = artist?.creator_role === 'Photographer'
         ? {
@@ -1838,10 +1859,9 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
   const soldStudioWorks = artworks.filter(isStudioWorkSold);
   const listingSteps = [
     { id: 'listing-photo', label: 'Photo', done: photos.length > 0 && paintingCropperRequest?.kind !== 'upload' },
-    { id: 'listing-story', label: 'Story', done: Boolean(form.title.trim() && form.medium.trim()) },
-    { id: 'listing-presentation', label: 'Format', done: form.delivery_format !== 'Other (Specify exact format)' || Boolean(form.delivery_format_other.trim()) },
-    { id: 'listing-price', label: 'Price', done: form.presentation_mode === 'both' ? Number(form.unframed_price) > 0 && Number(form.framed_price) > 0 : Number(form.price) > 0 },
     { id: 'listing-size', label: 'Size', done: Number(form.artwork_width_in) > 0 && Number(form.artwork_height_in) > 0 },
+    { id: 'listing-story', label: 'Title', done: Boolean(form.title.trim() && form.medium.trim()) },
+    { id: 'listing-price', label: 'Price', done: form.presentation_mode === 'both' ? Number(form.unframed_price) > 0 && Number(form.framed_price) > 0 : Number(form.price) > 0 },
   ];
   const visibleStudioWorks = artistWorksFilter === 'Sold Works' ? soldStudioWorks : listedStudioWorks;
 
@@ -2173,6 +2193,7 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
                     ) : (
                     <form
                       onSubmit={uploadArtwork}
+                      onInvalidCapture={(event) => { const closed = event.target.closest?.('details:not([open])'); if (closed) closed.open = true; }}
                       className="mt-5 grid grid-cols-1 gap-3"
                     >
                       <StudioStepRail steps={listingSteps} />
@@ -2201,8 +2222,8 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
                         <section className="rounded-2xl border border-[#D5C5AA] bg-[#F9F4EA] p-4">
                           <div className="flex flex-wrap items-start justify-between gap-3">
                             <div>
-                              <p className="eyebrow">Museum presentation · Original Painting</p>
-                              <p className="mt-1 text-xs leading-5 text-muted">Position all four corners on the physical artwork edges. The crop is processed locally from your full-resolution master photo.</p>
+                              <p className="eyebrow">Your painting</p>
+                              <p className="mt-1 text-xs leading-5 text-muted">Upload the raw photo. We find the painting, remove the background and present it for you.</p>
                             </div>
                             {!paintingCropperRequest || paintingCropperRequest.kind !== 'upload' ? (
                               <div className="flex flex-wrap gap-2">
@@ -2211,7 +2232,7 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
                                   onClick={openNewPaintingCropper}
                                   className="rounded-full border border-[#B88746] bg-[#18221D] px-4 py-2.5 text-[9px] font-bold uppercase tracking-[.15em] text-[#F7F1E3] shadow-sm transition hover:bg-[#2F4239]"
                                 >
-                                  {paintingUploadCrop ? 'Re-Crop 4 Corners' : 'Crop & Straighten 4 Corners'}
+                                  {paintingUploadCrop ? 'Adjust corners' : 'Straighten painting'}
                                 </button>
                                 {paintingUploadCrop && (
                                   <button type="button" onClick={resetNewPaintingToOriginal} className="rounded-full border border-[#C9B99F] bg-white px-4 py-2.5 text-[9px] font-bold uppercase tracking-[.15em] text-[#51483F] transition hover:bg-[#F5EFE5]">
@@ -2228,34 +2249,54 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
                                 inline
                                 file={paintingCropperRequest.file || null}
                                 imageUrl={paintingCropperRequest.imageUrl || ''}
-                                targetAspectRatio={paintingCropperRequest.targetAspectRatio || null}
+                                widthIn={form.artwork_width_in}
+                                heightIn={form.artwork_height_in}
+                                onSizeChange={(patch) => setForm((current) => applyFrameOuterCalculation(current, Object.fromEntries(Object.entries(patch).map(([key, value]) => [key === 'widthIn' ? 'artwork_width_in' : 'artwork_height_in', value]))))}
                                 onApply={applyPerspectiveArtworkCrop}
                                 onCancel={() => setPaintingCropperRequest(null)}
                               />
                             </div>
                           ) : (
                             <>
-                              <div className="mt-4 flex justify-center rounded-xl bg-[#EDE6D8] p-4 sm:p-5">
-                                <div className="w-full max-w-3xl border border-[#CBBDA7] bg-[#FCFAF4] p-2 shadow-[0_8px_22px_rgba(49,39,27,.16)]">
-                                  <img
-                                    src={paintingUploadCrop?.previewUrl || paintingOriginalPreviewUrl}
-                                    alt={paintingUploadCrop ? 'Straightened original painting preview' : 'Selected original painting presentation preview'}
-                                    draggable={false}
-                                    onContextMenu={(previewEvent) => previewEvent.preventDefault()}
-                                    className="mx-auto block h-auto w-full select-none object-contain"
-                                    style={{ width: '100%', height: 'auto', objectFit: 'contain', userSelect: 'none', WebkitUserDrag: 'none' }}
-                                  />
-                                </div>
+                              <div className="mt-4">
+                                <Interactive3DPaintingViewer
+                                  image={paintingUploadCrop?.previewUrl || paintingOriginalPreviewUrl}
+                                  title={form.title || 'Your painting'}
+                                  widthIn={paintingUploadCrop ? Number(form.artwork_width_in) || null : null}
+                                  heightIn={paintingUploadCrop ? Number(form.artwork_height_in) || null : null}
+                                  presentation={/paper/i.test(`${form.medium} ${form.delivery_format}`) ? 'paper' : 'canvas'}
+                                  depthIn={/board|panel/i.test(form.delivery_format) ? 0.3 : 1.5}
+                                />
                               </div>
                               <p className="mt-3 text-xs leading-5 text-[#51483F]" role="status" aria-live="polite">
                                 {paintingUploadCrop
-                                  ? `Perspective crop applied at ${paintingUploadCrop.width.toLocaleString('en-IN')} × ${paintingUploadCrop.height.toLocaleString('en-IN')} px. The straightened master file will be uploaded at this resolution.`
-                                  : 'Original master photo selected. Crop & Straighten 4 Corners opens the local precision editor.'}
+                                  ? `Ready. This is how collectors will see it. Saved at ${paintingUploadCrop.width.toLocaleString('en-IN')} × ${paintingUploadCrop.height.toLocaleString('en-IN')} px.${paintingUploadCrop.ratioMatches === false ? ' The photo’s shape does not match the size you entered, so please check the width and height.' : ''}`
+                                  : 'Choose Straighten painting to remove the background.'}
                               </p>
                             </>
                           )}
                         </section>
                       )}
+
+                      <div id="listing-size" className="step-anchor" aria-hidden="true" />
+                      <section className="rounded-2xl border border-[#D5C5AA] bg-white/60 p-4">
+                        <p className="eyebrow">Exact artwork dimensions · public size callout</p>
+                        <p className="mt-1 text-xs leading-5 text-muted">Enter the actual artwork width and height. These measurements appear on the public listing and its separate dimension-guide view.</p>
+                        <label className="label mt-3 block">Quick-select canvas board size
+                          <select className="field mt-1" value={MARKET_CANVAS_SIZES.some(([width, height]) => Number(form.artwork_width_in) === width && Number(form.artwork_height_in) === height) ? `${form.artwork_width_in}x${form.artwork_height_in}` : 'custom'} onChange={(event) => {
+                            const selected = MARKET_CANVAS_SIZES.find(([width, height]) => `${width}x${height}` === event.target.value);
+                            if (selected) setForm((current) => applyFrameOuterCalculation(current, { artwork_width_in: String(selected[0]), artwork_height_in: String(selected[1]) }));
+                          }}>
+                            <option value="custom">Custom inches</option>
+                            {MARKET_CANVAS_SIZES.map(([width, height]) => <option key={`${width}x${height}`} value={`${width}x${height}`}>{width} × {height} in{approximatePaperSizeLabel(width, height) ? ` · approx. ${approximatePaperSizeLabel(width, height)}` : ''}</option>)}
+                          </select>
+                        </label>
+                        <div className="mt-3 grid grid-cols-2 gap-3">
+                          <label className="label">Width (in)<input className="field mt-1" type="number" min="0.1" max="1000" step="0.01" required value={form.artwork_width_in} onChange={(event) => setForm((current) => applyFrameOuterCalculation(current, { artwork_width_in: event.target.value }))}/></label>
+                          <label className="label">Height (in)<input className="field mt-1" type="number" min="0.1" max="1000" step="0.01" required value={form.artwork_height_in} onChange={(event) => setForm((current) => applyFrameOuterCalculation(current, { artwork_height_in: event.target.value }))}/></label>
+                        </div>
+                        {approximatePaperSizeLabel(form.artwork_width_in, form.artwork_height_in) && <p className="mt-2 text-[10px] font-medium text-[#2F4239]">Your entered dimensions are close to standard {approximatePaperSizeLabel(form.artwork_width_in, form.artwork_height_in)} paper size. The exact dimensions above remain unchanged.</p>}
+                      </section>
 
                       <div id="listing-story" className="step-anchor" aria-hidden="true" />
                       {[
@@ -2301,8 +2342,50 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
                           placeholder="Share the feeling, process and story behind this work."
                         />
                       </label>
-                      <label className="label">Optional video links · one HTTPS URL per line<textarea className="field mt-1 min-h-20" maxLength={10000} value={form.video_urls} onChange={(event) => setForm((current) => ({ ...current, video_urls: event.target.value }))} placeholder="https://…" /></label>
 
+                      {/* LISTING PRICE */}
+                      <div id="listing-price" className="step-anchor" aria-hidden="true" />
+
+                      {form.presentation_mode !== 'both' && <label className="label">
+                        Artwork Selling Price (₹) · excludes packing
+
+                        <input
+                          className="field mt-1"
+                          value={form.price}
+                          onChange={(e) => setForm((current) => ({
+                            ...current,
+                            price: e.target.value,
+                          }))}
+                          required
+                          type="number"
+                          min="1"
+                          step="0.01"
+                        />
+                        <small className="text-muted">Enter the retail selling price for the artwork before packing. Your Artist / Platform split is shown below.</small>
+                      </label>}
+                      {form.presentation_mode === 'both' && <p className="rounded-xl border border-[#D5C5AA] bg-white/70 p-3 text-xs leading-5 text-muted">Enter separate Unframed and Framed artwork selling prices above. The self-packing amount below is added once to the selected presentation at checkout.</p>}
+                      <div className="rounded-xl border border-[#B88746]/45 bg-[#F7F2E7] p-3 text-xs leading-5 text-[#51483F]">
+                        <b className="block text-[10px] uppercase tracking-[.13em] text-[#2F4239]">Artist Self-Packing Standard</b>
+                        <p className="mt-1">All original paintings are packed by the artist prior to courier pickup using the selected packaging format above. Enter your fair packing material cost below—100% of this packing charge goes directly to you and is shown transparently within the collector's MRP.</p>
+                      </div>
+                      <label className="label">
+                        Artist Protective Packaging Cost (₹)
+                        <input className="field mt-1" type="number" min="0" max="1000000" step="0.01" value={form.self_packing_cost} onChange={(event) => setForm((current) => ({ ...current, self_packing_cost: event.target.value }))} />
+                        <small className="mt-1 block text-muted">This amount is added to the public MRP. It is paid entirely to you and is excluded from the artwork commission split.</small>
+                      </label>
+                      <section className="overflow-hidden rounded-2xl border border-[#B88746]/70 bg-[#F7F2E7] p-4 shadow-[0_8px_24px_rgba(77,59,35,0.07)]">
+                        <p className="border-b border-[#B88746]/45 pb-3 text-xs leading-6 text-[#51483F]">Your artwork selling price (excluding packing cost) is split <b>{isArtOAdda ? 'ARTIST SHARE 70% · PLATFORM & COLLECTIVE SHARE 30%' : `${Math.round(artistShareRate * 100)}% Artist / ${Math.round(artistCommissionRate * 100)}% Platform`}</b>{!isArtOAdda ? ` (${artist?.is_founding_artist ? 'Founding Artist' : 'Standard Artist'})` : ''}. Any self-packing cost entered above is added separately and 100% recovered by you.</p>
+                        <div className="mt-3 grid gap-2 sm:grid-cols-3">
+                          <div className="rounded-xl border border-[#2F4239] bg-[#2F4239] p-3 text-[#F7F2E7]"><span className="block text-[9px] font-bold uppercase tracking-[.14em] text-[#E6D4B2]">Artist share</span><b className="mt-1 block font-display text-2xl">{money(previewArtistTotal)}</b><small className="mt-1 block text-[10px] leading-4 text-[#E5E7DF]">Includes 100% self-packing recovery</small></div>
+                          <div className="rounded-xl border border-[#D6C6A9] bg-white/75 p-3"><span className="block text-[9px] font-bold uppercase tracking-[.14em] text-[#78684F]">{isArtOAdda ? 'Platform & collective share' : 'Platform commission'}</span><b className="mt-1 block font-display text-xl text-[#3E463F]">{money(previewPlatformShare)}</b><small className="mt-1 block text-[10px] leading-4 text-muted">Artwork selling price only</small></div>
+                          <div className="rounded-xl border border-[#D6C6A9] bg-white/75 p-3"><span className="block text-[9px] font-bold uppercase tracking-[.14em] text-[#78684F]">Collector total</span><b className="mt-1 block font-display text-xl text-[#3E463F]">{money(previewArtworkPrice + previewSelfPackingCost)}</b><small className="mt-1 block text-[10px] leading-4 text-muted">Before courier charges</small></div>
+                        </div>
+                      </section>
+
+                      {previewArtworkPrice > 0 && <p className="rounded-xl border border-[#D5C5AA] bg-white/70 p-3 text-[13px] leading-6 text-[#51483F]">Collectors outside India see <b>{money(internationalExportPrice(previewArtworkPrice).inr + previewSelfPackingCost)}</b>, calculated for you from this price. It ships unframed, and air courier is added at checkout.</p>}
+                      <details className="listing-more" open={form.presentation_mode === 'both' || undefined}>
+                        <summary>Framing, packing and extras <span>Already filled in. Open only to change something.</span></summary>
+                        <div className="grid grid-cols-1 gap-3 pt-3">
                       <div id="listing-presentation" className="step-anchor" aria-hidden="true" />
                       <div>
                         <p className="choice-label">Presentation offer</p>
@@ -2413,45 +2496,7 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
                       </section>
 
 
-                      {/* LISTING PRICE */}
-                      <div id="listing-price" className="step-anchor" aria-hidden="true" />
-
-                      {form.presentation_mode !== 'both' && <label className="label">
-                        Artwork Selling Price (₹) · excludes packing
-
-                        <input
-                          className="field mt-1"
-                          value={form.price}
-                          onChange={(e) => setForm((current) => ({
-                            ...current,
-                            price: e.target.value,
-                          }))}
-                          required
-                          type="number"
-                          min="1"
-                          step="0.01"
-                        />
-                        <small className="text-muted">Enter the retail selling price for the artwork before packing. Your Artist / Platform split is shown below.</small>
-                      </label>}
-                      {form.presentation_mode === 'both' && <p className="rounded-xl border border-[#D5C5AA] bg-white/70 p-3 text-xs leading-5 text-muted">Enter separate Unframed and Framed artwork selling prices above. The self-packing amount below is added once to the selected presentation at checkout.</p>}
-                      <div className="rounded-xl border border-[#B88746]/45 bg-[#F7F2E7] p-3 text-xs leading-5 text-[#51483F]">
-                        <b className="block text-[10px] uppercase tracking-[.13em] text-[#2F4239]">Artist Self-Packing Standard</b>
-                        <p className="mt-1">All original paintings are packed by the artist prior to courier pickup using the selected packaging format above. Enter your fair packing material cost below—100% of this packing charge goes directly to you and is shown transparently within the collector's MRP.</p>
-                      </div>
-                      <label className="label">
-                        Artist Protective Packaging Cost (₹)
-                        <input className="field mt-1" type="number" min="0" max="1000000" step="0.01" value={form.self_packing_cost} onChange={(event) => setForm((current) => ({ ...current, self_packing_cost: event.target.value }))} />
-                        <small className="mt-1 block text-muted">This amount is added to the public MRP. It is paid entirely to you and is excluded from the artwork commission split.</small>
-                      </label>
-                      <section className="overflow-hidden rounded-2xl border border-[#B88746]/70 bg-[#F7F2E7] p-4 shadow-[0_8px_24px_rgba(77,59,35,0.07)]">
-                        <p className="border-b border-[#B88746]/45 pb-3 text-xs leading-6 text-[#51483F]">Your artwork selling price (excluding packing cost) is split <b>{isArtOAdda ? 'ARTIST SHARE 70% · PLATFORM & COLLECTIVE SHARE 30%' : `${Math.round(artistShareRate * 100)}% Artist / ${Math.round(artistCommissionRate * 100)}% Platform`}</b>{!isArtOAdda ? ` (${artist?.is_founding_artist ? 'Founding Artist' : 'Standard Artist'})` : ''}. Any self-packing cost entered above is added separately and 100% recovered by you.</p>
-                        <div className="mt-3 grid gap-2 sm:grid-cols-3">
-                          <div className="rounded-xl border border-[#2F4239] bg-[#2F4239] p-3 text-[#F7F2E7]"><span className="block text-[9px] font-bold uppercase tracking-[.14em] text-[#E6D4B2]">Artist share</span><b className="mt-1 block font-display text-2xl">{money(previewArtistTotal)}</b><small className="mt-1 block text-[10px] leading-4 text-[#E5E7DF]">Includes 100% self-packing recovery</small></div>
-                          <div className="rounded-xl border border-[#D6C6A9] bg-white/75 p-3"><span className="block text-[9px] font-bold uppercase tracking-[.14em] text-[#78684F]">{isArtOAdda ? 'Platform & collective share' : 'Platform commission'}</span><b className="mt-1 block font-display text-xl text-[#3E463F]">{money(previewPlatformShare)}</b><small className="mt-1 block text-[10px] leading-4 text-muted">Artwork selling price only</small></div>
-                          <div className="rounded-xl border border-[#D6C6A9] bg-white/75 p-3"><span className="block text-[9px] font-bold uppercase tracking-[.14em] text-[#78684F]">Collector total</span><b className="mt-1 block font-display text-xl text-[#3E463F]">{money(previewArtworkPrice + previewSelfPackingCost)}</b><small className="mt-1 block text-[10px] leading-4 text-muted">Before courier charges</small></div>
-                        </div>
-                      </section>
-
+                      <label className="label">Optional video links · one HTTPS URL per line<textarea className="field mt-1 min-h-20" maxLength={10000} value={form.video_urls} onChange={(event) => setForm((current) => ({ ...current, video_urls: event.target.value }))} placeholder="https://…" /></label>
                       {/* STOCK, EDITION AND PRINT DETAILS */}
 
                       {photographerStudio && <p className="rounded-xl border border-[#D5C5AA] bg-[#F7F2E7] p-3 text-xs leading-5 text-muted">Fine-Art Photography stock is managed automatically from the launched Grade I–IV editions (30 / 20 / 10 / 5). No manual stock quantity is required.</p>}
@@ -2530,26 +2575,6 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
                         </label>
                       ))}
 
-                      <div id="listing-size" className="step-anchor" aria-hidden="true" />
-                      <section className="rounded-2xl border border-[#D5C5AA] bg-white/60 p-4">
-                        <p className="eyebrow">Exact artwork dimensions · public size callout</p>
-                        <p className="mt-1 text-xs leading-5 text-muted">Enter the actual artwork width and height. These measurements appear on the public listing and its separate dimension-guide view.</p>
-                        <label className="label mt-3 block">Quick-select canvas board size
-                          <select className="field mt-1" value={MARKET_CANVAS_SIZES.some(([width, height]) => Number(form.artwork_width_in) === width && Number(form.artwork_height_in) === height) ? `${form.artwork_width_in}x${form.artwork_height_in}` : 'custom'} onChange={(event) => {
-                            const selected = MARKET_CANVAS_SIZES.find(([width, height]) => `${width}x${height}` === event.target.value);
-                            if (selected) setForm((current) => applyFrameOuterCalculation(current, { artwork_width_in: String(selected[0]), artwork_height_in: String(selected[1]) }));
-                          }}>
-                            <option value="custom">Custom inches</option>
-                            {MARKET_CANVAS_SIZES.map(([width, height]) => <option key={`${width}x${height}`} value={`${width}x${height}`}>{width} × {height} in{approximatePaperSizeLabel(width, height) ? ` · approx. ${approximatePaperSizeLabel(width, height)}` : ''}</option>)}
-                          </select>
-                        </label>
-                        <div className="mt-3 grid grid-cols-2 gap-3">
-                          <label className="label">Width (in)<input className="field mt-1" type="number" min="0.1" max="1000" step="0.01" required value={form.artwork_width_in} onChange={(event) => setForm((current) => applyFrameOuterCalculation(current, { artwork_width_in: event.target.value }))}/></label>
-                          <label className="label">Height (in)<input className="field mt-1" type="number" min="0.1" max="1000" step="0.01" required value={form.artwork_height_in} onChange={(event) => setForm((current) => applyFrameOuterCalculation(current, { artwork_height_in: event.target.value }))}/></label>
-                        </div>
-                        {approximatePaperSizeLabel(form.artwork_width_in, form.artwork_height_in) && <p className="mt-2 text-[10px] font-medium text-[#2F4239]">Your entered dimensions are close to standard {approximatePaperSizeLabel(form.artwork_width_in, form.artwork_height_in)} paper size. The exact dimensions above remain unchanged.</p>}
-                      </section>
-
                       <section className="rounded-2xl border border-[#D5C5AA] bg-white/60 p-4">
                         <p className="eyebrow">Packaging method &amp; courier parcel calculation</p>
                         <label className="label mt-3 block">Packaging Method
@@ -2608,6 +2633,9 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
                           }
                         })()}
                       </section>
+
+                        </div>
+                      </details>
 
                       {uploadProgress && <div className="rounded-xl border border-[#D5C5AA] bg-white p-3" role="status" aria-live="polite"><div className="flex items-center justify-between gap-3 text-xs"><span>{uploadProgress.label}</span><b className="tabular-nums">{uploadProgress.percent}%</b></div><div className="mt-2 h-2 overflow-hidden rounded-full bg-[#eee5d9]"><div className="h-full rounded-full bg-[#C69249] transition-[width] duration-200" style={{ width: `${uploadProgress.percent}%` }}/></div></div>}
 
@@ -2816,7 +2844,7 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
                                               onClick={() => openExistingPaintingCropper(painting)}
                                               className="rounded-full border border-[#B88746] bg-[#18221D] px-4 py-2.5 text-[9px] font-bold uppercase tracking-[.15em] text-[#F7F1E3] shadow-sm transition hover:bg-[#2F4239] disabled:opacity-50"
                                             >
-                                              {paintingEditMasterCrop?.paintingId === painting.id ? 'Re-Crop 4 Corners' : 'Crop & Straighten 4 Corners'}
+                                              {paintingEditMasterCrop?.paintingId === painting.id ? 'Adjust corners' : 'Straighten painting'}
                                             </button>
                                             <button
                                               type="button"
@@ -2841,7 +2869,9 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
                                             inline
                                             file={paintingCropperRequest.file || null}
                                             imageUrl={paintingCropperRequest.imageUrl || ''}
-                                            targetAspectRatio={paintingCropperRequest.targetAspectRatio || null}
+                                            widthIn={paintingEditForm.artwork_width_in || ''}
+                                            heightIn={paintingEditForm.artwork_height_in || ''}
+                                            onSizeChange={(patch) => setPaintingEditForm((current) => applyFrameOuterCalculation(current, Object.fromEntries(Object.entries(patch).map(([key, value]) => [key === 'widthIn' ? 'artwork_width_in' : 'artwork_height_in', value]))))}
                                             onApply={applyPerspectiveArtworkCrop}
                                             onCancel={() => setPaintingCropperRequest(null)}
                                           />
