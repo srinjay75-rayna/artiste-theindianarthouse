@@ -143,6 +143,7 @@ export default function PranabRoyMentorClient() {
       setPasscode('');
       await loadDashboard();
       setNotice('Welcome to the Art O Adda Mentor Portal.');
+      window.dispatchEvent(new Event('artiste:mentor-sign-in'));
     } catch (loginError) {
       setError(loginError.message || 'Mentor login failed.');
     } finally {

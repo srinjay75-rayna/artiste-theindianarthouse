@@ -1,10 +1,45 @@
 'use client';
 
-import { useEffect } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { usePathname } from 'next/navigation';
+import { Hand, Palette, PenTool } from 'lucide-react';
+import { getPortalSession, subscribePortalSession } from '@/lib/client-auth';
 
-const targets = 'main h1, main h2, main h3, footer h2, footer h3, [role="dialog"] h2, form legend, .artwork-stage-motion, .department-grid > a, .art-card, .portrait-card';
+const targets = 'h1, h2, h3, form legend, form > label, footer nav, .artwork-stage-motion, .department-grid > a, .art-card, .portrait-card, [data-exhibit-motion]';
 
 export default function SiteMotion() {
+  const pathname = usePathname();
+  const welcomed = useRef('');
+  const [greeting, setGreeting] = useState('');
+  useEffect(() => {
+    let timer;
+    function greet() {
+      const session = getPortalSession();
+      const role = session?.accountType || session?.user?.user_metadata?.account_type;
+      const kind = role;
+      const key = kind && (session?.user?.id || kind);
+      if (!key) { welcomed.current = ''; setGreeting(''); return; }
+      if (key === welcomed.current || !['mentor', 'artist', 'customer'].includes(kind)) return;
+      welcomed.current = key;
+      setGreeting(kind);
+      clearTimeout(timer);
+      timer = setTimeout(() => setGreeting(''), 3400);
+    }
+    greet();
+    const unsubscribe = subscribePortalSession(greet);
+    function greetMentor() {
+      clearTimeout(timer);
+      setGreeting('mentor');
+      timer = setTimeout(() => setGreeting(''), 3400);
+    }
+    window.addEventListener('artiste:mentor-sign-in', greetMentor);
+    return () => {
+      unsubscribe();
+      window.removeEventListener('artiste:mentor-sign-in', greetMentor);
+      clearTimeout(timer);
+      setGreeting('');
+    };
+  }, [pathname]);
   useEffect(() => {
     if (!window.IntersectionObserver || !Element.prototype.animate) return;
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -15,10 +50,10 @@ export default function SiteMotion() {
         observer.unobserve(target);
         seen.add(target);
         if (reduced.matches || document.querySelector('.site-navbar[data-paused="true"]')) continue;
-        const heading = target.matches('h1,h2,h3,legend');
+        const heading = target.matches('h1,h2,h3,legend,label');
         target.animate(
-          [{ opacity: .62, ...(heading ? { translate: '0 12px' } : {}) }, { opacity: 1, ...(heading ? { translate: '0 0' } : {}) }],
-          { duration: 520, easing: 'cubic-bezier(.2,.72,.22,1)' },
+          [{ opacity: .4, ...(heading ? { translate: '0 19px' } : {}) }, { opacity: 1, ...(heading ? { translate: '0 0' } : {}) }],
+          { duration: 650, easing: 'cubic-bezier(.2,.72,.22,1)' },
         );
       }
     }, { threshold: .08 });
@@ -43,5 +78,12 @@ export default function SiteMotion() {
     mutations.observe(document.body, { childList: true, subtree: true });
     return () => { observer.disconnect(); mutations.disconnect(); };
   }, []);
-  return null;
+  const Icon = greeting === 'mentor' ? PenTool : greeting === 'artist' ? Palette : Hand;
+  return <>
+    <div key={pathname} className="artiste-route-light" aria-hidden="true" />
+    {greeting && <div className="artiste-welcome" data-portal={greeting} role="status">
+      <Icon size={24} aria-hidden="true" />
+      <span>{greeting === 'mentor' ? 'Welcome, Pranab Roy' : greeting === 'artist' ? 'Welcome to your studio' : 'Hello, welcome back to Artiste'}</span>
+    </div>}
+  </>;
 }

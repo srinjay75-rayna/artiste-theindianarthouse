@@ -641,3 +641,21 @@ body.artwork-open .rayna-launcher-row { visibility: hidden; }
   .occasion-privilege-track span { min-width: 0; padding: .55rem 1rem; line-height: 1.5; }
   .occasion-privilege-track span[aria-hidden="true"] { display: none; }
 }
+
+.artiste-route-light { position: fixed; inset: 0 0 auto; z-index: 150; height: 3px; pointer-events: none; opacity: 0; background: linear-gradient(90deg, transparent, #b37535, #fff2cb, #608377, transparent); background-size: 200% 100%; }
+.artiste-welcome { position: fixed; z-index: 85; top: min(20dvh, 8rem); right: clamp(.7rem, 3vw, 2rem); display: flex; align-items: center; gap: .8rem; max-width: calc(100vw - 1.4rem); padding: .8rem 1.1rem; border: 1px solid #d9b885; border-radius: 1rem; background: #fdf4e3; color: #244036; box-shadow: 0 12px 38px #31230635; pointer-events: none; }
+.artiste-welcome[data-portal="artist"] { background: #2f5244; color: #fff6e7; }
+.artiste-welcome[data-portal="mentor"] { background: #633d29; color: #fff6e7; }
+@keyframes artiste-route-sweep { 0% { opacity: .95; background-position: 100% 0; } 75% { opacity: .9; } 100% { opacity: 0; background-position: 0 0; } }
+@keyframes artiste-welcome-in { from { opacity: 0; translate: 1.3rem 0; } to { opacity: 1; translate: 0 0; } }
+@keyframes artiste-wave { 0%,100% { rotate: 0deg; } 30% { rotate: 25deg; } 65% { rotate: -17deg; } }
+@keyframes artiste-palette { 0% { rotate: -16deg; scale: .85; } 65% { rotate: 9deg; scale: 1.12; } 100% { rotate: 0deg; scale: 1; } }
+@keyframes artiste-hero-tilt { from { transform: perspective(1100px) rotateY(-2deg) translateY(0); } to { transform: perspective(1100px) rotateY(2deg) translateY(-8px); } }
+@media (prefers-reduced-motion: no-preference) {
+  .artiste-route-light { animation: artiste-route-sweep .95s ease-out both; }
+  .artiste-welcome { animation: artiste-welcome-in .48s cubic-bezier(.2,.8,.2,1) both; }
+  .artiste-welcome svg { transform-origin: 50% 80%; animation: artiste-wave .65s ease-in-out 3; }
+  .artiste-welcome[data-portal="artist"] svg, .artiste-welcome[data-portal="mentor"] svg { animation: artiste-palette .8s ease-out both; }
+  .artiste-hero > :last-child { animation: artiste-hero-tilt 5.5s ease-in-out infinite alternate; }
+  body:has(.site-navbar[data-paused="true"]) :is(.artiste-route-light,.artiste-welcome,.artiste-welcome svg,.artiste-hero > :last-child) { animation: none; }
+}

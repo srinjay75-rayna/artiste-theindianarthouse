@@ -660,7 +660,7 @@ export default function Interactive3DPaintingViewer({
 
     loadImage(image).then(async (photo) => {
       if (cancelled) return;
-      const detected = cropBox?.manual || cropBox?.detector === 4 ? cropBox : await legacyBox(image, photo, widthIn, heightIn) || cropBox;
+      const detected = cropBox?.manual || cropBox?.detector === 5 ? cropBox : await legacyBox(image, photo, widthIn, heightIn) || cropBox;
       if (cancelled) return;
       const area = paintingWindow(photo, detected, widthIn, heightIn);
       const fit = fitArtwork(widthIn, heightIn, area.ratio || photo.naturalWidth * area.w / (photo.naturalHeight * area.h));

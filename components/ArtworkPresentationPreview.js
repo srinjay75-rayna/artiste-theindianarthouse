@@ -57,21 +57,21 @@ export default function ArtworkPresentationPreview({ image, title, dimensions, m
   const formats = { unframed: 'only_print', framed: 'print_1_frame', margin_2_frame_1: 'margin_2_frame', photograph: 'only_print' };
   // Keep the studio sample alongside the physical frame simulation.
   const separateFrame = Boolean(frameFinish?.image_url);
-  const surface = resolveSurface({ mode: isOriginalPainting ? (profile ? 'frame_1' : 'unframed') : mode, medium, deliveryFormat });
+  const surface = resolveSurface({ mode: isOriginalPainting && profile && !FRAME_BUILDS[mode] ? 'frame_1' : mode, medium, deliveryFormat });
   const piece = surface.presentation === 'paper' ? 'paper' : (surface.depthIn ?? 1.5) < 1 ? 'board' : 'canvas';
   const renderStudio = isOriginalPainting
     ? (fallback) => (
       <Interactive3DPaintingViewer
         image={image}
         cropBox={viewCrop}
-        frameFinish={null}
+        frameFinish={frameFinish}
         title={title}
         widthIn={size.width || null}
         heightIn={size.height || null}
         presentation={surface.presentation}
         depthIn={surface.depthIn ?? 1.5}
         matIn={surface.matIn ?? 2}
-        mouldingIn={0.5}
+        mouldingIn={profile && !FRAME_BUILDS[mode] ? 0.5 : surface.mouldingIn}
         surfaceLabel={profile ? "Slim gallery profile" : surface.label}
         fallback={fallback}
       />
@@ -100,8 +100,8 @@ export default function ArtworkPresentationPreview({ image, title, dimensions, m
         surface={piece}
       />
       {separateFrame && (
-        <section className="mt-4 grid grid-cols-[minmax(0,38%)_minmax(0,1fr)] items-center gap-4 rounded-2xl border border-[#D8C7AA] bg-[#F5EDDF] p-3" aria-label="Your chosen frame">
-          <img src={frameFinish.image_url} alt={`${frameFinish.name || 'Chosen'} frame sample`} className="aspect-square w-full rounded-xl bg-white object-cover" />
+        <section data-exhibit-motion className="mt-4 grid grid-cols-[minmax(0,38%)_minmax(0,1fr)] items-center gap-4 rounded-2xl border border-[#D8C7AA] bg-[#F5EDDF] p-3" aria-label="Your chosen frame">
+          <img src={frameFinish.image_url} alt={`${frameFinish.name || 'Chosen'} frame sample`} className="max-h-52 w-full rounded-xl bg-white object-contain" />
           <div className="min-w-0">
             <p className="text-[13px] font-semibold text-[#8A672E]">Your frame</p>
             <p className="font-display text-2xl leading-tight text-[#231F1E]">{frameFinish.name}</p>
