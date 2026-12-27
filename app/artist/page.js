@@ -25,6 +25,7 @@ import EmailOtpAuth from '@/components/EmailOtpAuth';
 import IndianAddressForm from '@/components/IndianAddressForm';
 import FoundingArtistApplication from '@/components/FoundingArtistApplication';
 import ImageCropperModal from '@/components/ImageCropperModal';
+import PerspectiveArtworkCropper from '@/components/PerspectiveArtworkCropper';
 import AccountSettings from '@/components/AccountSettings';
 import PasswordInput from '@/components/PasswordInput';
 import { uploadArtworkFiles } from '@/lib/artwork-direct-upload';
@@ -370,184 +371,6 @@ async function readPhotoDimensions(file) {
 }
 
 
-function artworkEdgeLine(imageData, width, height, edge, offset, sampleCount = 64) {
-  const horizontal = edge === 'top' || edge === 'bottom';
-  const lineLength = horizontal ? width : height;
-  const pixels = imageData.data;
-  const samples = [];
-
-  for (let index = 0; index < sampleCount; index += 1) {
-    const along = Math.min(lineLength - 1, Math.max(0, Math.round(((index + 0.5) / sampleCount) * lineLength)));
-    let x;
-    let y;
-    if (edge === 'top') { x = along; y = offset; }
-    else if (edge === 'bottom') { x = along; y = height - 1 - offset; }
-    else if (edge === 'left') { x = offset; y = along; }
-    else { x = width - 1 - offset; y = along; }
-    const pixel = (y * width + x) * 4;
-    samples.push([pixels[pixel], pixels[pixel + 1], pixels[pixel + 2]]);
-  }
-  return samples;
-}
-
-function isConsistentArtworkBorderLine(samples) {
-  if (!samples.length) return false;
-  const average = [0, 1, 2].map((channel) => samples.reduce((sum, sample) => sum + sample[channel], 0) / samples.length);
-  const consistent = samples.filter((sample) => Math.max(
-    Math.abs(sample[0] - average[0]),
-    Math.abs(sample[1] - average[1]),
-    Math.abs(sample[2] - average[2])
-  ) <= 26).length;
-  return consistent / samples.length >= 0.9;
-}
-
-function measureUniformEdgeBorder(imageData, width, height, edge) {
-  const horizontal = edge === 'top' || edge === 'bottom';
-  const edgeLength = horizontal ? height : width;
-  const baseline = artworkEdgeLine(imageData, width, height, edge, 0);
-  if (!isConsistentArtworkBorderLine(baseline)) return 0;
-
-  const maxScan = Math.floor(edgeLength * 0.18);
-  if (maxScan < 4) return 0;
-  let matchingDepth = 0;
-  for (let offset = 1; offset <= maxScan; offset += 1) {
-    const current = artworkEdgeLine(imageData, width, height, edge, offset);
-    let matches = 0;
-    for (let index = 0; index < baseline.length; index += 1) {
-      const reference = baseline[index];
-      const candidate = current[index];
-      if (
-        Math.abs(reference[0] - candidate[0]) <= 28 &&
-        Math.abs(reference[1] - candidate[1]) <= 28 &&
-        Math.abs(reference[2] - candidate[2]) <= 28
-      ) matches += 1;
-    }
-    if (matches / baseline.length < 0.92) break;
-    matchingDepth = offset;
-  }
-
-  const minimumBorder = Math.max(4, Math.round(edgeLength * 0.015));
-  // A uniform band that reaches the search limit is ambiguous: it may be
-  // part of the artwork itself, so retain the full photo rather than guess.
-  if (matchingDepth < minimumBorder || matchingDepth >= maxScan) return 0;
-  return matchingDepth;
-}
-
-async function detectAndCreateLocalArtworkTrim(file) {
-  if (!file || typeof createImageBitmap !== 'function' || typeof document === 'undefined') {
-    return { status: 'unavailable', message: 'This browser could not analyse the image locally. The full photo will be kept.' };
-  }
-
-  let bitmap;
-  try {
-    bitmap = await createImageBitmap(file);
-    const sourceWidth = bitmap.width;
-    const sourceHeight = bitmap.height;
-    if (sourceWidth < 160 || sourceHeight < 160) {
-      return { status: 'complete', message: 'The photo is too small for a reliable border check. The full photo will be kept.' };
-    }
-
-    // Border analysis is sampled for speed. An accepted crop is exported from
-    // the original decoded bitmap at its exact pixel dimensions, without resizing.
-    const sampleScale = Math.min(1, 384 / Math.max(sourceWidth, sourceHeight));
-    const sampleWidth = Math.max(32, Math.round(sourceWidth * sampleScale));
-    const sampleHeight = Math.max(32, Math.round(sourceHeight * sampleScale));
-    const sampleCanvas = document.createElement('canvas');
-    sampleCanvas.width = sampleWidth;
-    sampleCanvas.height = sampleHeight;
-    const sampleContext = sampleCanvas.getContext('2d', { willReadFrequently: true });
-    if (!sampleContext) {
-      return { status: 'unavailable', message: 'The browser could not create a local image preview. The full photo will be kept.' };
-    }
-    sampleContext.drawImage(bitmap, 0, 0, sampleWidth, sampleHeight);
-    const imageData = sampleContext.getImageData(0, 0, sampleWidth, sampleHeight);
-
-    const top = measureUniformEdgeBorder(imageData, sampleWidth, sampleHeight, 'top');
-    const right = measureUniformEdgeBorder(imageData, sampleWidth, sampleHeight, 'right');
-    const bottom = measureUniformEdgeBorder(imageData, sampleWidth, sampleHeight, 'bottom');
-    const left = measureUniformEdgeBorder(imageData, sampleWidth, sampleHeight, 'left');
-
-    const scaleX = sourceWidth / sampleWidth;
-    const scaleY = sourceHeight / sampleHeight;
-    const cropX = Math.max(0, Math.min(sourceWidth - 1, Math.round(left * scaleX)));
-    const cropY = Math.max(0, Math.min(sourceHeight - 1, Math.round(top * scaleY)));
-    const cropRight = Math.max(cropX + 1, Math.min(sourceWidth, sourceWidth - Math.round(right * scaleX)));
-    const cropBottom = Math.max(cropY + 1, Math.min(sourceHeight, sourceHeight - Math.round(bottom * scaleY)));
-    const cropWidth = cropRight - cropX;
-    const cropHeight = cropBottom - cropY;
-    const hasBorder = top > 0 || right > 0 || bottom > 0 || left > 0;
-
-    if (
-      !hasBorder ||
-      cropWidth < sourceWidth * 0.65 ||
-      cropHeight < sourceHeight * 0.65 ||
-      cropWidth * cropHeight < sourceWidth * sourceHeight * 0.6
-    ) {
-      return {
-        status: 'complete',
-        message: 'No clear, uniform outer border was detected. The full photo will be kept.',
-        sourceWidth,
-        sourceHeight,
-      };
-    }
-
-    const outputCanvas = document.createElement('canvas');
-    outputCanvas.width = cropWidth;
-    outputCanvas.height = cropHeight;
-    const outputContext = outputCanvas.getContext('2d');
-    if (!outputContext) {
-      return { status: 'unavailable', message: 'The browser could not prepare a full-resolution crop. The full photo will be kept.' };
-    }
-    outputContext.imageSmoothingEnabled = false;
-    outputContext.drawImage(bitmap, cropX, cropY, cropWidth, cropHeight, 0, 0, cropWidth, cropHeight);
-
-    const outputType = ['image/jpeg', 'image/png', 'image/webp'].includes(file.type) ? file.type : 'image/jpeg';
-    const quality = outputType === 'image/jpeg' || outputType === 'image/webp' ? 1 : undefined;
-    const blob = await new Promise((resolve) => outputCanvas.toBlob(resolve, outputType, quality));
-    outputCanvas.width = 0;
-    outputCanvas.height = 0;
-    if (!blob || blob.size > 50 * 1024 * 1024) {
-      return { status: 'unavailable', message: 'A full-resolution local crop could not be prepared within the upload limit. The full photo will be kept.' };
-    }
-
-    const encodedType = ['image/jpeg', 'image/png', 'image/webp'].includes(blob.type) ? blob.type : outputType;
-    const extension = encodedType === 'image/png' ? 'png' : encodedType === 'image/webp' ? 'webp' : 'jpg';
-    const baseName = String(file.name || 'artwork').replace(/\.[^.]+$/, '') || 'artwork';
-    const trimmedFile = new File([blob], `${baseName}-auto-trim.${extension}`, {
-      type: encodedType,
-      lastModified: file.lastModified || Date.now(),
-    });
-    const removed = {
-      top: Math.round((cropY / sourceHeight) * 1000) / 10,
-      right: Math.round(((sourceWidth - cropRight) / sourceWidth) * 1000) / 10,
-      bottom: Math.round(((sourceHeight - cropBottom) / sourceHeight) * 1000) / 10,
-      left: Math.round((cropX / sourceWidth) * 1000) / 10,
-    };
-    const summary = [
-      removed.top > 0 ? `top ${removed.top}%` : '',
-      removed.right > 0 ? `right ${removed.right}%` : '',
-      removed.bottom > 0 ? `bottom ${removed.bottom}%` : '',
-      removed.left > 0 ? `left ${removed.left}%` : '',
-    ].filter(Boolean).join(' · ');
-
-    return {
-      status: 'complete',
-      trimmedFile,
-      sourceWidth,
-      sourceHeight,
-      croppedWidth: cropWidth,
-      croppedHeight: cropHeight,
-      summary,
-      message: `Detected a consistent outer border: ${summary}. The trimmed preview uses the original crop pixels without resizing.`,
-    };
-  } catch (error) {
-    console.warn('[Artist Portal] Local artwork border check was skipped:', error?.message || error);
-    return { status: 'unavailable', message: 'The browser could not complete the local border check. The full photo will be kept.' };
-  } finally {
-    bitmap?.close?.();
-  }
-}
-
 export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
   const router = useRouter();
   const isEmbeddedArtOAdda = embeddedOrganization === 'Art O Adda';
@@ -608,9 +431,11 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
 
   const [form, setForm] = useState(artworkBlank);
   const [photos, setPhotos] = useState([]);
-  const [paintingTrimMode, setPaintingTrimMode] = useState('auto');
-  const [paintingTrimInfo, setPaintingTrimInfo] = useState(null);
-  const paintingTrimTaskRef = useRef(0);
+  const [paintingOriginalPhoto, setPaintingOriginalPhoto] = useState(null);
+  const [paintingOriginalPreviewUrl, setPaintingOriginalPreviewUrl] = useState('');
+  const [paintingUploadCrop, setPaintingUploadCrop] = useState(null);
+  const [paintingCropperRequest, setPaintingCropperRequest] = useState(null);
+  const [paintingEditMasterCrop, setPaintingEditMasterCrop] = useState(null);
   const paintingPreviewUrlsRef = useRef([]);
   const [editingPaintingId, setEditingPaintingId] = useState(null);
   const [savingPaintingId, setSavingPaintingId] = useState(null);
@@ -634,46 +459,102 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
   }
 
   useEffect(() => () => {
-    paintingTrimTaskRef.current += 1;
     paintingPreviewUrlsRef.current.forEach((url) => URL.revokeObjectURL(url));
     paintingPreviewUrlsRef.current = [];
   }, []);
 
-  async function handleOriginalPaintingFilesSelected(event) {
+  function handleOriginalPaintingFilesSelected(event) {
     const selected = Array.from(event.target.files || []).slice(0, 5);
-    const taskId = paintingTrimTaskRef.current + 1;
-    paintingTrimTaskRef.current = taskId;
     revokePaintingPreviewUrls();
     setPhotos(selected);
-    setPaintingTrimMode('auto');
+    setPaintingUploadCrop(null);
+    setPaintingCropperRequest(null);
 
-    const masterFile = selected[0];
+    const masterFile = selected[0] || null;
+    setPaintingOriginalPhoto(masterFile);
     if (!masterFile) {
-      setPaintingTrimInfo(null);
+      setPaintingOriginalPreviewUrl('');
       return;
     }
 
-    const rawPreviewUrl = URL.createObjectURL(masterFile);
-    paintingPreviewUrlsRef.current.push(rawPreviewUrl);
-    setPaintingTrimInfo({
-      taskId,
-      status: 'checking',
-      sourceFile: masterFile,
-      rawPreviewUrl,
-      trimmedPreviewUrl: '',
-      trimmedFile: null,
-      message: 'Checking the photo locally for a uniform studio or wall border…',
-    });
+    const originalPreviewUrl = URL.createObjectURL(masterFile);
+    paintingPreviewUrlsRef.current.push(originalPreviewUrl);
+    setPaintingOriginalPreviewUrl(originalPreviewUrl);
 
-    const result = await detectAndCreateLocalArtworkTrim(masterFile);
-    if (paintingTrimTaskRef.current !== taskId) return;
-
-    let trimmedPreviewUrl = '';
-    if (result.trimmedFile) {
-      trimmedPreviewUrl = URL.createObjectURL(result.trimmedFile);
-      paintingPreviewUrlsRef.current.push(trimmedPreviewUrl);
+    // Original Painting selection opens the local four-corner tool immediately.
+    // Fine-Art Photography follows its unchanged upload path and never opens it.
+    if (!photographerStudio) {
+      const width = Number(form.artwork_width_in || 0);
+      const height = Number(form.artwork_height_in || 0);
+      setPaintingCropperRequest({
+        kind: 'upload',
+        file: masterFile,
+        targetAspectRatio: width > 0 && height > 0 ? width / height : null,
+      });
     }
-    setPaintingTrimInfo({ ...result, taskId, sourceFile: masterFile, rawPreviewUrl, trimmedPreviewUrl });
+  }
+
+  function applyPerspectiveArtworkCrop(result) {
+    const request = paintingCropperRequest;
+    if (!request || !result?.file || !result?.previewUrl) return;
+    paintingPreviewUrlsRef.current.push(result.previewUrl);
+
+    if (request.kind === 'upload') {
+      setPhotos((current) => [result.file, ...current.slice(1)]);
+      setPaintingUploadCrop(result);
+    } else if (request.kind === 'edit' && request.painting?.id) {
+      const paintingId = request.painting.id;
+      const originalMasterUrl = String(request.painting.image_url || '').trim();
+      // Keep the existing master in the retained gallery until the new file is
+      // uploaded. This lets the save flow upload first, then promote the crop
+      // to gallery position zero without temporarily changing image_url.
+      setPaintingEditPhotos((current) => [result.file, ...current.filter((item) => item !== result.file)]);
+      setPaintingEditMasterCrop({
+        paintingId,
+        file: result.file,
+        previewUrl: result.previewUrl,
+        width: result.width,
+        height: result.height,
+        originalMasterUrl,
+        originalGalleryImages: [...paintingEditGalleryImages],
+      });
+    }
+
+    setPaintingCropperRequest(null);
+  }
+
+  function resetNewPaintingToOriginal() {
+    if (!paintingOriginalPhoto) return;
+    setPhotos((current) => [paintingOriginalPhoto, ...current.slice(1)]);
+    setPaintingUploadCrop(null);
+  }
+
+  function resetExistingPaintingMasterCrop(painting) {
+    if (!painting || paintingEditMasterCrop?.paintingId !== painting.id) return;
+    const cropFile = paintingEditMasterCrop.file;
+    setPaintingEditPhotos((current) => current.filter((item) => item !== cropFile));
+    setPaintingEditGalleryImages(paintingEditMasterCrop.originalGalleryImages || [paintingEditMasterCrop.originalMasterUrl].filter(Boolean));
+    setPaintingEditMasterCrop(null);
+  }
+
+  function openExistingPaintingCropper(painting) {
+    if (!painting?.id || photographerStudio || painting.category === 'Photography') return;
+    document.getElementById(`painting-master-crop-source-${painting.id}`)?.click();
+  }
+
+  function handleExistingPaintingCropFileSelected(event, painting) {
+    const selectedFile = event.target.files?.[0] || null;
+    event.target.value = '';
+    if (!selectedFile) return;
+    if (selectedFile.size > 50 * 1024 * 1024) {
+      setActionResult(`edit-${painting.id}`, 'error', 'The original master photo must be 50 MB or smaller.');
+      return;
+    }
+    const savedDimensions = getArtworkDimensionsIn(painting);
+    const targetAspectRatio = Number(savedDimensions.widthIn) > 0 && Number(savedDimensions.heightIn) > 0
+      ? Number(savedDimensions.widthIn) / Number(savedDimensions.heightIn)
+      : null;
+    setPaintingCropperRequest({ kind: 'edit', file: selectedFile, painting, targetAspectRatio });
   }
 
   const [editingDetails, setEditingDetails] = useState(false);
@@ -1460,10 +1341,6 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
       setActionResult('publish', 'error', photographerStudio ? 'Choose exactly 1 master photograph for Fine-Art Photography.' : 'Choose one master photo and up to four additional views for Original Painting.');
       return;
     }
-    if (!photographerStudio && paintingTrimInfo?.sourceFile === photos[0] && paintingTrimInfo.status === 'checking') {
-      setActionResult('publish', 'error', 'The local artwork border preview is still being prepared. Please review it before publishing.');
-      return;
-    }
     if (photos.some((file) => file.size > 50 * 1024 * 1024)) {
       setActionResult('publish', 'error', 'Each original artwork photo must be 50 MB or smaller.');
       return;
@@ -1479,13 +1356,7 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
     setUploadProgress({ percent: 0, label: 'Preparing artwork uploads…' });
     try {
       if (!artist?.id) throw new Error('Your Artist profile could not be verified. Refresh the portal and try again.');
-      const photosForUpload = !photographerStudio &&
-        paintingTrimMode === 'auto' &&
-        paintingTrimInfo?.sourceFile === photos[0] &&
-        paintingTrimInfo?.trimmedFile
-        ? [paintingTrimInfo.trimmedFile, ...photos.slice(1)]
-        : photos;
-      const uploads = await uploadArtworkFiles(photosForUpload, (progress) => {
+      const uploads = await uploadArtworkFiles(photos, (progress) => {
         setUploadProgress({ percent: Math.max(0, Math.min(100, Number(progress.percent || 0))), label: progress.label || 'Uploading artwork…' });
       });
       const payload = {
@@ -1546,10 +1417,11 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
       setActionResult('publish', 'success', result.message || 'Artwork published successfully.');
       setForm({ ...artworkBlank, category: photographerStudio ? 'Photography' : 'Painting' });
       setPhotos([]);
-      paintingTrimTaskRef.current += 1;
+      setPaintingOriginalPhoto(null);
+      setPaintingOriginalPreviewUrl('');
+      setPaintingUploadCrop(null);
+      setPaintingCropperRequest(null);
       revokePaintingPreviewUrls();
-      setPaintingTrimInfo(null);
-      setPaintingTrimMode('auto');
       const photoInput = document.getElementById('artist-painting-photo');
       if (photoInput) photoInput.value = '';
       await loadArtistStudio(false);
@@ -1648,9 +1520,15 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
   async function savePaintingDetails(event, painting) {
     event.preventDefault();
     if (savingPaintingId) return;
+    const pendingMasterCrop = paintingEditMasterCrop?.paintingId === painting.id ? paintingEditMasterCrop : null;
+    if (pendingMasterCrop && paintingEditGalleryImages.length + paintingEditPhotos.length > 5) {
+      setActionResult(`edit-${painting.id}`, 'error', 'This listing allows five photos total. Remove one supporting photo before saving the straightened master; the current master is being retained until the new crop is saved.');
+      return;
+    }
     setSavingPaintingId(painting.id);
     setActionResult(`edit-${painting.id}`, 'loading', 'Saving artwork…');
     const before = painting;
+    let serverSavedPainting = null;
     const draft = paintingEditForm;
     const optimistic = { ...painting, ...draft };
     setArtworks((current) => current.map((item) => item.id === painting.id ? optimistic : item));
@@ -1712,17 +1590,46 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
           manual_packed_for_key: manualPackedForKey,
         };
       }
-      const result = await api(`/api/artist/paintings/${painting.id}`, {
+      const firstSave = await api(`/api/artist/paintings/${painting.id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       });
-      setArtworks((current) => current.map((item) => item.id === painting.id ? result.painting : item));
+      serverSavedPainting = firstSave.painting || null;
+
+      // The existing PATCH endpoint appends newly uploaded files after retained
+      // gallery URLs. When a master crop is applied, make a second metadata-only
+      // pass to put that new full-resolution file first while keeping every other
+      // retained gallery image in its existing order.
+      if (pendingMasterCrop && serverSavedPainting && uploads.length) {
+        const cropGalleryIndex = paintingEditGalleryImages.length;
+        const croppedMasterUrl = serverSavedPainting.gallery_images?.[cropGalleryIndex];
+        if (!croppedMasterUrl) {
+          throw new Error('The cropped master uploaded, but its gallery URL could not be confirmed. Reopen Edit Details and retry the crop save.');
+        }
+        const orderedGallery = [
+          croppedMasterUrl,
+          ...(serverSavedPainting.gallery_images || []).filter((url) => url !== croppedMasterUrl),
+        ];
+        if (orderedGallery.length > 1) {
+          const reorderResult = await api(`/api/artist/paintings/${painting.id}`, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ gallery_images: orderedGallery }),
+          });
+          serverSavedPainting = reorderResult.painting || serverSavedPainting;
+        }
+      }
+
+      if (serverSavedPainting) {
+        setArtworks((current) => current.map((item) => item.id === painting.id ? serverSavedPainting : item));
+      }
       setPaintingEditPhotos([]);
+      setPaintingEditMasterCrop(null);
       setEditingPaintingId(null);
-      setActionResult(`edit-${painting.id}`, 'success', 'Artwork details saved successfully.');
+      setActionResult(`edit-${painting.id}`, 'success', pendingMasterCrop ? 'Artwork details and full-resolution perspective crop saved successfully.' : 'Artwork details saved successfully.');
     } catch (err) {
-      setArtworks((current) => current.map((item) => item.id === painting.id ? before : item));
+      setArtworks((current) => current.map((item) => item.id === painting.id ? (serverSavedPainting || before) : item));
       setActionResult(`edit-${painting.id}`, 'error', err.message || 'Could not save artwork details.');
     } finally {
       setUploadProgress(null);
@@ -1732,6 +1639,9 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
 
   function beginPaintingEdit(painting) {
     setActionFeedback((current) => ({ ...current, [`edit-${painting.id}`]: undefined }));
+    setPaintingEditMasterCrop(null);
+    setPaintingCropperRequest(null);
+    setPaintingEditPhotos([]);
     setEditingPaintingId(painting.id);
     const savedArtworkDimensions = getArtworkDimensionsIn(painting);
     const legacyDimensionsMatch = String(painting.dimensions || '').match(/(\d+(?:\.\d+)?)\s*[x×*]\s*(\d+(?:\.\d+)?)/i);
@@ -2234,26 +2144,36 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
                         </small>
                       </label>
 
-                      {paintingTrimInfo && (
+                      {!photographerStudio && paintingOriginalPhoto && (
                         <section className="rounded-2xl border border-[#D5C5AA] bg-[#F9F4EA] p-4">
-                          <div className="flex flex-wrap items-center justify-between gap-3">
+                          <div className="flex flex-wrap items-start justify-between gap-3">
                             <div>
-                              <p className="eyebrow">Museum presentation preview</p>
-                              <p className="mt-1 text-xs text-muted">Your first photo is checked locally in this browser. No Gemini or external image API is used.</p>
+                              <p className="eyebrow">Museum presentation · Original Painting</p>
+                              <p className="mt-1 text-xs leading-5 text-muted">Straighten the four physical artwork edges locally. Your original photo remains available until you choose to apply a crop.</p>
                             </div>
-                            <div className="inline-flex flex-wrap rounded-full border border-[#D5C5AA] bg-white p-1" role="group" aria-label="Artwork border presentation">
-                              <button type="button" onClick={() => setPaintingTrimMode('full')} aria-pressed={paintingTrimMode === 'full'} className={`rounded-full px-3 py-2 text-[10px] font-bold uppercase tracking-wider transition ${paintingTrimMode === 'full' ? 'bg-[#2F4239] text-[#F7F1E3]' : 'text-[#51483F] hover:bg-[#F5EFE5]'}`}>
-                                Keep Full Photo
+                            <div className="flex flex-wrap gap-2">
+                              <button
+                                type="button"
+                                onClick={() => setPaintingCropperRequest({
+                                  kind: 'upload',
+                                  file: paintingOriginalPhoto,
+                                  targetAspectRatio: Number(form.artwork_width_in) > 0 && Number(form.artwork_height_in) > 0 ? Number(form.artwork_width_in) / Number(form.artwork_height_in) : null,
+                                })}
+                                className="rounded-full border border-[#B88746] bg-[#18221D] px-4 py-2.5 text-[9px] font-bold uppercase tracking-[.15em] text-[#F7F1E3] shadow-sm transition hover:bg-[#2F4239]"
+                              >
+                                Crop &amp; Straighten 4 Corners
                               </button>
-                              <button type="button" onClick={() => setPaintingTrimMode('auto')} aria-pressed={paintingTrimMode === 'auto'} className={`rounded-full px-3 py-2 text-[10px] font-bold uppercase tracking-wider transition ${paintingTrimMode === 'auto' ? 'bg-[#2F4239] text-[#F7F1E3]' : 'text-[#51483F] hover:bg-[#F5EFE5]'}`}>
-                                Auto-Trim Border
-                              </button>
+                              {paintingUploadCrop && (
+                                <button type="button" onClick={resetNewPaintingToOriginal} className="rounded-full border border-[#C9B99F] bg-white px-4 py-2.5 text-[9px] font-bold uppercase tracking-[.15em] text-[#51483F] transition hover:bg-[#F5EFE5]">
+                                  Reset to Original Photo
+                                </button>
+                              )}
                             </div>
                           </div>
                           <div className="mt-4 flex justify-center rounded-xl bg-[#EDE6D8] p-4 sm:p-5">
-                            <div className="w-full border border-[#CBBDA7] bg-[#FCFAF4] p-2 shadow-[0_8px_22px_rgba(49,39,27,.16)]">
+                            <div className="w-full max-w-3xl border border-[#CBBDA7] bg-[#FCFAF4] p-2 shadow-[0_8px_22px_rgba(49,39,27,.16)]">
                               <img
-                                src={paintingTrimMode === 'auto' && paintingTrimInfo.trimmedPreviewUrl ? paintingTrimInfo.trimmedPreviewUrl : paintingTrimInfo.rawPreviewUrl}
+                                src={paintingUploadCrop?.previewUrl || paintingOriginalPreviewUrl}
                                 alt="Selected original painting presentation preview"
                                 draggable={false}
                                 onContextMenu={(previewEvent) => previewEvent.preventDefault()}
@@ -2263,13 +2183,10 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
                             </div>
                           </div>
                           <p className="mt-3 text-xs leading-5 text-[#51483F]" role="status" aria-live="polite">
-                            {paintingTrimInfo.message || (paintingTrimInfo.status === 'checking' ? 'Checking locally…' : 'Full photo retained.')}
+                            {paintingUploadCrop
+                              ? `Perspective crop applied at ${paintingUploadCrop.width.toLocaleString('en-IN')} × ${paintingUploadCrop.height.toLocaleString('en-IN')} px. The cropped master file will be uploaded at this resolution.`
+                              : 'Full original photo selected. Use Crop & Straighten 4 Corners to isolate and flatten the artwork before publishing.'}
                           </p>
-                          {paintingTrimInfo.trimmedFile && paintingTrimMode === 'auto' && (
-                            <p className="mt-1 text-[10px] text-muted">
-                              Full-resolution crop: {paintingTrimInfo.croppedWidth} × {paintingTrimInfo.croppedHeight} px from {paintingTrimInfo.sourceWidth} × {paintingTrimInfo.sourceHeight} px. No image resizing is applied.
-                            </p>
-                          )}
                         </section>
                       )}
 
@@ -2616,16 +2533,14 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
                       {uploadProgress && <div className="rounded-xl border border-[#D5C5AA] bg-white p-3" role="status" aria-live="polite"><div className="flex items-center justify-between gap-3 text-xs"><span>{uploadProgress.label}</span><b className="tabular-nums">{uploadProgress.percent}%</b></div><div className="mt-2 h-2 overflow-hidden rounded-full bg-[#eee5d9]"><div className="h-full rounded-full bg-[#C69249] transition-[width] duration-200" style={{ width: `${uploadProgress.percent}%` }}/></div></div>}
 
                       <button
-                        disabled={busy || isSuspended || (!photographerStudio && paintingTrimInfo?.status === 'checking')}
+                        disabled={busy || isSuspended}
                         className="btn-primary inline-flex items-center justify-center gap-2"
                       >
                         {busy
                           ? <><span className="inline-spinner"/> PUBLISHING ARTWORK...</>
                           : isSuspended
                             ? 'Studio suspended'
-                            : paintingTrimInfo?.status === 'checking'
-                              ? 'Checking artwork border…'
-                              : <>Publish Artwork <ArrowUpRight size={15}/></>}
+                            : <>Publish Artwork <ArrowUpRight size={15}/></>}
                       </button>
                       <InlineActionFeedback feedback={actionFeedback.publish}/>
 
@@ -2797,6 +2712,45 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
                                   onInvalid={() => setActionResult(`edit-${painting.id}`, 'error', 'Check required artwork dimensions or fields above before saving.')}
                                   className="mt-3 grid gap-2 rounded-xl border border-[#D5C5AA] bg-[#F9F4EA] p-3"
                                 >
+                                  {artist?.creator_role !== 'Photographer' && painting.category !== 'Photography' && (
+                                    <section className="rounded-xl border border-[#D5C5AA] bg-[#F4EDDF] p-3">
+                                      <div className="flex flex-wrap items-center justify-between gap-3">
+                                        <div>
+                                          <p className="text-[9px] font-bold uppercase tracking-[.17em] text-[#9A713F]">Original master · Perspective correction</p>
+                                          <p className="mt-1 text-[10px] leading-5 text-[#71685B]">Choose the original full-resolution master file from your device. The compressed gallery preview is never substituted.</p>
+                                        </div>
+                                        <div className="flex flex-wrap gap-2">
+                                          <button
+                                            type="button"
+                                            disabled={savingPaintingId === painting.id}
+                                            onClick={() => openExistingPaintingCropper(painting)}
+                                            className="rounded-full border border-[#B88746] bg-[#18221D] px-4 py-2.5 text-[9px] font-bold uppercase tracking-[.15em] text-[#F7F1E3] shadow-sm transition hover:bg-[#2F4239] disabled:opacity-50"
+                                          >
+                                            Crop &amp; Straighten 4 Corners
+                                          </button>
+                                          {paintingEditMasterCrop?.paintingId === painting.id && (
+                                            <button type="button" onClick={() => resetExistingPaintingMasterCrop(painting)} className="rounded-full border border-[#C9B99F] bg-white px-4 py-2.5 text-[9px] font-bold uppercase tracking-[.15em] text-[#51483F] transition hover:bg-[#F5EFE5]">
+                                              Reset to Original Photo
+                                            </button>
+                                          )}
+                                        </div>
+                                      </div>
+                                      {paintingEditMasterCrop?.paintingId === painting.id && (
+                                        <div className="mt-3 rounded-lg bg-[#EDE6D8] p-3">
+                                          <img src={paintingEditMasterCrop.previewUrl} alt="Full-resolution perspective crop preview" draggable={false} onContextMenu={(previewEvent) => previewEvent.preventDefault()} className="mx-auto block max-h-64 w-auto max-w-full select-none object-contain" style={{ userSelect: 'none', WebkitUserDrag: 'none' }}/>
+                                          <p className="mt-2 text-[10px] text-[#51483F]">New master: {paintingEditMasterCrop.width.toLocaleString('en-IN')} × {paintingEditMasterCrop.height.toLocaleString('en-IN')} px. Save Artwork to promote this crop to the master; the current master will remain as a supporting view. Remove a supporting photo if the five-photo limit would be exceeded.</p>
+                                        </div>
+                                      )}
+                                      <input
+                                        id={`painting-master-crop-source-${painting.id}`}
+                                        type="file"
+                                        accept="image/jpeg,image/png,image/webp,image/avif,image/tiff"
+                                        className="hidden"
+                                        onChange={(event) => handleExistingPaintingCropFileSelected(event, painting)}
+                                      />
+                                    </section>
+                                  )}
+
                                   <label className="label">
                                     Title
 
@@ -3084,14 +3038,15 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
 
                                           <button
                                             type="button"
-                                            className="text-[10px] font-semibold text-clay underline"
+                                            disabled={paintingEditMasterCrop?.paintingId === painting.id && src === paintingEditMasterCrop.originalMasterUrl}
+                                            className="text-[10px] font-semibold text-clay underline disabled:cursor-not-allowed disabled:opacity-50"
                                             onClick={() => setPaintingEditGalleryImages((current) =>
                                               current.filter(
                                                 (_, imageIndex) => imageIndex !== index
                                               )
                                             )}
                                           >
-                                            Remove
+                                            {paintingEditMasterCrop?.paintingId === painting.id && src === paintingEditMasterCrop.originalMasterUrl ? 'Keep until saved' : 'Remove'}
                                           </button>
                                         </div>
                                       ))}
@@ -3107,14 +3062,16 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
                                       type="file"
                                       multiple={artist?.creator_role !== 'Photographer'}
                                       accept="image/jpeg,image/png,image/webp,image/avif,image/tiff"
-                                      onChange={(e) => setPaintingEditPhotos(
-                                        Array.from(e.target.files || []).slice(
-                                          0,
-                                          artist?.creator_role === 'Photographer'
-                                            ? Math.max(0, 1 - paintingEditGalleryImages.length)
-                                            : Math.max(0, 4 - paintingEditGalleryImages.length)
-                                        )
-                                      )}
+                                      onChange={(e) => {
+                                        const selectedFiles = Array.from(e.target.files || []);
+                                        const cropFile = paintingEditMasterCrop?.paintingId === painting.id ? paintingEditMasterCrop.file : null;
+                                        const capacity = Math.max(0, (artist?.creator_role === 'Photographer' ? 1 : 5) - paintingEditGalleryImages.length - (cropFile ? 1 : 0));
+                                        setPaintingEditPhotos((current) => [
+                                          ...(cropFile ? [cropFile] : []),
+                                          ...current.filter((item) => item !== cropFile),
+                                          ...selectedFiles.slice(0, capacity),
+                                        ].slice(0, Math.max(0, (artist?.creator_role === 'Photographer' ? 1 : 5) - paintingEditGalleryImages.length)));
+                                      }}
                                     />
                                   </label>
 
@@ -3767,6 +3724,15 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
 
 
 
+        {paintingCropperRequest && (
+          <PerspectiveArtworkCropper
+            file={paintingCropperRequest.file || null}
+            imageUrl={paintingCropperRequest.imageUrl || ''}
+            targetAspectRatio={paintingCropperRequest.targetAspectRatio || null}
+            onApply={applyPerspectiveArtworkCrop}
+            onCancel={() => setPaintingCropperRequest(null)}
+          />
+        )}
         <ImageCropperModal file={signatureCropSource} shape="square" title="Signature cutout" initialZoom={1.65} maxZoom={4} onCancel={() => setSignatureCropSource(null)} onSave={(file) => { setSignatureFile(file); setSignatureCropSource(null); }} />
         <ImageCropperModal file={profilePhotoCropSource} shape="circle" title="Circular creator profile photo" onCancel={() => setProfilePhotoCropSource(null)} onSave={(file) => { setProfilePhoto(file); setProfilePhotoCropSource(null); }} />
         <p className="mt-14 text-center text-[9px] uppercase tracking-[.2em] text-muted">
