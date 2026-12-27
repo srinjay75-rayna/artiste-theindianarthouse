@@ -231,7 +231,7 @@ export default function AdminDashboard() {
     let completed = 0;
     let failed = 0;
     let firstError = '';
-    const batchSize = 5;
+    const batchSize = 1;
 
     try {
       for (let index = 0; index < pending.length; index += batchSize) {
@@ -253,6 +253,10 @@ export default function AdminDashboard() {
         }));
 
         setNotice(`Isolating paintings… ${completed + failed} / ${pending.length} (${completed} saved)`);
+                if (index + batchSize < pending.length) {
+          await new Promise((resolve) => window.setTimeout(resolve, 4500));
+        }
+
       }
     } catch (isolationRunError) {
       failed += Math.max(0, pending.length - completed - failed);
