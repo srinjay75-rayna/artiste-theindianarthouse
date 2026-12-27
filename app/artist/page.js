@@ -26,6 +26,8 @@ import IndianAddressForm from '@/components/IndianAddressForm';
 import FoundingArtistApplication from '@/components/FoundingArtistApplication';
 import ImageCropperModal from '@/components/ImageCropperModal';
 import PerspectiveArtworkCropper from '@/components/PerspectiveArtworkCropper';
+import SegmentedToggle from '@/components/SegmentedToggle';
+import StudioStepRail from '@/components/StudioStepRail';
 import AccountSettings from '@/components/AccountSettings';
 import PasswordInput from '@/components/PasswordInput';
 import { uploadArtworkFiles } from '@/lib/artwork-direct-upload';
@@ -1834,6 +1836,13 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
   const isStudioWorkSold = (painting) => painting?.is_sold === true || Number(painting?.stock_quantity ?? (painting?.is_sold ? 0 : 1)) <= 0;
   const listedStudioWorks = artworks.filter((painting) => !isStudioWorkSold(painting));
   const soldStudioWorks = artworks.filter(isStudioWorkSold);
+  const listingSteps = [
+    { id: 'listing-photo', label: 'Photo', done: photos.length > 0 && paintingCropperRequest?.kind !== 'upload' },
+    { id: 'listing-story', label: 'Story', done: Boolean(form.title.trim() && form.medium.trim()) },
+    { id: 'listing-presentation', label: 'Format', done: form.delivery_format !== 'Other (Specify exact format)' || Boolean(form.delivery_format_other.trim()) },
+    { id: 'listing-price', label: 'Price', done: form.presentation_mode === 'both' ? Number(form.unframed_price) > 0 && Number(form.framed_price) > 0 : Number(form.price) > 0 },
+    { id: 'listing-size', label: 'Size', done: Number(form.artwork_width_in) > 0 && Number(form.artwork_height_in) > 0 },
+  ];
   const visibleStudioWorks = artistWorksFilter === 'Sold Works' ? soldStudioWorks : listedStudioWorks;
 
   /* ==========================================
@@ -2073,7 +2082,7 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
 
                 {foundingAccessApproved ? (
                 <>
-                <div className="mt-7 grid items-start gap-7 lg:grid-cols-[.9fr_1.1fr]">
+                <div className="mt-7 grid grid-cols-1 items-start gap-7 lg:grid-cols-[minmax(0,.9fr)_minmax(0,1.1fr)]">
 
                   {/* ARTWORK UPLOAD STUDIO */}
 
@@ -2164,9 +2173,11 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
                     ) : (
                     <form
                       onSubmit={uploadArtwork}
-                      className="mt-5 grid gap-3"
+                      className="mt-5 grid grid-cols-1 gap-3"
                     >
+                      <StudioStepRail steps={listingSteps} />
 
+                      <div id="listing-photo" className="step-anchor" aria-hidden="true" />
                       <label className="label">
                         Artwork master files
 
@@ -2246,6 +2257,7 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
                         </section>
                       )}
 
+                      <div id="listing-story" className="step-anchor" aria-hidden="true" />
                       {[
                         ['title', 'Title'],
                         [
@@ -2291,29 +2303,40 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
                       </label>
                       <label className="label">Optional video links · one HTTPS URL per line<textarea className="field mt-1 min-h-20" maxLength={10000} value={form.video_urls} onChange={(event) => setForm((current) => ({ ...current, video_urls: event.target.value }))} placeholder="https://…" /></label>
 
-                      <label className="label">Presentation offer
-                        <select className="field mt-1" value={form.presentation_mode} onChange={(event) => setForm((current) => { const deliveryFormat = current.delivery_format === PAINTING_FRAMED_FORMAT ? 'Canvas Board' : current.delivery_format; const packagingMethod = getDefaultPainterPackagingMethod({ framedStatus: 'Unframed', deliveryFormat }); return { ...current, presentation_mode: event.target.value, framed_status: 'Unframed', delivery_format: deliveryFormat, packaging_method: packagingMethod, packaging_depth_in: String(getDefaultPainterPackagingDepth(packagingMethod)) }; })}>
-                          <option value="single">Offer one presentation format</option>
-                          <option value="both">Offer both Unframed and Framed</option>
-                        </select>
-                        <small className="mt-1 block text-muted">When both are offered, collectors can switch the presentation and see its matching price before checkout.</small>
-                      </label>
-                      {isArtOAdda && <label className="label">Dispatch / Pickup Location
-                        <select className="field mt-1" value={form.pickup_origin || 'artist_personal'} onChange={(event) => setForm((current) => ({ ...current, pickup_origin: event.target.value }))}>
-                          <option value="art_o_adda_studio">Art O Adda Studio (Kolkata)</option>
-                          <option value="artist_personal">My Personal Studio Address</option>
-                        </select>
-                        <small className="mt-1 block text-muted">Choose where this specific painting will be handed to the courier.</small>
-                      </label>}
+                      <div id="listing-presentation" className="step-anchor" aria-hidden="true" />
+                      <div>
+                        <p className="choice-label">Presentation offer</p>
+                        <SegmentedToggle
+                          as="choice"
+                          layout="fill"
+                          label="Presentation offer"
+                          value={form.presentation_mode}
+                          onChange={(mode) => setForm((current) => { const deliveryFormat = current.delivery_format === PAINTING_FRAMED_FORMAT ? 'Canvas Board' : current.delivery_format; const packagingMethod = getDefaultPainterPackagingMethod({ framedStatus: 'Unframed', deliveryFormat }); return { ...current, presentation_mode: mode, framed_status: 'Unframed', delivery_format: deliveryFormat, packaging_method: packagingMethod, packaging_depth_in: String(getDefaultPainterPackagingDepth(packagingMethod)) }; })}
+                          options={[{ value: 'single', label: 'One format' }, { value: 'both', label: 'Unframed and framed' }]}
+                        />
+                        <small className="mt-1.5 block text-muted">With both, collectors can switch the presentation and see its matching price before checkout.</small>
+                      </div>
+                      {isArtOAdda && <div>
+                        <p className="choice-label">Dispatch / pickup location</p>
+                        <SegmentedToggle
+                          as="choice"
+                          layout="fill"
+                          label="Dispatch or pickup location"
+                          value={form.pickup_origin || 'artist_personal'}
+                          onChange={(origin) => setForm((current) => ({ ...current, pickup_origin: origin }))}
+                          options={[{ value: 'artist_personal', label: 'My studio' }, { value: 'art_o_adda_studio', label: 'Art O Adda Studio' }]}
+                        />
+                        <small className="mt-1.5 block text-muted">Where this painting will be handed to the courier.</small>
+                      </div>}
 
-                      {form.presentation_mode !== 'both' && <label className="label">
-                        Framed / Unframed
-
-                        <select
-                          className="field mt-1"
+                      {form.presentation_mode !== 'both' && <div>
+                        <p className="choice-label">Framed or unframed</p>
+                        <SegmentedToggle
+                          as="choice"
+                          layout="fill"
+                          label="Framed or unframed"
                           value={form.framed_status}
-                          onChange={(e) => setForm((current) => {
-                            const nextStatus = e.target.value;
+                          onChange={(nextStatus) => setForm((current) => {
                             return {
                               ...current,
                               framed_status: nextStatus,
@@ -2326,12 +2349,10 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
                               packaging_depth_in: String(getDefaultPainterPackagingDepth(nextStatus === 'Framed' ? 'reinforced_framed_box' : (current.packaging_method === 'reinforced_framed_box' ? getDefaultPainterPackagingMethod({ framedStatus: 'Unframed', deliveryFormat: current.delivery_format === PAINTING_FRAMED_FORMAT ? 'Canvas Board' : current.delivery_format }) : current.packaging_method))),
                             };
                           })}
-                        >
-                          <option>Unframed</option>
-                          <option>Framed</option>
-                        </select>
-                        <small className="mt-1 block text-muted">Upload at least one artwork photo. A framed presentation does not require a second photograph.</small>
-                      </label>}
+                          options={[{ value: 'Unframed', label: 'Unframed' }, { value: 'Framed', label: 'Framed' }]}
+                        />
+                        <small className="mt-1.5 block text-muted">One artwork photo is enough. A framed work does not need a second photograph.</small>
+                      </div>}
 
                       <section className="rounded-2xl border border-[#D5C5AA] bg-white/60 p-5">
                         <div><h3 className="font-display text-xl">Artwork presentation &amp; delivery format</h3><p className="mt-1 text-xs leading-5 text-muted">Choose how this artwork will be presented and prepared for delivery.</p></div>
@@ -2393,6 +2414,7 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
 
 
                       {/* LISTING PRICE */}
+                      <div id="listing-price" className="step-anchor" aria-hidden="true" />
 
                       {form.presentation_mode !== 'both' && <label className="label">
                         Artwork Selling Price (₹) · excludes packing
@@ -2508,6 +2530,7 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
                         </label>
                       ))}
 
+                      <div id="listing-size" className="step-anchor" aria-hidden="true" />
                       <section className="rounded-2xl border border-[#D5C5AA] bg-white/60 p-4">
                         <p className="eyebrow">Exact artwork dimensions · public size callout</p>
                         <p className="mt-1 text-xs leading-5 text-muted">Enter the actual artwork width and height. These measurements appear on the public listing and its separate dimension-guide view.</p>
@@ -2646,9 +2669,16 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
                         My Works &amp; Earnings
                       </h2>
 
-                      <div className="mt-4 flex flex-wrap gap-2" role="tablist" aria-label="My works inventory">
-                        {[['Listed Works', listedStudioWorks.length], ['Sold Works', soldStudioWorks.length]].map(([label, count]) => <button key={label} type="button" role="tab" aria-selected={artistWorksFilter === label} onClick={() => setArtistWorksFilter(label)} className={`rounded-full border px-4 py-2 text-[10px] font-bold uppercase tracking-wider ${artistWorksFilter === label ? 'border-[#2F4239] bg-[#2F4239] text-[#F7F1E3]' : 'border-[#D5C5AA] bg-white/60 text-[#231F1E]'}`}>{label} · {count}</button>)}
-                      </div>
+                      <SegmentedToggle
+                        className="mt-4"
+                        label="My works inventory"
+                        value={artistWorksFilter}
+                        onChange={setArtistWorksFilter}
+                        options={[
+                          { value: 'Listed Works', label: 'Listed', count: listedStudioWorks.length },
+                          { value: 'Sold Works', label: 'Sold', count: soldStudioWorks.length },
+                        ]}
+                      />
                       <p className="mt-2 text-[10px] leading-5 text-muted">Your available works and completed sales stay organised here. Stock indicators update from the current inventory record.</p>
                       <div className="mt-4 grid gap-3">
 
@@ -2663,7 +2693,7 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
                               <img
                                 src={selectedStudioImages[painting.id] || painting.image_url}
                                 alt={painting.title}
-                                className="h-24 w-24 rounded-xl object-cover"
+                                className="h-24 w-24 rounded-xl bg-[#E9E0D2] object-contain p-1"
                               />
 
                               <div className="mt-1 flex gap-1 overflow-x-auto">

@@ -595,7 +595,7 @@ export default function OwnerCommerceSettings({ paintings = [], artists = [], in
   async function uploadArtOAddaFrame(file, frameId) {
     if (!file) return '';
     const form = new FormData(); form.append('file', file); form.append('frameId', frameId);
-    const response = await hostFetch('/api/owner/art-o-adda-frame-photo', { method: 'POST', credentials: 'same-origin', body: form });
+    const response = await hostFetch('/api/owner/art-o-adda-frame-upload', { method: 'POST', credentials: 'same-origin', body: form });
     const data = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(data.error || 'Could not upload this frame photograph.');
     return data.image_url;
@@ -737,7 +737,7 @@ export default function OwnerCommerceSettings({ paintings = [], artists = [], in
   const spin = (key) => busy === key ? <span className="inline-spinner" aria-hidden="true"/> : <Save size={14}/>;
   const savedSummary = (key, label, value) => <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#CFC0A8] bg-[#FAF5EB] p-4"><div className="min-w-0"><p className="inline-flex items-center gap-2 text-[9px] font-bold uppercase tracking-[.14em] text-[#24332C]"><LockKeyhole size={13}/> LOCKED</p><p className="mt-1 text-sm font-semibold text-[#231F1E]">{label}</p><p className="mt-1 truncate text-[10px] text-muted">{value || 'No saved configuration yet'}</p></div><button type="button" className="btn-secondary" onClick={() => setSectionCollapsed(key, false)}>EDIT</button></div>;
 
-  return <section className="grid gap-6">
+  return <section className="grid grid-cols-1 gap-6">
     <div hidden={!workspaceVisible}>
     <div className="flex flex-wrap items-end justify-between gap-3"><div><p className="eyebrow">Private Host workspace</p><h2 className="mt-1 font-display text-3xl">{view === 'photography' ? 'Fine-Art Photography' : view === 'art-o-adda' ? 'Art O Adda Mentor & Order Settings' : 'Consolidated Discounts & Offers'}</h2><p className="mt-1 max-w-3xl text-xs leading-5 text-muted">{view === 'photography' ? 'Grade I–V pricing, edition release locks, bespoke Sovereign configuration and confidential production partner routing.' : view === 'art-o-adda' ? 'Private Host-only contact and payout routing for Art O Adda Mentor Sri Pranab Roy, including automatic paid-order and Painting COA email notifications.' : 'Global and individual discounts, curated series / bundle offers and the floating occasion announcement banner.'}</p></div><span className="pill"><LockKeyhole size={11} className="mr-1"/> Host authenticated</span></div>
     {loading && <p className="rounded-xl border border-[#D5C5AA] bg-white/70 p-4 text-xs text-muted">Loading private host settings…</p>}

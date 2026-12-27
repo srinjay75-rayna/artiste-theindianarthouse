@@ -7,13 +7,15 @@ import { ArtisteLogoMark } from '@/components/ArtisteLogo';
 import GaneshPartnerSettings from '@/components/GaneshPartnerSettings';
 import MasterGradationController from '@/components/MasterGradationController';
 import ArtworkProfitOverride from '@/components/ArtworkProfitOverride';
+import HostWeeklyJournalPanel from '@/components/HostWeeklyJournalPanel';
+import SegmentedToggle from '@/components/SegmentedToggle';
 import { hostFetch } from '@/lib/host-fetch';
 
 const money = (v) => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }).format(Number(v || 0));
 const workspaceTabs = {
   'Fine-Art Photography': ['Photography Pricing & Releases'],
   'Original Paintings': ['Paintings'],
-  'Host Engine & Operations': ['Packing & Dispatch Partners'],
+  'Host Engine & Operations': ['Packing & Dispatch Partners', 'Weekly Journal'],
   'Consolidated Discounts & Offers': ['Discounts & Offers'],
   'Orders, Artists & Vault Ledger': ['Orders', 'Artists', 'Founding Applications', 'Open Creative Entries', 'ACCOUNTS & LEDGER'],
 };
@@ -180,6 +182,8 @@ export default function AdminDashboard() {
   const [artists, setArtists] = useState([]);
   const [orders, setOrders] = useState([]);
   const [payouts, setPayouts] = useState([]);
+  const [syncedAt, setSyncedAt] = useState(null);
+  const [syncStale, setSyncStale] = useState(false);
   const [foundingApplications, setFoundingApplications] = useState([]);
   const [approvedApplications, setApprovedApplications] = useState([]);
   const [creativeEntries, setCreativeEntries] = useState([]);
@@ -341,6 +345,8 @@ export default function AdminDashboard() {
     setArtists(o.artists || []);
     setOrders(o.orders || []);
     setPayouts(o.payouts || []);
+    setSyncedAt(Date.now());
+    setSyncStale(false);
   }, [request]);
 
   useEffect(() => {
@@ -350,19 +356,28 @@ export default function AdminDashboard() {
   useEffect(() => {
     let active = true;
     const refreshLivePayouts = async () => {
+      if (document.visibilityState === 'hidden') return;
       try {
         const response = await hostFetch('/api/admin/overview', { cache: 'no-store' });
         const data = await response.json().catch(() => ({}));
-        if (active && response.ok) {
+        if (!active) return;
+        setSyncStale(!response.ok);
+        if (response.ok) {
           setOrders(data.orders || []);
           setPayouts(data.payouts || []);
+          setSyncedAt(Date.now());
         }
-      } catch {}
+      } catch {
+        if (active) setSyncStale(true);
+      }
     };
     const timer = setInterval(refreshLivePayouts, 12000);
+    // A returning Host sees the Mentor's latest update at once.
+    document.addEventListener('visibilitychange', refreshLivePayouts);
     return () => {
       active = false;
       clearInterval(timer);
+      document.removeEventListener('visibilitychange', refreshLivePayouts);
     };
   }, []);
 
@@ -626,7 +641,7 @@ export default function AdminDashboard() {
     setError('');
     setNotice('');
     try {
-      const result = await request('/api/owner/art-o-adda-mentor-payout', {
+      const result = await request('/api/owner/mentor-payout', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ payout_id: row.id, utr: mentorUtrById[row.id] ?? row.organization_utr ?? '' }),
@@ -780,8 +795,11 @@ export default function AdminDashboard() {
   const paintingIsSold = (painting) => painting.is_sold === true || Number(painting.stock_quantity ?? (painting.is_sold ? 0 : 1)) <= 0;
   const listedOriginalPaintings = originalPaintings.filter((painting) => !paintingIsSold(painting) && painting.is_approved === true);
   const soldOriginalPaintings = originalPaintings.filter(paintingIsSold);
+  const delistedOriginalPaintings = originalPaintings.filter((painting) => !paintingIsSold(painting) && painting.is_approved !== true);
   const visibleOriginalPaintings = originalPaintingsFilter === 'Sold Paintings'
     ? soldOriginalPaintings
+    : originalPaintingsFilter === 'Delisted Paintings'
+      ? delistedOriginalPaintings
     : originalPaintingsFilter === 'All'
       ? originalPaintings
       : listedOriginalPaintings;
@@ -889,50 +907,65 @@ export default function AdminDashboard() {
           ))}
         </div>
 
-        <div className="mb-7 flex flex-wrap items-center gap-2 rounded-2xl border border-[#D5C5AA] bg-[#F9F4EA] p-2">
-          {(workspaceTabs[workspace] || []).map((t) => (
-            <button key={t} type="button" onClick={() => setTab(t)} className={`rounded-full px-4 py-2 text-[10px] font-bold uppercase tracking-wider ${tab === t ? 'border border-[#B88746]/45 bg-[#2F4239] text-[#F7F1E3]' : 'border border-[#D5C5AA] text-[#18221D]'}`}>
-              {t}{t === 'Founding Applications' && foundingApplications.length > 0 ? ` · ${foundingApplications.length}` : t === 'Open Creative Entries' && creativeEntries.length > 0 ? ` · ${creativeEntries.length}` : ''}
-            </button>
-          ))}
-          <button type="button" onClick={refreshVault} disabled={refreshing} aria-busy={refreshing} className="ml-auto inline-flex items-center gap-2 rounded-full border border-[#D5C5AA] px-4 py-2 text-xs font-semibold disabled:opacity-60">
-            <RefreshCw size={13} className={refreshing ? 'animate-spin' : ''}/> {refreshing ? 'Refreshing…' : 'Refresh'}
+        <div className="mb-7 flex flex-wrap items-center justify-between gap-3">
+          {(workspaceTabs[workspace] || []).length > 1 ? (
+            <SegmentedToggle
+              label={`${workspace} sections`}
+              value={tab}
+              onChange={setTab}
+              options={(workspaceTabs[workspace] || []).map((name) => ({
+                value: name,
+                label: name === 'ACCOUNTS & LEDGER' ? 'Accounts & Ledger' : name,
+                count: name === 'Founding Applications' && foundingApplications.length > 0 ? foundingApplications.length
+                  : name === 'Open Creative Entries' && creativeEntries.length > 0 ? creativeEntries.length : null,
+              }))}
+            />
+          ) : <span/>}
+          <button type="button" onClick={refreshVault} disabled={refreshing} aria-busy={refreshing} className="studio-pill">
+            <RefreshCw size={14} className={refreshing ? 'animate-spin' : ''}/> {refreshing ? 'Refreshing…' : 'Refresh'}
           </button>
         </div>
 
-        {notice && <p className="mb-4 rounded-xl bg-green-50 p-3 text-sm text-green-800">{notice}</p>}
-        {error && <p className="mb-4 rounded-xl bg-red-50 p-3 text-sm text-red-800">{error}</p>}
+        {notice && <p role="status" className="mb-4 rounded-xl bg-green-50 p-3 text-sm text-green-800">{notice}</p>}
+        {error && <p role="alert" className="mb-4 rounded-xl bg-red-50 p-3 text-sm text-red-800">{error}</p>}
 
         {['Orders', 'ACCOUNTS & LEDGER'].includes(tab) && (
           <section className="mb-6 rounded-3xl border border-[#B88746]/50 bg-gradient-to-br from-[#F9F4EA] to-[#EFE4D1] p-5 shadow-sm md:p-6">
-            <div className="flex flex-wrap items-end justify-between gap-3">
+            <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
-                <p className="eyebrow">Rolling seven-day performance</p>
-                <h2 className="mt-1 font-display text-2xl">This Week&apos;s Sales, Host Earnings &amp; Payouts Due (Last 7 Days)</h2>
+                <h2 className="font-display text-3xl">This week&apos;s earnings &amp; payouts</h2>
+                <p className="mt-1 text-sm text-muted">Paid orders from the last 7 days. Test orders are excluded.</p>
               </div>
-              <span className="pill">Last 7 × 24 hours</span>
+              <span className="inline-flex items-center gap-2 rounded-full border border-[#D5C5AA] bg-white/70 px-3 py-1.5 text-[13px] text-[#51483F]" role="status">
+                <span className="live-dot" data-state={syncStale ? 'stale' : 'live'} aria-hidden="true"/>
+                {syncStale ? 'Reconnecting to live payouts…' : syncedAt ? `Synced with Mentor Portal ${new Date(syncedAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}` : 'Connecting…'}
+              </span>
             </div>
-            <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            <div className="mt-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
               <div className="rounded-2xl border border-[#D5C5AA] bg-white/75 p-4">
-                <p className="eyebrow">Weekly Confirmed Sales</p>
-                <p className="mt-2 font-display text-3xl">{money(weeklySales)}</p>
-                <small className="text-muted">{weeklyOrders.length} paid order(s)</small>
+                <p className="text-[13px] font-semibold text-[#5C5A50]">Confirmed sales</p>
+                <p className="mt-1 font-display text-3xl tabular-nums">{money(weeklySales)}</p>
+                <p className="mt-1 text-[13px] text-muted">{weeklyOrders.length} paid {weeklyOrders.length === 1 ? 'order' : 'orders'}</p>
               </div>
               <div className="rounded-2xl border border-[#D5C5AA] bg-white/75 p-4">
-                <p className="eyebrow">Weekly Artiste™ Net Earnings</p>
-                <p className="mt-2 font-display text-3xl">{money(weeklyArtisteNetEarnings)}</p>
-                <small className="text-muted">Platform allocation + photography host margin</small>
+                <p className="text-[13px] font-semibold text-[#5C5A50]">Artiste™ net earnings</p>
+                <p className="mt-1 font-display text-3xl tabular-nums">{money(weeklyArtisteNetEarnings)}</p>
+                <p className="mt-1 text-[13px] text-muted">Platform share and photography margin</p>
               </div>
-              <div className="rounded-2xl border border-[#D5C5AA] bg-white/75 p-4">
-                <p className="eyebrow">Weekly Artist Payouts Owed vs. Paid</p>
-                <p className="mt-2 font-display text-2xl">{money(weeklyArtistOwed)}</p>
-                <small className="text-muted">Owed · {money(weeklyArtistPaid)} paid · {money(Math.max(0, weeklyArtistOwed - weeklyArtistPaid))} pending</small>
-              </div>
-              <div className="rounded-2xl border border-[#D5C5AA] bg-white/75 p-4">
-                <p className="eyebrow">Weekly Art O Adda Mentor (15%) Share Owed vs. Paid</p>
-                <p className="mt-2 font-display text-2xl">{money(weeklyMentorOwed)}</p>
-                <small className="text-muted">Owed · {money(weeklyMentorPaid)} paid · {money(Math.max(0, weeklyMentorOwed - weeklyMentorPaid))} pending</small>
-              </div>
+              {[
+                ['Artist payouts due', weeklyArtistOwed, weeklyArtistPaid],
+                ['Mentor 15% share due', weeklyMentorOwed, weeklyMentorPaid],
+              ].map(([label, owed, paid]) => {
+                const pending = Math.max(0, owed - paid);
+                return (
+                  <div key={label} className="rounded-2xl border border-[#D5C5AA] bg-white/75 p-4">
+                    <p className="text-[13px] font-semibold text-[#5C5A50]">{label}</p>
+                    <p className="mt-1 font-display text-3xl tabular-nums">{money(pending)}</p>
+                    <div className="payout-meter mt-2" aria-hidden="true"><span style={{ width: `${owed > 0 ? Math.min(100, (paid / owed) * 100) : 0}%` }}/></div>
+                    <p className="mt-1.5 text-[13px] text-muted">{owed > 0 ? `${money(paid)} paid of ${money(owed)}` : 'Nothing owed this week'}</p>
+                  </div>
+                );
+              })}
             </div>
           </section>
         )}
@@ -969,17 +1002,18 @@ export default function AdminDashboard() {
               </div>
             </section>
 
-            <div className="mb-5 flex flex-wrap gap-2" role="tablist" aria-label="Original painting inventory filter">
-              {[
-                ['Listed Paintings', listedOriginalPaintings.length],
-                ['Sold Paintings', soldOriginalPaintings.length],
-                ['All', originalPaintings.length]
-              ].map(([label, count]) => (
-                <button key={label} type="button" role="tab" aria-selected={originalPaintingsFilter === label} onClick={() => setOriginalPaintingsFilter(label)} className={`rounded-full border px-4 py-2 text-[10px] font-bold uppercase tracking-wider transition-colors ${originalPaintingsFilter === label ? 'border-[#2F4239] bg-[#2F4239] text-[#F7F1E3]' : 'border-[#D5C5AA] bg-[#F9F4EA] text-[#231F1E]'}`}>
-                  {label} · {count}
-                </button>
-              ))}
-            </div>
+            <SegmentedToggle
+              className="mb-5"
+              label="Original painting inventory filter"
+              value={originalPaintingsFilter}
+              onChange={setOriginalPaintingsFilter}
+              options={[
+                { value: 'Listed Paintings', label: 'Listed', count: listedOriginalPaintings.length },
+                { value: 'Sold Paintings', label: 'Sold', count: soldOriginalPaintings.length },
+                { value: 'Delisted Paintings', label: 'Delisted', count: delistedOriginalPaintings.length },
+                { value: 'All', label: 'All', count: originalPaintings.length },
+              ]}
+            />
 
             {visibleOriginalPaintings.length ? (
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -989,9 +1023,9 @@ export default function AdminDashboard() {
                   const status = sold ? 'Sold' : painting.is_approved === true ? 'Listed / Available' : 'Delisted';
                   const dimensions = painting.dimensions || [painting.artwork_width_in, painting.artwork_height_in].filter((value) => Number(value) > 0).join(' × ') + (Number(painting.artwork_width_in) > 0 && Number(painting.artwork_height_in) > 0 ? ' in' : '');
                   return (
-                    <article key={painting.id} className="min-w-0 overflow-hidden rounded-2xl border border-[#D5C5AA] bg-[#F9F4EA] shadow-sm">
-                      <div className="relative aspect-[4/3] bg-[#E9E0D2]">
-                        {painting.image_url ? <img src={painting.image_url} alt={painting.title || 'Original painting'} loading="lazy" className="h-full w-full object-cover"/> : <div className="flex h-full items-center justify-center text-xs text-muted">Artwork preview unavailable</div>}
+                    <article key={painting.id} className="flex min-w-0 flex-col overflow-hidden rounded-2xl border border-[#D5C5AA] bg-[#F9F4EA] shadow-sm">
+                      <div className="relative flex aspect-square items-center justify-center bg-[#E9E0D2] p-5 pt-12">
+                        {painting.image_url ? <img src={painting.image_url} alt={painting.title || 'Original painting'} loading="lazy" className="max-h-full max-w-full object-contain shadow-[0_10px_20px_-8px_rgba(49,39,27,.5)]"/> : <div className="flex h-full items-center justify-center text-xs text-muted">Artwork preview unavailable</div>}
                         <span className={`absolute left-3 top-3 rounded-full px-3 py-1 text-[9px] font-bold uppercase tracking-wider ${sold ? 'bg-red-100 text-red-800' : painting.is_approved ? 'bg-green-100 text-green-800' : 'bg-amber-100 text-amber-900'}`}>{status}</span>
                       </div>
                       <div className="p-3">
@@ -1037,6 +1071,8 @@ export default function AdminDashboard() {
             <GaneshPartnerSettings refreshKey={refreshVersion}/>
           </section>
         )}
+
+        {workspace === 'Host Engine & Operations' && tab === 'Weekly Journal' && <HostWeeklyJournalPanel paintings={paintings} refreshKey={refreshVersion}/>}
 
         {workspace === 'Fine-Art Photography' && tab === 'Photography Pricing & Releases' && <MasterGradationController/>}
 
@@ -1595,17 +1631,16 @@ export default function AdminDashboard() {
                   <h3 className="font-display text-2xl">Financial Statements</h3>
                   <p className="text-xs text-muted">Built from posted double-entry ledger movements.</p>
                 </div>
-                <div className="flex flex-wrap gap-2">
-                  {[
-                    ['trial-balance','Trial Balance'],
-                    ['profit-loss','Profit & Loss'],
-                    ['balance-sheet','Balance Sheet']
-                  ].map(([key,label]) => (
-                    <button key={key} onClick={() => setAccountingReport(key)} className={`rounded-full px-4 py-2 text-xs font-semibold ${accountingReport === key ? 'border border-[#B88746]/45 bg-[#2F4239] text-[#F7F1E3]' : 'border border-[#d9cfc1]'}`}>
-                      {label}
-                    </button>
-                  ))}
-                </div>
+                <SegmentedToggle
+                  label="Financial statement"
+                  value={accountingReport}
+                  onChange={setAccountingReport}
+                  options={[
+                    { value: 'trial-balance', label: 'Trial Balance' },
+                    { value: 'profit-loss', label: 'Profit & Loss' },
+                    { value: 'balance-sheet', label: 'Balance Sheet' },
+                  ]}
+                />
               </div>
 
               {accountingReport === 'trial-balance' && (

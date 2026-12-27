@@ -1,9 +1,10 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { Camera, ImagePlus, X, RotateCcw } from 'lucide-react';
+import { Camera, ImagePlus, Rotate3d, X, RotateCcw } from 'lucide-react';
 import ArtworkProtectionOverlay from '@/components/ArtworkProtectionOverlay';
 import CleanPaintingImage from '@/components/CleanPaintingImage';
+import SegmentedToggle from '@/components/SegmentedToggle';
 
 const PRESENTATIONS = {
   only_print: 'Unframed archival print',
@@ -95,6 +96,8 @@ export default function FrameVisualizer({
   customHeight = null,
   isOriginalPainting = false,
   cleanCropBox = null,
+  // Optional: (fallbackNode) => node. Adds a 3D view beside the wall rooms.
+  renderStudio = null,
 }) {
   const [open, setOpen] = useState(false);
   const [wallMode, setWallMode] = useState('upload');
@@ -104,7 +107,7 @@ export default function FrameVisualizer({
   const [previewScale, setPreviewScale] = useState(100);
   const [wallOffset, setWallOffset] = useState({ x: 0, y: 0 });
   const [dragOrigin, setDragOrigin] = useState(null);
-  const [museumChoice, setMuseumChoice] = useState('limestone');
+  const [museumChoice, setMuseumChoice] = useState(renderStudio ? 'studio3d' : 'limestone');
   const videoRef = useRef(null);
   const streamRef = useRef(null);
   const fileInputRef = useRef(null);
@@ -229,6 +232,15 @@ export default function FrameVisualizer({
     ? <RawOriginalArtwork image={image} title={title} cleanCropBox={cleanCropBox} widthIn={customWidth} heightIn={customHeight} />
     : <ProtectedArtwork image={image} title={title} frameFinish={frameFinish} framed={framed} />;
 
+  const wallRoom = isOriginalPainting ? (
+    <MuseumWall museum={selectedMuseum.key}>
+      <div className="text-center">
+        {artworkDisplay}
+        <p className={`mt-3 text-[9px] font-semibold uppercase tracking-[.16em] ${selectedMuseum.key === 'study' ? 'text-[#EEE1CC]' : 'text-[#6E604E]'}`}>{selectedMuseum.short}</p>
+      </div>
+    </MuseumWall>
+  ) : null;
+
   return (
     <section className="mt-4 rounded-2xl border border-[#D8C7AA] bg-[#F5EDDF] p-3 sm:p-4" aria-label="View artwork on your wall">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
@@ -236,24 +248,24 @@ export default function FrameVisualizer({
           <p className="text-[9px] font-bold uppercase tracking-[.18em] text-[#8A672E]">{isOriginalPainting ? 'Original painting · clean artwork view' : `Artwork preview · ${substrateLabel || `Grade ${grade}`}`}</p>
           {dimensions && <p className="mt-1 font-display text-sm text-[#231F1E]">{dimensions}</p>}
         </div>
-        <span className="text-right text-[9px] font-semibold uppercase tracking-wider text-[#526057]">{isOriginalPainting ? 'Raw artwork · no synthetic frame' : formatName}</span>
+        <span className="text-right text-[9px] font-semibold uppercase tracking-wider text-[#526057]">{!isOriginalPainting ? formatName : museumChoice === 'studio3d' ? 'Drag to turn in 3D' : 'Raw artwork · no synthetic frame'}</span>
       </div>
 
       {isOriginalPainting ? (
         <>
-          <div className="mb-3 grid grid-cols-1 gap-2 sm:grid-cols-3" role="group" aria-label="Museum presentation interiors">
-            {MUSEUM_INTERIORS.map((interior) => (
-              <button key={interior.key} type="button" onClick={() => setMuseumChoice(interior.key)} aria-pressed={museumChoice === interior.key} className={`min-h-11 rounded-xl border px-3 py-2 text-[9px] font-bold uppercase tracking-[.09em] transition ${museumChoice === interior.key ? 'border-[#98713B] bg-[#2F4239] text-[#F7F1E3]' : 'border-[#D5C5AA] bg-white/75 text-[#526057] hover:bg-white'}`}>
-                {interior.label}
-              </button>
-            ))}
-          </div>
-          <MuseumWall museum={museumChoice}>
-            <div className="text-center">
-              {artworkDisplay}
-              <p className={`mt-3 text-[9px] font-semibold uppercase tracking-[.16em] ${museumChoice === 'study' ? 'text-[#EEE1CC]' : 'text-[#6E604E]'}`}>{selectedMuseum.short}</p>
-            </div>
-          </MuseumWall>
+          <SegmentedToggle
+            as="choice"
+            layout="grid"
+            className="mb-3"
+            label="Presentation view"
+            value={museumChoice}
+            onChange={setMuseumChoice}
+            options={[
+              ...(renderStudio ? [{ value: 'studio3d', label: '3D Touch & Rotate', icon: Rotate3d }] : []),
+              ...MUSEUM_INTERIORS.map((interior) => ({ value: interior.key, label: interior.short })),
+            ]}
+          />
+          {museumChoice === 'studio3d' && renderStudio ? renderStudio(wallRoom) : wallRoom}
         </>
       ) : (
         <div className="flex min-h-[220px] items-center justify-center overflow-hidden rounded-xl bg-[#FFFCF6] p-3 sm:min-h-[280px] sm:p-5">

@@ -125,7 +125,12 @@ async function getDashboardData(supabase) {
       .eq('organization_name', ORGANIZATION)
       .order('created_at', { ascending: false });
     if (payoutsError) throw payoutsError;
-    payouts = (payoutRows || []).map((row) => ({
+    // The Host Vault leaves test orders out of live totals; do the same here so
+    // both portals always show the same mentor figures.
+    const { data: testOrders, error: testOrdersError } = await supabase.from('orders').select('id').eq('is_test_order', true);
+    if (testOrdersError) console.warn('Test-order lookup for the mentor portal failed:', testOrdersError.message);
+    const testOrderIds = new Set((testOrders || []).map((order) => String(order.id)));
+    payouts = (payoutRows || []).filter((row) => !testOrderIds.has(String(row.order_id))).map((row) => ({
       ...row,
       artist_name: row.artist_name || artistById.get(String(row.artist_id))?.artist_name || 'Art O Adda Artist',
       organization_fee: money(row.organization_fee),

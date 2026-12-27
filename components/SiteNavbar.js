@@ -432,7 +432,7 @@ export default function SiteNavbar() {
   const navLinks = [
     { label: 'Collection', href: '/collection?tab=all' },
     { label: 'Our Artists', href: '/artists' },
-    { label: 'Journal', href: '/#journal' },
+    { label: 'Journal', href: '/journal' },
   ];
 
   const customerLinks = [

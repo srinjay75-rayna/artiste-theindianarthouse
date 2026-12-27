@@ -9,7 +9,7 @@ export default function HostCouponManager({ paintings = [], onSaved = () => {} }
   const [rows,setRows]=useState([]); const [draft,setDraft]=useState(blank); const [busy,setBusy]=useState(false); const [error,setError]=useState('');
   async function load(){ const r=await hostFetch('/api/owner/coupons',{cache:'no-store'}); const d=await r.json().catch(()=>({})); if(!r.ok) throw new Error(d.error||'Could not load coupons.'); setRows(d.coupons||[]); }
   useEffect(()=>{load().catch(e=>setError(e.message));},[]);
-  function edit(row){setDraft({...row, artwork_ids:row.artwork_ids||[], starts_at:localDate(row.starts_at), ends_at:localDate(row.ends_at)});setError('');setNotice('');}
+  function edit(row){setDraft({...row, artwork_ids:row.artwork_ids||[], starts_at:localDate(row.starts_at), ends_at:localDate(row.ends_at)});setError('');}
   async function save(){
     if (busy) return;
     setBusy(true); setError('');

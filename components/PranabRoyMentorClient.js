@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, CheckCircle2, LogOut, RefreshCw, ShieldCheck, Trash2 } from 'lucide-react';
+import SegmentedToggle from '@/components/SegmentedToggle';
 
 const money = (value) => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 2 }).format(Number(value || 0));
 const dateLabel = (value) => value ? new Date(value).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }) : '—';
@@ -15,7 +16,12 @@ function mobileDigits(value) {
 }
 
 const emptyContact = { email: '', phone: '', whatsapp: '', account_holder_name: '', upi_id: '', bank_account_number: '', confirm_bank_account_number: '', ifsc_code: '', bank_name: '', branch_name: '', payout_note: '' };
-const paintingFilters = ['Listed Works', 'Sold Works', 'Delisted', 'All'];
+const paintingFilters = [
+  ['Listed Works', 'Listed', 'Listed / Available'],
+  ['Sold Works', 'Sold', 'Sold'],
+  ['Delisted', 'Delisted', 'Delisted'],
+  ['All', 'All', ''],
+];
 
 export default function PranabRoyMentorClient() {
   const [passcode, setPasscode] = useState('');
@@ -30,6 +36,8 @@ export default function PranabRoyMentorClient() {
   const [ifscBusy, setIfscBusy] = useState(false);
   const [ifscVerified, setIfscVerified] = useState(false);
   const [paintingFilter, setPaintingFilter] = useState('Listed Works');
+  const [syncedAt, setSyncedAt] = useState(null);
+  const [syncStale, setSyncStale] = useState(false);
 
   const hasSavedMentorContact = Boolean(
     dashboard?.mentor_contact?.email
@@ -58,6 +66,8 @@ export default function PranabRoyMentorClient() {
     }
     if (!response.ok) throw new Error(data.error || 'Could not load the mentor portal.');
     setDashboard(data);
+    setSyncedAt(Date.now());
+    setSyncStale(false);
     const contact = data.mentor_contact || {};
     setMentorContactForm({
       ...emptyContact,
@@ -86,16 +96,24 @@ export default function PranabRoyMentorClient() {
     }
     if (!response.ok) throw new Error(data.error || 'Could not refresh mentor payout status.');
     setDashboard(data);
+    setSyncedAt(Date.now());
+    setSyncStale(false);
     return true;
   }, []);
 
   useEffect(() => {
     if (!dashboard) return undefined;
-    const timer = setInterval(() => {
-      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
-      refreshDashboardOnly().catch(() => {});
-    }, 12000);
-    return () => clearInterval(timer);
+    const sync = () => {
+      if (document.visibilityState === 'hidden') return;
+      refreshDashboardOnly().catch(() => setSyncStale(true));
+    };
+    const timer = setInterval(sync, 12000);
+    // Returning to the tab shows the Host's latest payout at once.
+    document.addEventListener('visibilitychange', sync);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', sync);
+    };
   }, [Boolean(dashboard), refreshDashboardOnly]);
 
   useEffect(() => {
@@ -287,21 +305,31 @@ export default function PranabRoyMentorClient() {
               </div>
 
               {hasSavedMentorContact && !mentorContactEditing ? (
-                <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#CFC0A8] bg-[#FAF5EB] p-4">
-                  <div className="min-w-0">
-                    <p className="inline-flex items-center gap-2 text-[9px] font-bold uppercase tracking-[.14em] text-[#24332C]"><ShieldCheck size={13} /> LOCKED · EDIT</p>
-                    <p className="mt-1 break-all text-sm font-semibold text-[#231F1E]">{dashboard.mentor_contact?.email || 'No notification email saved'}</p>
-                    <div className="mt-2 grid gap-1 text-xs text-muted sm:grid-cols-2">
-                      <p><b className="text-ink">Account Holder:</b> {dashboard.mentor_contact?.account_holder_name || 'Not saved'}</p>
-                      <p><b className="text-ink">Bank &amp; Branch:</b> {[dashboard.mentor_contact?.bank_name, dashboard.mentor_contact?.branch_name].filter(Boolean).join(' · ') || 'Not verified'}</p>
-                      <p><b className="text-ink">Account Number:</b> {dashboard.mentor_contact?.bank_account_number_masked || 'Not saved'}</p>
-                      <p><b className="text-ink">IFSC:</b> {dashboard.mentor_contact?.ifsc_code || 'Not saved'} {dashboard.mentor_contact?.verified_at ? '· Verified' : ''}</p>
-                      <p><b className="text-ink">UPI ID:</b> {dashboard.mentor_contact?.upi_id || 'Not supplied'}</p>
-                      <p><b className="text-ink">Phone / WhatsApp:</b> {dashboard.mentor_contact?.phone ? `+91 ${mobileDigits(dashboard.mentor_contact.phone)}` : 'Not saved'} / {dashboard.mentor_contact?.whatsapp ? `+91 ${mobileDigits(dashboard.mentor_contact.whatsapp)}` : 'Not saved'}</p>
+                <div className="grid gap-4 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
+                  <div className="rounded-2xl bg-[#2F4239] p-5 text-[#F7F1E3] shadow-[0_16px_30px_-18px_rgba(24,34,29,.8)]">
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="font-display text-2xl leading-tight">{dashboard.mentor_contact?.bank_name || 'Bank not verified'}</p>
+                        <p className="text-[13px] text-[#D9D2C0]">{dashboard.mentor_contact?.branch_name || 'Add an IFSC code to verify the branch'}</p>
+                      </div>
+                      <span className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[13px] font-semibold ${dashboard.mentor_contact?.verified_at ? 'bg-[#DCE9DE] text-[#24452F]' : 'bg-[#F5E6C8] text-[#6D4F27]'}`}><ShieldCheck size={14} aria-hidden="true" /> {dashboard.mentor_contact?.verified_at ? 'IFSC verified' : 'Not verified'}</span>
                     </div>
-                    {dashboard.mentor_contact?.payout_note && <p className="mt-2 whitespace-pre-wrap text-xs text-muted">Note: {dashboard.mentor_contact.payout_note}</p>}
+                    <p className="mt-6 text-2xl font-semibold tabular-nums tracking-[.12em]">{dashboard.mentor_contact?.bank_account_number_masked || 'Account not saved'}</p>
+                    <dl className="mt-4 grid grid-cols-2 gap-3 text-[13px]">
+                      <div className="min-w-0"><dt className="text-[#C9C1AE]">Account holder</dt><dd className="mt-0.5 break-words font-semibold">{dashboard.mentor_contact?.account_holder_name || 'Not saved'}</dd></div>
+                      <div><dt className="text-[#C9C1AE]">IFSC</dt><dd className="mt-0.5 font-semibold">{dashboard.mentor_contact?.ifsc_code || 'Not saved'}</dd></div>
+                      <div className="col-span-2 min-w-0"><dt className="text-[#C9C1AE]">UPI ID</dt><dd className="mt-0.5 break-all font-semibold">{dashboard.mentor_contact?.upi_id || 'Not added'}</dd></div>
+                    </dl>
                   </div>
-                  <button type="button" className="btn-secondary" onClick={() => setMentorContactEditing(true)}>EDIT</button>
+                  <div className="flex min-w-0 flex-col justify-between gap-4 rounded-2xl border border-[#CFC0A8] bg-[#FAF5EB] p-5">
+                    <dl className="grid gap-3 text-sm">
+                      <div><dt className="text-[13px] text-muted">Order and certificate emails go to</dt><dd className="mt-0.5 break-all font-semibold">{dashboard.mentor_contact?.email || 'No email saved'}</dd></div>
+                      <div><dt className="text-[13px] text-muted">Phone</dt><dd className="mt-0.5 font-semibold">{dashboard.mentor_contact?.phone ? `+91 ${mobileDigits(dashboard.mentor_contact.phone)}` : 'Not saved'}</dd></div>
+                      <div><dt className="text-[13px] text-muted">WhatsApp</dt><dd className="mt-0.5 font-semibold">{dashboard.mentor_contact?.whatsapp ? `+91 ${mobileDigits(dashboard.mentor_contact.whatsapp)}` : 'Not saved'}</dd></div>
+                      {dashboard.mentor_contact?.payout_note && <div><dt className="text-[13px] text-muted">Payout note</dt><dd className="mt-0.5 whitespace-pre-wrap">{dashboard.mentor_contact.payout_note}</dd></div>}
+                    </dl>
+                    <button type="button" className="studio-pill self-start" onClick={() => setMentorContactEditing(true)}>Edit details</button>
+                  </div>
                 </div>
               ) : (
                 <form onSubmit={saveMentorContact} className="grid gap-3 sm:grid-cols-2">
@@ -361,27 +389,40 @@ export default function PranabRoyMentorClient() {
             </section>
 
             <section>
-              <div className="mb-4"><p className="eyebrow">Mentor 15% share · settlement tracker</p><h2 className="mt-1 font-display text-3xl">Mentor Share &amp; Payouts</h2><p className="mt-1 text-xs text-muted">Order-by-order mentor share recorded from completed Art O Adda painting sales.</p></div>
-              <div className="grid gap-3 sm:grid-cols-3">
-                <div className="rounded-2xl border border-[#D5C5AA] bg-[#F9F4EA] p-5"><p className="eyebrow">Total receivable</p><p className="mt-2 font-display text-3xl">{money(dashboard.totals?.receivable)}</p></div>
-                <div className="rounded-2xl border border-[#D5C5AA] bg-[#F9F4EA] p-5"><p className="eyebrow">Received</p><p className="mt-2 font-display text-3xl text-green-800">{money(dashboard.totals?.received)}</p></div>
-                <div className="rounded-2xl border border-[#D5C5AA] bg-[#F9F4EA] p-5"><p className="eyebrow">Pending balance</p><p className="mt-2 font-display text-3xl text-[#93652E]">{money(dashboard.totals?.pending)}</p></div>
+              <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
+                <div>
+                  <h2 className="font-display text-3xl">Your 15% share</h2>
+                  <p className="mt-1 text-sm text-muted">Recorded for each Art O Adda painting sold. The Host sees the same status.</p>
+                </div>
+                <span className="inline-flex items-center gap-2 rounded-full border border-[#D5C5AA] bg-[#F9F4EA] px-3 py-1.5 text-[13px] text-[#51483F]" role="status">
+                  <span className="live-dot" data-state={syncStale ? 'stale' : 'live'} aria-hidden="true" />
+                  {syncStale ? 'Reconnecting…' : syncedAt ? `Synced with Host ${new Date(syncedAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}` : 'Connecting…'}
+                </span>
+              </div>
+              <div className="grid gap-5 rounded-2xl border border-[#D5C5AA] bg-[#F9F4EA] p-5 sm:grid-cols-[1.2fr_1fr_1fr] sm:items-end">
+                <div>
+                  <p className="text-[13px] font-semibold text-[#5C5A50]">Still to receive</p>
+                  <p className="mt-1 font-display text-4xl tabular-nums text-[#7F541F]">{money(dashboard.totals?.pending)}</p>
+                </div>
+                <div><p className="text-[13px] font-semibold text-[#5C5A50]">Received</p><p className="mt-1 font-display text-2xl tabular-nums text-green-800">{money(dashboard.totals?.received)}</p></div>
+                <div><p className="text-[13px] font-semibold text-[#5C5A50]">Total earned</p><p className="mt-1 font-display text-2xl tabular-nums">{money(dashboard.totals?.receivable)}</p></div>
+                <div className="payout-meter sm:col-span-3" aria-hidden="true"><span style={{ width: `${Number(dashboard.totals?.receivable) > 0 ? Math.min(100, (Number(dashboard.totals?.received) / Number(dashboard.totals.receivable)) * 100) : 0}%` }} /></div>
               </div>
               <div className="mt-4 overflow-x-auto rounded-2xl border border-[#D5C5AA] bg-[#F9F4EA]">
-                <table className="w-full min-w-[900px] text-left text-xs">
-                  <thead className="bg-[#f0e9df] text-[10px] uppercase tracking-wider"><tr>{['Order', 'Contributing artist', 'Sale value', 'Mentor 15% share', 'Payout status', 'UTR / note', 'Action'].map((label) => <th className="p-3" key={label}>{label}</th>)}</tr></thead>
+                <table className="stack-table w-full text-left text-sm">
+                  <thead className="bg-[#f0e9df] text-[13px]"><tr>{['Order', 'Artist', 'Sale value', 'Your 15%', 'Status', 'UTR / note', 'Action'].map((label) => <th className="p-3" key={label}>{label}</th>)}</tr></thead>
                   <tbody>
                     {(dashboard.payouts || []).map((row) => {
                       const isPaid = String(row.organization_payout_status || '').toLowerCase() === 'paid';
                       return (
                         <tr key={row.id} className="border-t border-[#e9dfd1] align-top">
-                          <td className="p-3"><b>{row.order_ref || row.order_id}</b><small className="mt-1 block text-muted">{dateLabel(row.created_at)}</small></td>
-                          <td className="p-3">{row.artist_name}</td>
-                          <td className="p-3">{money(row.gross_amount)}</td>
-                          <td className="p-3 font-semibold text-clay">{money(row.organization_fee)}</td>
-                          <td className="p-3"><span className={`rounded-full px-2.5 py-1 font-semibold ${isPaid ? 'bg-green-100 text-green-800' : 'bg-amber-100 text-amber-900'}`}>{isPaid ? 'Received / Paid' : 'Pending'}</span><small className="mt-2 block text-muted">Received {money(row.organization_paid_amount)}</small>{row.organization_paid_at && <small className="block text-muted">{dateLabel(row.organization_paid_at)}</small>}</td>
-                          <td className="p-3"><input className="field min-w-40" maxLength={200} value={utrById[row.id] ?? row.organization_utr ?? ''} disabled={isPaid} onChange={(event) => setUtrById((current) => ({ ...current, [row.id]: event.target.value }))} placeholder="Optional UTR / note" /></td>
-                          <td className="p-3">{isPaid ? <span className="inline-flex items-center gap-1 text-green-800"><CheckCircle2 size={14} /> Received / Paid</span> : <button type="button" disabled={Boolean(busyKey)} onClick={() => performAction('mark_payout_received', { payoutId: row.id, utr: utrById[row.id] ?? row.organization_utr ?? '' }, `payout-${row.id}`, `Mark ${money(row.organization_fee)} mentor share for order ${row.order_ref || row.order_id} as received?`)} className="action-btn whitespace-nowrap">{busyKey === `payout-${row.id}` ? 'Saving…' : 'Mark Payout Received'}</button>}</td>
+                          <td data-label="Order" className="p-3"><b>{row.order_ref || row.order_id}</b><small className="mt-1 block text-muted">{dateLabel(row.created_at)}</small></td>
+                          <td data-label="Artist" className="p-3">{row.artist_name}</td>
+                          <td data-label="Sale value" className="p-3">{money(row.gross_amount)}</td>
+                          <td data-label="Your 15%" className="p-3 font-semibold text-clay">{money(row.organization_fee)}</td>
+                          <td data-label="Status" className="p-3"><span className={`rounded-full px-2.5 py-1 font-semibold ${isPaid ? 'bg-green-100 text-green-800' : 'bg-amber-100 text-amber-900'}`}>{isPaid ? 'Received / Paid' : 'Pending'}</span>{Number(row.organization_paid_amount) > 0 && <small className="mt-2 block text-muted">Received {money(row.organization_paid_amount)}</small>}{row.organization_paid_at && <small className="block text-muted">{dateLabel(row.organization_paid_at)}</small>}</td>
+                          <td data-label="UTR / note" className="p-3"><input className="field min-w-40" maxLength={200} value={utrById[row.id] ?? row.organization_utr ?? ''} disabled={isPaid} onChange={(event) => setUtrById((current) => ({ ...current, [row.id]: event.target.value }))} placeholder="Optional UTR / note" /></td>
+                          <td data-label="Action" className="p-3">{isPaid ? <span className="inline-flex items-center gap-1 text-green-800"><CheckCircle2 size={14} /> Received / Paid</span> : <button type="button" disabled={Boolean(busyKey)} onClick={() => performAction('mark_payout_received', { payoutId: row.id, utr: utrById[row.id] ?? row.organization_utr ?? '' }, `payout-${row.id}`, `Mark ${money(row.organization_fee)} mentor share for order ${row.order_ref || row.order_id} as received?`)} className="action-btn whitespace-nowrap">{busyKey === `payout-${row.id}` ? 'Saving…' : 'Mark Payout Received'}</button>}</td>
                         </tr>
                       );
                     })}
@@ -393,12 +434,17 @@ export default function PranabRoyMentorClient() {
 
             <section>
               <div className="mb-4"><p className="eyebrow">Collective catalogue · original works</p><h2 className="mt-1 font-display text-3xl">All Art O Adda Paintings</h2><p className="mt-1 text-xs text-muted">Review contributing artists, remaining inventory, listing status and original artwork details. Sold works remain visible for records.</p></div>
-              <div className="mb-4 flex flex-wrap gap-2" role="tablist" aria-label="Art O Adda painting filters">
-                {paintingFilters.map((filter) => {
-                  const count = filter === 'All' ? (dashboard.paintings || []).length : filter === 'Listed Works' ? (dashboard.paintings || []).filter((painting) => painting.status === 'Listed / Available').length : filter === 'Sold Works' ? (dashboard.paintings || []).filter((painting) => painting.status === 'Sold').length : (dashboard.paintings || []).filter((painting) => painting.status === 'Delisted').length;
-                  return <button key={filter} type="button" role="tab" aria-selected={paintingFilter === filter} onClick={() => setPaintingFilter(filter)} className={`rounded-full border px-4 py-2 text-[10px] font-bold uppercase tracking-wider ${paintingFilter === filter ? 'border-[#2F4239] bg-[#2F4239] text-[#F7F1E3]' : 'border-[#D5C5AA] bg-[#F9F4EA] text-[#2F4239]'}`}>{filter} · {count}</button>;
-                })}
-              </div>
+              <SegmentedToggle
+                className="mb-4"
+                label="Art O Adda paintings"
+                value={paintingFilter}
+                onChange={setPaintingFilter}
+                options={paintingFilters.map(([value, label, status]) => ({
+                  value,
+                  label,
+                  count: status ? (dashboard.paintings || []).filter((painting) => painting.status === status).length : (dashboard.paintings || []).length,
+                }))}
+              />
               <div className="grid gap-3 lg:grid-cols-2">
                 {filteredPaintings.map((painting) => {
                   const sold = painting.status === 'Sold';
@@ -406,7 +452,7 @@ export default function PranabRoyMentorClient() {
                   const stock = Number(painting.stock_quantity || 0);
                   return (
                     <article key={painting.id} className="flex min-w-0 gap-3 rounded-2xl border border-[#D5C5AA] bg-[#F9F4EA] p-3 sm:gap-4 sm:p-4">
-                      {painting.image_url ? <img src={painting.image_url} alt={painting.title || 'Art O Adda painting'} className="h-28 w-24 shrink-0 rounded-xl border border-[#e4d8c7] object-cover sm:h-32 sm:w-28" /> : <div className="flex h-28 w-24 shrink-0 items-center justify-center rounded-xl bg-[#eee5d9] text-[9px] text-muted sm:h-32 sm:w-28">No preview</div>}
+                      {painting.image_url ? <img src={painting.image_url} alt={painting.title || 'Art O Adda painting'} loading="lazy" className="h-28 w-24 shrink-0 rounded-xl border border-[#e4d8c7] bg-[#E9E0D2] object-contain p-1.5 sm:h-32 sm:w-28" /> : <div className="flex h-28 w-24 shrink-0 items-center justify-center rounded-xl bg-[#eee5d9] text-[9px] text-muted sm:h-32 sm:w-28">No preview</div>}
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-start justify-between gap-2">
                           <h3 className="font-display text-xl leading-tight">{painting.title}</h3>

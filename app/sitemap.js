@@ -19,6 +19,11 @@ export default async function sitemap() {
       priority: 0.9,
     },
     {
+      url: `${BASE_URL}/journal`,
+      changeFrequency: 'weekly',
+      priority: 0.8,
+    },
+    {
       url: `${BASE_URL}/shipping-returns`,
       changeFrequency: 'monthly',
       priority: 0.5,

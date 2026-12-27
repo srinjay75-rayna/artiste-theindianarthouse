@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { RotateCw } from 'lucide-react';
 
 const CORNER_NAMES = ['topLeft', 'topRight', 'bottomRight', 'bottomLeft'];
 const CORNER_LABELS = {
@@ -141,6 +142,49 @@ function buildDestinationToSourceHomography(corners) {
   };
 }
 
+/** Native pixel size of an <img> or a rotated in-memory <canvas>. */
+function sourceDimensions(source) {
+  return {
+    width: Number(source?.naturalWidth || source?.width || 0),
+    height: Number(source?.naturalHeight || source?.height || 0),
+  };
+}
+
+/**
+ * Rotates the original bitmap clockwise in 90° steps at native resolution.
+ * Quarter turns land exactly on the pixel grid, so nothing is resampled.
+ */
+function rotateBitmapClockwise(image, quarterTurns) {
+  const { width, height } = sourceDimensions(image);
+  const turns = ((quarterTurns % 4) + 4) % 4;
+  const sideways = turns % 2 === 1;
+  const canvas = document.createElement('canvas');
+  canvas.width = sideways ? height : width;
+  canvas.height = sideways ? width : height;
+  const context = canvas.getContext('2d');
+  if (!context) throw new Error('The browser could not rotate this photo.');
+  context.imageSmoothingEnabled = false;
+  context.translate(canvas.width / 2, canvas.height / 2);
+  context.rotate((turns * Math.PI) / 2);
+  context.drawImage(image, -width / 2, -height / 2, width, height);
+  // Some mobile browsers return a blank canvas past their memory limit.
+  context.setTransform(1, 0, 0, 1, 0, 0);
+  const probe = context.getImageData(canvas.width >> 1, canvas.height >> 1, 1, 1).data;
+  if (probe[3] === 0) {
+    const reference = document.createElement('canvas');
+    reference.width = 1;
+    reference.height = 1;
+    const referenceContext = reference.getContext('2d');
+    referenceContext?.drawImage(image, width >> 1, height >> 1, 1, 1, 0, 0, 1, 1);
+    if (referenceContext && referenceContext.getImageData(0, 0, 1, 1).data[3] !== 0) {
+      canvas.width = 0;
+      canvas.height = 0;
+      throw new Error('This photo is too large for your device to rotate. Rotate it in your phone’s gallery and choose it again.');
+    }
+  }
+  return canvas;
+}
+
 function compileShader(gl, type, source) {
   const shader = gl.createShader(type);
   if (!shader) throw new Error('The browser could not prepare the perspective crop renderer.');
@@ -168,12 +212,24 @@ function renderPerspectiveWithWebGL(image, width, height, homography) {
   });
   if (!gl) throw new Error('WebGL is unavailable in this browser.');
 
+  const source = sourceDimensions(image);
+  const fragmentPrecision = gl.getShaderPrecisionFormat(gl.FRAGMENT_SHADER, gl.HIGH_FLOAT);
+  if (!fragmentPrecision || fragmentPrecision.precision < 23) {
+    throw new Error('This GPU has no 32-bit fragment precision.');
+  }
+  // Browsers may silently allocate a smaller buffer than requested and stretch
+  // it, which looks like mosaic blocks. Use the CPU path instead when they do.
+  if (gl.drawingBufferWidth !== width || gl.drawingBufferHeight !== height) {
+    gl.getExtension('WEBGL_lose_context')?.loseContext();
+    throw new Error('The browser reduced the GPU canvas resolution.');
+  }
+
   const maxTextureSize = Number(gl.getParameter(gl.MAX_TEXTURE_SIZE) || 0);
   const maxRenderbufferSize = Number(gl.getParameter(gl.MAX_RENDERBUFFER_SIZE) || 0);
   const viewportLimit = gl.getParameter(gl.MAX_VIEWPORT_DIMS) || [0, 0];
   if (
-    image.naturalWidth > maxTextureSize ||
-    image.naturalHeight > maxTextureSize ||
+    source.width > maxTextureSize ||
+    source.height > maxTextureSize ||
     width > maxRenderbufferSize ||
     height > maxRenderbufferSize ||
     width > Number(viewportLimit[0] || 0) ||
@@ -183,6 +239,7 @@ function renderPerspectiveWithWebGL(image, width, height, homography) {
   }
 
   const vertexSource = `
+    precision highp float;
     attribute vec2 aPosition;
     varying vec2 vUv;
     void main() {
@@ -234,7 +291,7 @@ function renderPerspectiveWithWebGL(image, width, height, homography) {
   const texture = gl.createTexture();
   gl.activeTexture(gl.TEXTURE0);
   gl.bindTexture(gl.TEXTURE_2D, texture);
-  gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+  gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
   gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
@@ -265,9 +322,8 @@ function renderPerspectiveWithWebGL(image, width, height, homography) {
   return canvas;
 }
 
-async function renderPerspectiveWithCanvas(image, width, height, corners) {
-  const sourceWidth = image.naturalWidth;
-  const sourceHeight = image.naturalHeight;
+async function renderPerspectiveWithCanvas(image, width, height, homography) {
+  const { width: sourceWidth, height: sourceHeight } = sourceDimensions(image);
   const sourceCanvas = document.createElement('canvas');
   sourceCanvas.width = sourceWidth;
   sourceCanvas.height = sourceHeight;
@@ -282,12 +338,10 @@ async function renderPerspectiveWithCanvas(image, width, height, corners) {
   const outputContext = outputCanvas.getContext('2d', { alpha: true });
   if (!outputContext) throw new Error('The browser could not create the full-resolution crop canvas.');
 
-  const sourcePoints = {
-    topLeft: { x: corners.topLeft.x * sourceWidth, y: corners.topLeft.y * sourceHeight },
-    topRight: { x: corners.topRight.x * sourceWidth, y: corners.topRight.y * sourceHeight },
-    bottomRight: { x: corners.bottomRight.x * sourceWidth, y: corners.bottomRight.y * sourceHeight },
-    bottomLeft: { x: corners.bottomLeft.x * sourceWidth, y: corners.bottomLeft.y * sourceHeight },
-  };
+  // Same projective mapping as the WebGL path, so both give the same picture.
+  const [a, b, c] = homography.row0;
+  const [d, e, f] = homography.row1;
+  const [g, h, i] = homography.row2;
   const outputChunkRows = 48;
 
   for (let yStart = 0; yStart < height; yStart += outputChunkRows) {
@@ -300,9 +354,9 @@ async function renderPerspectiveWithCanvas(image, width, height, corners) {
       const v = (y + 0.5) / height;
       for (let x = 0; x < width; x += 1) {
         const u = (x + 0.5) / width;
-        const sourcePoint = bilinearPoint(sourcePoints, u, v);
-        const sx = clamp(sourcePoint.x - 0.5, 0, sourceWidth - 1);
-        const sy = clamp(sourcePoint.y - 0.5, 0, sourceHeight - 1);
+        const denominator = g * u + h * v + i;
+        const sx = clamp(((a * u + b * v + c) / denominator) * sourceWidth - 0.5, 0, sourceWidth - 1);
+        const sy = clamp(((d * u + e * v + f) / denominator) * sourceHeight - 0.5, 0, sourceHeight - 1);
         const x0 = Math.floor(sx);
         const y0 = Math.floor(sy);
         const x1 = Math.min(sourceWidth - 1, x0 + 1);
@@ -366,7 +420,12 @@ export default function PerspectiveArtworkCropper({
   onCancel,
 }) {
   const stageRef = useRef(null);
+  // `imageRef` is the untouched original; `sourceRef` is what gets displayed and
+  // cropped: the original itself, or its in-memory 90° rotation.
   const imageRef = useRef(null);
+  const sourceRef = useRef(null);
+  const rotatedCanvasRef = useRef(null);
+  const rotatedHostRef = useRef(null);
   const loupeRef = useRef(null);
   const dragRef = useRef(null);
   const localUrlRef = useRef('');
@@ -375,11 +434,28 @@ export default function PerspectiveArtworkCropper({
   const [stageSize, setStageSize] = useState({ width: 0, height: 0 });
   const [corners, setCorners] = useState(INITIAL_CORNERS);
   const [activeCorner, setActiveCorner] = useState('topLeft');
+  const [quarterTurns, setQuarterTurns] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [loadError, setLoadError] = useState('');
 
+  const releaseRotatedCanvas = useCallback(() => {
+    const canvas = rotatedCanvasRef.current;
+    if (canvas) {
+      canvas.remove();
+      canvas.width = 0;
+      canvas.height = 0;
+    }
+    rotatedCanvasRef.current = null;
+  }, []);
+
+  useEffect(() => releaseRotatedCanvas, [releaseRotatedCanvas]);
+
   useEffect(() => {
+    releaseRotatedCanvas();
+    sourceRef.current = null;
+    dragRef.current = null;
+    setQuarterTurns(0);
     setDimensions({ width: 0, height: 0 });
     setStageSize({ width: 0, height: 0 });
     setCorners(INITIAL_CORNERS);
@@ -398,7 +474,7 @@ export default function PerspectiveArtworkCropper({
     }
     setSourceUrl(String(imageUrl || '').trim());
     return undefined;
-  }, [file, imageUrl]);
+  }, [file, imageUrl, releaseRotatedCanvas]);
 
   useEffect(() => {
     const stage = stageRef.current;
@@ -462,16 +538,30 @@ export default function PerspectiveArtworkCropper({
 
   useEffect(() => {
     const canvas = loupeRef.current;
-    const image = imageRef.current;
-    if (!canvas || !image || !dimensions.width || !activePoint || !image.complete) return;
+    const source = sourceRef.current;
+    if (!canvas || !source || !dimensions.width || !activePoint) return;
     const context = canvas.getContext('2d');
     if (!context) return;
     const size = 40;
-    const sourceX = clamp(activePoint.x * dimensions.width - size / 2, 0, Math.max(0, dimensions.width - size));
-    const sourceY = clamp(activePoint.y * dimensions.height - size / 2, 0, Math.max(0, dimensions.height - size));
-    context.clearRect(0, 0, canvas.width, canvas.height);
-    context.imageSmoothingEnabled = false;
-    context.drawImage(image, sourceX, sourceY, Math.min(size, dimensions.width), Math.min(size, dimensions.height), 0, 0, canvas.width, canvas.height);
+    const zoom = canvas.width / size;
+    // Keep the chosen corner under the crosshair, including at the photo's edge.
+    const originX = activePoint.x * dimensions.width - size / 2;
+    const originY = activePoint.y * dimensions.height - size / 2;
+    const left = clamp(Math.floor(originX), 0, dimensions.width);
+    const top = clamp(Math.floor(originY), 0, dimensions.height);
+    const right = clamp(Math.ceil(originX + size), 0, dimensions.width);
+    const bottom = clamp(Math.ceil(originY + size), 0, dimensions.height);
+    context.fillStyle = '#17211B';
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    context.imageSmoothingEnabled = true;
+    context.imageSmoothingQuality = 'high';
+    if (right > left && bottom > top) {
+      context.drawImage(
+        source,
+        left, top, right - left, bottom - top,
+        (left - originX) * zoom, (top - originY) * zoom, (right - left) * zoom, (bottom - top) * zoom,
+      );
+    }
     context.strokeStyle = 'rgba(184, 135, 70, .95)';
     context.lineWidth = 1.5;
     context.beginPath();
@@ -483,7 +573,7 @@ export default function PerspectiveArtworkCropper({
     context.strokeStyle = '#fff';
     context.lineWidth = 1;
     context.strokeRect(canvas.width / 2 - 4, canvas.height / 2 - 4, 8, 8);
-  }, [activePoint, dimensions]);
+  }, [activePoint, dimensions, quarterTurns]);
 
   const updateCorner = useCallback((cornerName, nextPoint) => {
     if (!dimensions.width || !dimensions.height) return;
@@ -506,32 +596,80 @@ export default function PerspectiveArtworkCropper({
       return;
     }
     imageRef.current = image;
+    if (rotatedCanvasRef.current) return;
+    sourceRef.current = image;
     setDimensions({ width: image.naturalWidth, height: image.naturalHeight });
     setCorners(INITIAL_CORNERS);
     setActiveCorner('topLeft');
     setLoadError('');
   }
 
+  function rotateClockwise() {
+    const image = imageRef.current;
+    if (busy || !image || !dimensions.width) return;
+    const nextTurns = (quarterTurns + 1) % 4;
+    setError('');
+    try {
+      // Always rotate from the untouched original, never from an earlier turn.
+      const nextCanvas = nextTurns === 0 ? null : rotateBitmapClockwise(image, nextTurns);
+      releaseRotatedCanvas();
+      dragRef.current = null;
+      rotatedCanvasRef.current = nextCanvas;
+      sourceRef.current = nextCanvas || image;
+      if (nextCanvas && rotatedHostRef.current) {
+        nextCanvas.className = 'h-full w-full object-contain';
+        nextCanvas.setAttribute('aria-hidden', 'true');
+        rotatedHostRef.current.replaceChildren(nextCanvas);
+      }
+      setQuarterTurns(nextTurns);
+      setDimensions(sourceDimensions(sourceRef.current));
+      setCorners(INITIAL_CORNERS);
+      setActiveCorner('topLeft');
+    } catch (rotationError) {
+      setError(rotationError?.message || 'This photo could not be rotated.');
+    }
+  }
+
+  function pointerToImagePoint(event) {
+    const stage = stageRef.current;
+    if (!stage) return null;
+    const bounds = stage.getBoundingClientRect();
+    const rect = containRect(stage.clientWidth, stage.clientHeight, dimensions.width, dimensions.height);
+    return {
+      x: (event.clientX - bounds.left - stage.clientLeft - rect.left) / Math.max(1, rect.width),
+      y: (event.clientY - bounds.top - stage.clientTop - rect.top) / Math.max(1, rect.height),
+    };
+  }
+
   function handlePointerDown(event, cornerName) {
     if (busy || !dimensions.width || !dimensions.height) return;
+    if (event.pointerType === 'mouse' && event.button !== 0) return;
     event.preventDefault();
     event.stopPropagation();
+    event.currentTarget.focus?.({ preventScroll: true });
     try { event.currentTarget.setPointerCapture(event.pointerId); } catch {}
-    dragRef.current = { pointerId: event.pointerId, cornerName };
+    const point = pointerToImagePoint(event);
+    // Remember where inside the handle the finger landed so it never jumps.
+    dragRef.current = {
+      pointerId: event.pointerId,
+      cornerName,
+      offsetX: point ? corners[cornerName].x - point.x : 0,
+      offsetY: point ? corners[cornerName].y - point.y : 0,
+    };
     setActiveCorner(cornerName);
   }
 
-  function handleStagePointerMove(event) {
+  // Attached to every handle and to the stage. The handle stops propagation, so
+  // a captured pointer is processed once; the stage covers browsers without capture.
+  function handlePointerMove(event) {
     const drag = dragRef.current;
-    if (!drag || drag.pointerId !== event.pointerId || !stageRef.current) return;
+    if (!drag || drag.pointerId !== event.pointerId) return;
     event.preventDefault();
-    const stage = stageRef.current;
-    const bounds = stage.getBoundingClientRect();
-    const rect = containRect(stage.clientWidth, stage.clientHeight, dimensions.width, dimensions.height);
-    const contentLeft = bounds.left + stage.clientLeft;
-    const contentTop = bounds.top + stage.clientTop;
-    let x = (event.clientX - contentLeft - rect.left) / Math.max(1, rect.width);
-    let y = (event.clientY - contentTop - rect.top) / Math.max(1, rect.height);
+    event.stopPropagation();
+    const point = pointerToImagePoint(event);
+    if (!point) return;
+    let x = point.x + drag.offsetX;
+    let y = point.y + drag.offsetY;
     // A small magnetic zone makes it easier to land precisely on the source
     // image edge without pulling the crop outside the photograph.
     if (x < 0.008) x = 0;
@@ -571,7 +709,7 @@ export default function PerspectiveArtworkCropper({
   }
 
   async function applyCrop() {
-    if (busy || !imageRef.current || !dimensions.width || !dimensions.height) return;
+    if (busy || !sourceRef.current || !dimensions.width || !dimensions.height) return;
     setBusy(true);
     setError('');
     try {
@@ -607,14 +745,14 @@ export default function PerspectiveArtworkCropper({
       }
 
       const homography = buildDestinationToSourceHomography(corners);
-      const image = imageRef.current;
+      const image = sourceRef.current;
       const mimeType = outputMimeType(file, imageUrl);
       let canvas;
       try {
         canvas = renderPerspectiveWithWebGL(image, outputWidth, outputHeight, homography);
       } catch (webglError) {
         console.warn('[Perspective Artwork Cropper] WebGL rendering unavailable; using the local Canvas fallback:', webglError?.message || webglError);
-        canvas = await renderPerspectiveWithCanvas(image, outputWidth, outputHeight, corners);
+        canvas = await renderPerspectiveWithCanvas(image, outputWidth, outputHeight, homography);
       }
 
       const blob = await canvasToBlob(canvas, mimeType);
@@ -649,7 +787,10 @@ export default function PerspectiveArtworkCropper({
           <h2 id="perspective-cropper-title" className="mt-1 font-display text-2xl text-[#252923] sm:text-3xl">Crop &amp; Straighten 4 Corners</h2>
           <p className="mt-1 text-[11px] text-[#71685B]">Drag each handle onto the artwork’s physical edge. The source photo stays unchanged until you apply.</p>
         </div>
-        <button type="button" onClick={onCancel} disabled={busy} className="rounded-full border border-[#C9B99F] px-4 py-2 text-[10px] font-bold uppercase tracking-[.16em] text-[#51483F] transition hover:bg-white disabled:opacity-50">Cancel</button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button type="button" onClick={rotateClockwise} disabled={busy || !dimensions.width || Boolean(loadError)} className="inline-flex min-h-11 items-center gap-2 rounded-full border border-[#B88746] bg-white px-4 py-2 text-[10px] font-bold uppercase tracking-[.16em] text-[#6D4F27] transition hover:bg-[#F6ECDD] disabled:opacity-50"><RotateCw size={14} aria-hidden="true" /> Rotate 90°</button>
+          <button type="button" onClick={onCancel} disabled={busy} className="min-h-11 rounded-full border border-[#C9B99F] px-4 py-2 text-[10px] font-bold uppercase tracking-[.16em] text-[#51483F] transition hover:bg-white disabled:opacity-50">Cancel</button>
+        </div>
       </header>
 
       <div className={inline ? 'min-w-0 p-3 sm:p-4' : 'min-h-0 flex-1 overflow-y-auto p-3 sm:p-5'}>
@@ -657,7 +798,7 @@ export default function PerspectiveArtworkCropper({
           <div
             ref={stageRef}
             className={`relative mx-auto ${inline ? 'h-[min(58vh,560px)] min-h-[260px] sm:min-h-[320px]' : 'h-[min(66vh,680px)] min-h-[320px]'} w-full overflow-hidden rounded-xl border border-[#B8AA94] bg-[#272B27] shadow-inner`}
-            onPointerMove={handleStagePointerMove}
+            onPointerMove={handlePointerMove}
             onPointerUp={handlePointerEnd}
             onPointerCancel={handlePointerEnd}
             style={{ touchAction: 'none' }}
@@ -670,9 +811,10 @@ export default function PerspectiveArtworkCropper({
               draggable={false}
               onLoad={handleImageLoad}
               onError={() => setLoadError('The source image could not be loaded. For a remote image, its server must allow anonymous CORS access.')}
-              className="pointer-events-none absolute inset-0 h-full w-full select-none object-contain"
+              className={`pointer-events-none absolute inset-0 h-full w-full select-none object-contain ${quarterTurns ? 'invisible' : ''}`}
               style={{ userSelect: 'none', WebkitUserDrag: 'none' }}
             />
+            <div ref={rotatedHostRef} className={`pointer-events-none absolute inset-0 ${quarterTurns ? '' : 'hidden'}`} />
 
             {dimensions.width > 0 && stageSize.width > 0 && (
               <>
@@ -690,18 +832,35 @@ export default function PerspectiveArtworkCropper({
                     aria-label={`${CORNER_LABELS[cornerName]} crop corner. Use arrow keys for one-pixel precision nudges; hold Shift for ten pixels.`}
                     title={`${CORNER_LABELS[cornerName]} · drag or use arrow keys`}
                     onPointerDown={(event) => handlePointerDown(event, cornerName)}
+                    onPointerMove={handlePointerMove}
+                    onPointerUp={handlePointerEnd}
+                    onPointerCancel={handlePointerEnd}
                     onFocus={() => setActiveCorner(cornerName)}
                     onKeyDown={(event) => handleCornerKeyDown(event, cornerName)}
-                    className={`absolute z-10 flex h-7 w-7 -translate-x-1/2 -translate-y-1/2 touch-none items-center justify-center rounded-full border-[3px] border-[#FFF9EC] shadow-[0_2px_10px_rgba(0,0,0,.55)] outline-none transition ${activeCorner === cornerName ? 'scale-110 bg-[#B88746] ring-4 ring-[#F5D99E]/40' : 'bg-[#26342C] hover:scale-110'}`}
-                    style={{ left: svgPoints[cornerName].x, top: svgPoints[cornerName].y, cursor: 'grab', touchAction: 'none' }}
+                    className="absolute z-10 flex touch-none items-center justify-center rounded-full bg-transparent outline-none"
+                    style={{
+                      left: svgPoints[cornerName].x,
+                      top: svgPoints[cornerName].y,
+                      // Exact pixels (rem scales with the site font) and margins, because
+                      // the site-wide button:hover rule removes transforms.
+                      width: 44,
+                      height: 44,
+                      marginLeft: -22,
+                      marginTop: -22,
+                      cursor: 'grab',
+                      touchAction: 'none',
+                      transition: 'none',
+                    }}
                   >
-                    <span className="h-1.5 w-1.5 rounded-full bg-white" />
+                    <span className={`flex h-7 w-7 items-center justify-center rounded-full border-[3px] border-[#FFF9EC] shadow-[0_2px_10px_rgba(0,0,0,.55)] ${activeCorner === cornerName ? 'bg-[#B88746] ring-4 ring-[#F5D99E]/40' : 'bg-[#26342C]'}`}>
+                      <span className="h-1.5 w-1.5 rounded-full bg-white" />
+                    </span>
                   </button>
                 ))}
 
                 {activeCorner && (
-                  <div className="pointer-events-none absolute right-3 top-3 z-20 overflow-hidden rounded-xl border border-[#F0D5A5]/80 bg-[#17211B]/90 p-2 shadow-xl">
-                    <canvas ref={loupeRef} width="160" height="160" className="block h-40 w-40 rounded-md bg-[#272B27]" />
+                  <div data-loupe className={`pointer-events-none absolute top-3 z-20 ${activeCorner === 'topRight' || activeCorner === 'bottomRight' ? 'left-3' : 'right-3'} overflow-hidden rounded-xl border border-[#F0D5A5]/80 bg-[#17211B]/90 p-2 shadow-xl`}>
+                    <canvas ref={loupeRef} width="160" height="160" className="block h-28 w-28 rounded-md bg-[#272B27] sm:h-40 sm:w-40" />
                     <p className="mt-1 text-center text-[8px] font-bold uppercase tracking-[.15em] text-[#F7E7C8]">Precision loupe · 4×</p>
                   </div>
                 )}
