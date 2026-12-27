@@ -604,3 +604,40 @@ body.artwork-open .rayna-launcher-row { visibility: hidden; }
   body:has(.site-navbar[data-paused="true"]) :is(.artist-invite,#top)::before,
   body:has(.site-navbar[data-paused="true"]) .portrait-ring::after { animation-play-state:paused; }
 }
+
+/* Shared controls and artwork motion across storefront and studio pages. */
+:is(.btn-primary,.btn-secondary,.house-action,.action-btn,.studio-pill) {
+  min-height: 44px;
+  border-radius: 999px;
+  transition: background-position .48s ease, background-color .22s ease, color .22s ease, box-shadow .28s ease, scale .2s ease;
+}
+:is(.btn-secondary,.action-btn,.studio-pill)[aria-pressed="true"] {
+  background: #e4c991;
+  border-color: #90612c;
+  color: #302114;
+}
+.artist-invite .btn-primary, .artist-invite .btn-primary:is(:hover,:focus-visible):not(:disabled) {
+  background: linear-gradient(110deg,#e6bd74,#fff0c9,#d7aa62) 100% 0 / 240% 100%;
+  border-color: #fae1a9;
+  color: #302114;
+}
+.occasion-privilege-banner { container-type: inline-size; }
+.occasion-privilege-track { flex: none; }
+.occasion-privilege-track span { min-width: 100cqw; padding-inline: 1rem 3rem; }
+.artwork-stage-motion { position: relative; }
+@keyframes artwork-stage-light {
+  from { box-shadow: inset 0 0 0 1px #c19a5860, 0 0 22px #bc8b2440; }
+  to { box-shadow: inset 0 0 0 1px #c19a5870, 0 0 37px #bc8b2460; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  :is(button,[role="button"],.house-action,.btn-primary,.btn-secondary):active:not(:disabled):not([aria-disabled="true"]) { scale: .97; }
+  .artwork-stage-motion { border-radius: 1rem; animation: artwork-stage-light 3s ease-in-out 2 alternate; }
+  .artist-invite .btn-primary { animation: brass-pass 4.8s -2s ease-in-out infinite; }
+  body:has(.site-navbar[data-paused="true"]) .artwork-stage-motion { animation: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .occasion-privilege-banner { height: auto; min-height: 36px; }
+  .occasion-privilege-track { width: 100%; white-space: normal; padding: 0; }
+  .occasion-privilege-track span { min-width: 0; padding: .55rem 1rem; line-height: 1.5; }
+  .occasion-privilege-track span[aria-hidden="true"] { display: none; }
+}

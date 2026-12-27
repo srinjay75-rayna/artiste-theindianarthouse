@@ -63,11 +63,10 @@ function resolveFinish(frameFinish, choice) {
 function fitArtwork(widthIn, heightIn, imageAspect) {
   let width = Number(widthIn) > 0 ? Number(widthIn) : 0;
   let height = Number(heightIn) > 0 ? Number(heightIn) : 0;
-  if (!width || !height) {
+  if (!width || !height || Math.abs(Math.log(width / height / imageAspect)) > 0.06) {
     width = imageAspect >= 1 ? 16 : 16 * imageAspect;
     height = imageAspect >= 1 ? 16 / imageAspect : 16;
   }
-  const mismatch = (aspect) => Math.abs(Math.log(aspect / imageAspect));
   const faceAspect = width / height;
   return imageAspect > faceAspect
     ? { width, height, imageWidth: width, imageHeight: width / imageAspect }
@@ -445,10 +444,23 @@ function createRenderer(canvas, image, fit, scene, isPaper, area) {
       (0.89 * CAMERA_DISTANCE * aspect) / (FOCAL * scene.outer[0]),
       (0.89 * CAMERA_DISTANCE) / (FOCAL * scene.outer[1]),
     );
-    const scale = fitScale * zoom;
     const [cy, sy, cp, sp] = [Math.cos(yaw), Math.sin(yaw), Math.cos(pitch), Math.sin(pitch)];
     // Column-major Rx(pitch) · Ry(yaw).
     const rotation = [cy, sp * sy, -cp * sy, 0, cp, sp, sy, -sp * cy, cp * cy];
+    // At normal zoom, keep the angled face and its edges within the viewport.
+    // The near corners grow under perspective, even when the flat face fits.
+    let scale = fitScale * zoom;
+    if (zoom <= 1.001) {
+      const vertices = scene.mesh.data;
+      for (let index = 0; index < vertices.length; index += 9) {
+        const x = vertices[index], y = vertices[index + 1], z = vertices[index + 2] - centre;
+        const horizontal = Math.abs((rotation[0] * x + rotation[6] * z) * projection[0]);
+        const vertical = Math.abs((rotation[1] * x + rotation[4] * y + rotation[7] * z) * projection[1]);
+        const forward = rotation[2] * x + rotation[5] * y + rotation[8] * z;
+        const limit = Math.max(horizontal, vertical) + .92 * forward;
+        if (limit > 0) scale = Math.min(scale, .92 * CAMERA_DISTANCE / limit);
+      }
+    }
     const localLight = [0, 1, 2].map((column) => rotation[column * 3] * LIGHT[0] + rotation[column * 3 + 1] * LIGHT[1] + rotation[column * 3 + 2] * LIGHT[2]);
     const tilt = Math.min(1, Math.hypot(yaw / (24 * DEG), pitch / (18 * DEG)));
     const drop = Math.max(0.06, (-scene.back * 0.5 + Math.max(...scene.outer) * 0.05) * fitScale);
@@ -648,7 +660,7 @@ export default function Interactive3DPaintingViewer({
 
     loadImage(image).then(async (photo) => {
       if (cancelled) return;
-      const detected = cropBox?.manual || cropBox?.detector === 3 ? cropBox : await legacyBox(image, photo) || cropBox;
+      const detected = cropBox?.manual || cropBox?.detector === 4 ? cropBox : await legacyBox(image, photo, widthIn, heightIn) || cropBox;
       if (cancelled) return;
       const area = paintingWindow(photo, detected, widthIn, heightIn);
       const fit = fitArtwork(widthIn, heightIn, area.ratio || photo.naturalWidth * area.w / (photo.naturalHeight * area.h));

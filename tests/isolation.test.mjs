@@ -7,6 +7,7 @@ const code = file => readFile(new URL('../lib/'+file,import.meta.url),'utf8');
 const load = source => import('data:text/javascript;base64,'+Buffer.from(source).toString('base64'));
 const {findArtworkCorners} = await load(await code('artwork-edges.js'));
 const {paintingWindow,detectedBox} = await load(await code('painting-window.js'));
+const {exportSize} = await load((await code('artwork-straighten.js')).replace(/^import .*$/m, ''));
 
 test('same-aspect wall and dark frame are excluded without modifying the original',()=>{
   const rgba=new Uint8ClampedArray(320*320*4).fill(255);
@@ -88,4 +89,36 @@ test('a single horizon does not create a new painting window',()=>{
   const rgba=new Uint8ClampedArray(320*320*4);
   rgba.fill(255,320*160*4);
   assert.equal(detectedBox(findArtworkCorners(rgba,320,320)),null);
+});
+
+test('a landscape painting inside a portrait photo is isolated from the wall, frame and mat', async () => {
+  const width = 300;
+  const height = 480;
+  const screenshot = `<svg width="${width}" height="${height}">
+    <rect width="300" height="480" fill="#e2d8c8"/>
+    <rect x="18" y="135" width="264" height="208" fill="#3d2311"/>
+    <rect x="29" y="146" width="242" height="186" fill="#e8dfd7"/>
+    <rect x="44" y="174" width="212" height="128" fill="#4f8ea5"/>
+  </svg>`;
+  const rgba = await sharp(Buffer.from(screenshot)).ensureAlpha().raw().toBuffer();
+  const box = detectedBox(findArtworkCorners(rgba, width, height, 20 / 12));
+  assert.ok(box, 'the interior should have four supported edges');
+  assert.ok(Math.abs(box.xmin / 1000 - 44 / width) < 0.025, JSON.stringify(box));
+  assert.ok(Math.abs(box.ymin / 1000 - 174 / height) < 0.025, JSON.stringify(box));
+  const window = paintingWindow({ naturalWidth: width, naturalHeight: height }, box, 20, 12);
+  assert.ok(window.matrix);
+  assert.equal(window.ratio, 20 / 12);
+});
+
+test('exports fit the measured shape without enlarging the source selection', () => {
+  const corners = {
+    topLeft: { x: 0.1, y: 0.3 }, topRight: { x: 0.9, y: 0.3 },
+    bottomRight: { x: 0.9, y: 0.7 }, bottomLeft: { x: 0.1, y: 0.7 },
+  };
+  const geometry = { corners, sourceWidth: 3000, sourceHeight: 4000 };
+  const landscape = exportSize({ ...geometry, widthIn: 16, heightIn: 10 });
+  assert.equal(landscape.ratioMatches, true);
+  assert.equal(landscape.width, 2400);
+  assert.equal(landscape.height, 1500);
+  assert.equal(exportSize({ ...geometry, widthIn: 10, heightIn: 16 }).ratioMatches, false);
 });

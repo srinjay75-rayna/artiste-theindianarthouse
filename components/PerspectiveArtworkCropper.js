@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { RotateCw, ScanLine } from 'lucide-react';
 import { detectArtworkCorners, rotateBitmapClockwise, sourceDimensions, straightenArtwork } from '@/lib/artwork-straighten';
 
@@ -40,10 +41,7 @@ function isValidQuadrilateral(points, width, height) {
     width,
     height,
   ));
-  if (turns.some((turn) => Math.abs(turn) < 1)) return false;
-  const positive = turns.every((turn) => turn > 0);
-  const negative = turns.every((turn) => turn < 0);
-  if (!positive && !negative) return false;
+  if (turns.some((turn) => turn < 1)) return false;
   const area = Math.abs(ordered.reduce((sum, point, index) => {
     const next = ordered[(index + 1) % 4];
     return sum + (point.x * width) * (next.y * height) - (next.x * width) * (point.y * height);
@@ -55,7 +53,7 @@ function containRect(containerWidth, containerHeight, sourceWidth, sourceHeight)
   if (!containerWidth || !containerHeight || !sourceWidth || !sourceHeight) {
     return { left: 0, top: 0, width: containerWidth, height: containerHeight };
   }
-  const scale = Math.min(containerWidth / sourceWidth, containerHeight / sourceHeight);
+  const scale = Math.min(Math.max(1, containerWidth - 44) / sourceWidth, Math.max(1, containerHeight - 44) / sourceHeight);
   const width = sourceWidth * scale;
   const height = sourceHeight * scale;
   return {
@@ -87,11 +85,12 @@ export default function PerspectiveArtworkCropper({
   widthIn = '',
   heightIn = '',
   onSizeChange = null,
-  inline = false,
+  initialCrop = null,
   onApply,
   onCancel,
 }) {
   const stageRef = useRef(null);
+  const dialogRef = useRef(null);
   // `imageRef` is the untouched original; `sourceRef` is what gets displayed and
   // cropped: the original itself, or its in-memory 90° rotation.
   const imageRef = useRef(null);
@@ -111,6 +110,8 @@ export default function PerspectiveArtworkCropper({
   const [detection, setDetection] = useState('idle');
   const [error, setError] = useState('');
   const [loadError, setLoadError] = useState('');
+  const [placedPoints, setPlacedPoints] = useState(null);
+  const targetRatio = Number(widthIn) > 0 && Number(heightIn) > 0 ? Number(widthIn) / Number(heightIn) : null;
 
   const releaseRotatedCanvas = useCallback(() => {
     const canvas = rotatedCanvasRef.current;
@@ -125,6 +126,17 @@ export default function PerspectiveArtworkCropper({
   useEffect(() => releaseRotatedCanvas, [releaseRotatedCanvas]);
 
   useEffect(() => {
+    const previousFocus = document.activeElement;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    dialogRef.current?.focus();
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      previousFocus?.focus?.({ preventScroll: true });
+    };
+  }, []);
+
+  useEffect(() => {
     releaseRotatedCanvas();
     sourceRef.current = null;
     dragRef.current = null;
@@ -132,6 +144,7 @@ export default function PerspectiveArtworkCropper({
     setDimensions({ width: 0, height: 0 });
     setStageSize({ width: 0, height: 0 });
     setCorners(INITIAL_CORNERS);
+    setPlacedPoints(null);
     setActiveCorner('topLeft');
     setLoadError('');
     setError('');
@@ -263,8 +276,9 @@ export default function PerspectiveArtworkCropper({
 
   // Finds the painting's edges so most artists only need to confirm.
   const findEdges = useCallback((source) => {
+    setPlacedPoints(null);
     try {
-      const result = detectArtworkCorners(source);
+      const result = detectArtworkCorners(source, targetRatio);
       const size = sourceDimensions(source);
       const usable = result.found && isValidQuadrilateral(result.corners, size.width, size.height);
       setCorners(usable ? result.corners : INITIAL_CORNERS);
@@ -275,7 +289,21 @@ export default function PerspectiveArtworkCropper({
       setDetection('manual');
     }
     setActiveCorner(null);
-  }, []);
+  }, [targetRatio]);
+
+  function showSource(image, turns) {
+    const canvas = turns ? rotateBitmapClockwise(image, turns) : null;
+    releaseRotatedCanvas();
+    rotatedCanvasRef.current = canvas;
+    sourceRef.current = canvas || image;
+    if (canvas && rotatedHostRef.current) {
+      canvas.className = 'block h-full w-full';
+      canvas.setAttribute('aria-hidden', 'true');
+      rotatedHostRef.current.replaceChildren(canvas);
+    }
+    setQuarterTurns(turns);
+    setDimensions(sourceDimensions(sourceRef.current));
+  }
 
   function handleImageLoad(event) {
     const image = event.currentTarget;
@@ -285,9 +313,19 @@ export default function PerspectiveArtworkCropper({
     }
     imageRef.current = image;
     if (rotatedCanvasRef.current) return;
-    sourceRef.current = image;
-    setDimensions({ width: image.naturalWidth, height: image.naturalHeight });
-    findEdges(image);
+    try {
+      showSource(image, initialCrop?.quarterTurns || 0);
+      if (initialCrop?.corners) {
+        setCorners(initialCrop.corners);
+        setDetection('previous');
+      } else {
+        findEdges(sourceRef.current);
+      }
+    } catch (sourceError) {
+      showSource(image, 0);
+      findEdges(image);
+      setError(sourceError.message);
+    }
     setLoadError('');
   }
 
@@ -298,18 +336,8 @@ export default function PerspectiveArtworkCropper({
     setError('');
     try {
       // Always rotate from the untouched original, never from an earlier turn.
-      const nextCanvas = nextTurns === 0 ? null : rotateBitmapClockwise(image, nextTurns);
-      releaseRotatedCanvas();
       dragRef.current = null;
-      rotatedCanvasRef.current = nextCanvas;
-      sourceRef.current = nextCanvas || image;
-      if (nextCanvas && rotatedHostRef.current) {
-        nextCanvas.className = 'h-full w-full object-contain';
-        nextCanvas.setAttribute('aria-hidden', 'true');
-        rotatedHostRef.current.replaceChildren(nextCanvas);
-      }
-      setQuarterTurns(nextTurns);
-      setDimensions(sourceDimensions(sourceRef.current));
+      showSource(image, nextTurns);
       findEdges(sourceRef.current);
     } catch (rotationError) {
       setError(rotationError?.message || 'This photo could not be rotated.');
@@ -343,6 +371,27 @@ export default function PerspectiveArtworkCropper({
       offsetY: point ? corners[cornerName].y - point.y : 0,
     };
     setActiveCorner(cornerName);
+  }
+
+  function placeCorner(event) {
+    if (!placedPoints || busy || !dimensions.width) return;
+    const point = pointerToImagePoint(event);
+    if (!point || point.x < 0 || point.x > 1 || point.y < 0 || point.y > 1) return;
+    setError('');
+    const next = [...placedPoints, point];
+    if (next.length < 4) {
+      setPlacedPoints(next);
+      return;
+    }
+    const selection = Object.fromEntries(CORNER_NAMES.map((name, index) => [name, next[index]]));
+    if (!isValidQuadrilateral(selection, dimensions.width, dimensions.height)) {
+      setError('Start again at the top left, then select top right, bottom right and bottom left.');
+      setPlacedPoints([]);
+      return;
+    }
+    setCorners(selection);
+    setPlacedPoints(null);
+    setDetection('previous');
   }
 
   // Attached to every handle and to the stage. The handle stops propagation, so
@@ -406,31 +455,43 @@ export default function PerspectiveArtworkCropper({
   }
 
   const guidance = {
-    found: 'We found your painting. Check the four corners, then continue.',
-    check: 'We think these are the edges. Drag any corner that is off; a magnifier appears as you drag.',
-    manual: 'We could not see clear edges in this photo. Drag each corner onto the painting’s edge.',
+    found: 'Check the suggested corners against the painted surface. Place them where the art meets the inside of the frame or mat.',
+    check: 'Check the suggested corners. Drag them onto the inside edges of the painting, or place all four yourself.',
+    manual: 'Use Place four corners to select the painted surface, or drag the handles to the inside edges.',
+    previous: 'Drag the handles to refine the selection. The area inside the outline becomes the main gallery image.',
   }[detection] || 'Reading your photo…';
+  const imageStyle = { left: imageRect.left, top: imageRect.top, width: imageRect.width, height: imageRect.height };
 
   const editorContent = (
     <>
       <header className="flex flex-wrap items-center justify-between gap-3 border-b border-[#D5C5AA] px-4 py-4 sm:px-6">
         <div>
           <p className="text-[9px] font-bold uppercase tracking-[.22em] text-[#9A713F]">Your painting</p>
-          <h2 id="perspective-cropper-title" className="mt-1 font-display text-2xl text-[#252923] sm:text-3xl">Confirm the four corners</h2>
+          <h2 id="perspective-cropper-title" className="mt-1 font-display text-2xl text-[#252923] sm:text-3xl">Select the painting</h2>
           <p className="mt-1 max-w-xl text-[13px] leading-6 text-[#51483F]" role="status" aria-live="polite">{guidance}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <button type="button" onClick={() => sourceRef.current && findEdges(sourceRef.current)} disabled={busy || !dimensions.width || Boolean(loadError)} className="studio-pill"><ScanLine size={15} aria-hidden="true" /> Find edges</button>
+          <button type="button" onClick={() => { setPlacedPoints([]); setActiveCorner(null); setError(''); }} disabled={busy || !dimensions.width} className="studio-pill">Place four corners</button>
+          <button type="button" onClick={() => {
+            setCorners({ topLeft: { x: 0, y: 0 }, topRight: { x: 1, y: 0 }, bottomRight: { x: 1, y: 1 }, bottomLeft: { x: 0, y: 1 } });
+            setPlacedPoints(null);
+            setActiveCorner(null);
+            setError('');
+            setDetection('previous');
+          }} disabled={busy || !dimensions.width} className="studio-pill">Use entire photo</button>
           <button type="button" onClick={rotateClockwise} disabled={busy || !dimensions.width || Boolean(loadError)} className="studio-pill"><RotateCw size={14} aria-hidden="true" /> Rotate 90°</button>
           <button type="button" onClick={onCancel} disabled={busy} className="min-h-11 rounded-full border border-[#C9B99F] px-4 py-2 text-[10px] font-bold uppercase tracking-[.16em] text-[#51483F] transition hover:bg-white disabled:opacity-50">Cancel</button>
         </div>
       </header>
 
-      <div className={inline ? 'min-w-0 p-3 sm:p-4' : 'min-h-0 flex-1 overflow-y-auto p-3 sm:p-5'}>
+      <div className="min-h-0 flex-1 overflow-y-auto p-3 sm:p-5">
+        {placedPoints && <p className="mb-2 text-sm font-semibold" role="status">Select {placedPoints.length + 1} of 4 · {CORNER_LABELS[CORNER_NAMES[placedPoints.length]]}</p>}
         {sourceUrl ? (
           <div
             ref={stageRef}
-            className={`relative mx-auto ${inline ? 'h-[min(58vh,560px)] min-h-[260px] sm:min-h-[320px]' : 'h-[min(66vh,680px)] min-h-[320px]'} w-full overflow-hidden rounded-xl border border-[#B8AA94] bg-[#272B27] shadow-inner`}
+            className={`relative mx-auto h-[clamp(250px,48dvh,620px)] w-full overflow-hidden rounded-xl border border-[#B8AA94] bg-[#272B27] shadow-inner ${placedPoints ? 'cursor-crosshair' : ''}`}
+            onClick={placeCorner}
             onPointerMove={handlePointerMove}
             onPointerUp={handlePointerEnd}
             onPointerCancel={handlePointerEnd}
@@ -444,21 +505,24 @@ export default function PerspectiveArtworkCropper({
               draggable={false}
               onLoad={handleImageLoad}
               onError={() => setLoadError('The source image could not be loaded. For a remote image, its server must allow anonymous CORS access.')}
-              className={`pointer-events-none absolute inset-0 h-full w-full select-none object-contain ${quarterTurns ? 'invisible' : ''}`}
-              style={{ userSelect: 'none', WebkitUserDrag: 'none' }}
+              className={`pointer-events-none absolute select-none object-contain ${quarterTurns ? 'invisible' : ''}`}
+              style={imageStyle}
             />
-            <div ref={rotatedHostRef} className={`pointer-events-none absolute inset-0 ${quarterTurns ? '' : 'hidden'}`} />
+            <div ref={rotatedHostRef} style={imageStyle} className={`pointer-events-none absolute ${quarterTurns ? '' : 'hidden'}`} />
 
             {dimensions.width > 0 && stageSize.width > 0 && (
               <>
-                <svg className="pointer-events-none absolute inset-0 h-full w-full" viewBox={`0 0 ${stageSize.width} ${stageSize.height}`} preserveAspectRatio="none" aria-hidden="true">
-                  <polygon points={polygonPoints} fill="rgba(184,135,70,.13)" stroke="#F6D69B" strokeWidth="2.5" vectorEffect="non-scaling-stroke" />
+                {placedPoints ? <svg className="pointer-events-none absolute inset-0 h-full w-full" aria-hidden="true">
+                  {placedPoints.map((point, index) => <circle key={index} cx={imageRect.left + point.x * imageRect.width} cy={imageRect.top + point.y * imageRect.height} r="6" fill="#F6D69B" />)}
+                </svg> : <svg className="pointer-events-none absolute inset-0 h-full w-full" viewBox={`0 0 ${stageSize.width} ${stageSize.height}`} preserveAspectRatio="none" aria-hidden="true">
+                  <path d={`M0 0H${stageSize.width}V${stageSize.height}H0Z M${polygonPoints.split(' ').join('L')}Z`} fill="rgba(15,18,16,.42)" fillRule="evenodd" />
+                  <polygon points={polygonPoints} fill="none" stroke="#F6D69B" strokeWidth="2.5" vectorEffect="non-scaling-stroke" />
                   {gridLines.map((line) => (
                     <line key={line.key} {...line} stroke="rgba(255,248,231,.88)" strokeWidth="1.1" strokeDasharray="5 5" vectorEffect="non-scaling-stroke" />
                   ))}
-                </svg>
+                </svg>}
 
-                {CORNER_NAMES.map((cornerName) => (
+                {!placedPoints && CORNER_NAMES.map((cornerName) => (
                   <button
                     key={cornerName}
                     type="button"
@@ -531,13 +595,13 @@ export default function PerspectiveArtworkCropper({
         {error && <p role="alert" className="mt-3 rounded-xl border border-red-200 bg-red-50 p-3 text-xs leading-5 text-red-900">{error}</p>}
       </div>
 
-      <footer className={`flex flex-wrap items-center justify-between gap-3 border-t border-[#D5C5AA] bg-[#F2EBDD] px-4 py-4 sm:px-6 ${inline ? 'rounded-b-2xl' : ''}`}>
+      <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-[#D5C5AA] bg-[#F2EBDD] px-4 py-4 sm:px-6">
         <p className="max-w-xl text-[13px] leading-5 text-[#71685B]">The background is removed and the painting is straightened on your device. Its colours and brushwork are never retouched.</p>
         <button
           type="button"
           onClick={applyCrop}
-          disabled={busy || !dimensions.width || !dimensions.height || Boolean(loadError)}
-          className={`btn-primary ${inline ? 'w-full sm:w-auto' : ''}`}
+          disabled={busy || !dimensions.width || !dimensions.height || Boolean(loadError) || Boolean(placedPoints)}
+          className="btn-primary"
         >
           {busy ? 'Preparing your painting…' : 'Use this painting'}
         </button>
@@ -546,25 +610,36 @@ export default function PerspectiveArtworkCropper({
   );
 
   useEffect(() => {
-    if (inline || busy) return;
-    const dismiss = event => { if (event.key === 'Escape') onCancel?.(); };
-    window.addEventListener('keydown',dismiss,true);
-    return () => window.removeEventListener('keydown',dismiss,true);
-  }, [inline,busy,onCancel]);
+    const handleKey = (event) => {
+      if (event.key === 'Escape' && !busy) {
+        event.preventDefault();
+        event.stopPropagation();
+        onCancel?.();
+      }
+      if (event.key !== 'Tab') return;
+      const dialog = dialogRef.current;
+      const controls = dialog?.querySelectorAll('button:not(:disabled), input:not(:disabled)');
+      if (!controls?.length) return;
+      const first = controls[0];
+      const last = controls[controls.length - 1];
+      if (event.shiftKey && (document.activeElement === first || document.activeElement === dialog)) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+    window.addEventListener('keydown', handleKey, true);
+    return () => window.removeEventListener('keydown', handleKey, true);
+  }, [busy,onCancel]);
 
-  if (inline) {
-    return (
-      <section className="w-full min-w-0 overflow-hidden rounded-2xl border border-[#B88746]/60 bg-[#F7F1E6] shadow-sm" aria-labelledby="perspective-cropper-title" onClick={event=>{if (!busy && event.target===event.currentTarget) onCancel?.();}}>
-        {editorContent}
-      </section>
-    );
-  }
-
-  return (
-    <div className="fixed inset-0 z-[120] flex items-center justify-center overflow-y-auto bg-[#171B18]/85 p-2 backdrop-blur-sm sm:p-5" role="dialog" aria-modal="true" aria-labelledby="perspective-cropper-title">
+  return createPortal(
+    <div ref={dialogRef} tabIndex={-1} className="fixed inset-0 z-[120] flex items-center justify-center overflow-y-auto bg-[#171B18]/85 p-2 backdrop-blur-sm sm:p-5" role="dialog" aria-modal="true" aria-labelledby="perspective-cropper-title">
       <div className="my-auto flex max-h-[96vh] w-full max-w-6xl flex-col overflow-hidden rounded-3xl border border-[#B88746]/70 bg-[#F7F1E6] shadow-[0_26px_90px_rgba(0,0,0,.42)]">
         {editorContent}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

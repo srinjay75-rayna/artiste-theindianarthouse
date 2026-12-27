@@ -492,13 +492,7 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
     // Original Painting selection opens the local four-corner tool immediately.
     // Fine-Art Photography follows its unchanged upload path and never opens it.
     if (!photographerStudio) {
-      const width = Number(form.artwork_width_in || 0);
-      const height = Number(form.artwork_height_in || 0);
-      setPaintingCropperRequest({
-        kind: 'upload',
-        file: masterFile,
-        targetAspectRatio: width > 0 && height > 0 ? width / height : null,
-      });
+      setPaintingCropperRequest({ kind: 'upload', file: masterFile });
     }
   }
 
@@ -530,6 +524,11 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
         previewUrl: result.previewUrl,
         width: result.width,
         height: result.height,
+        corners: result.corners,
+        quarterTurns: result.quarterTurns,
+        sourceFile: request.file,
+        sourceUrl: request.imageUrl,
+        reusePrimaryMaster: request.reusePrimaryMaster,
         originalMasterUrl,
         originalGalleryImages: previousCrop?.originalGalleryImages || [...paintingEditGalleryImages],
       });
@@ -542,13 +541,7 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
     // Always start from the raw photo, so quality never drops on a second try.
     const sourceFile = paintingOriginalPhoto;
     if (!sourceFile) return;
-    const width = Number(form.artwork_width_in || 0);
-    const height = Number(form.artwork_height_in || 0);
-    setPaintingCropperRequest({
-      kind: 'upload',
-      file: sourceFile,
-      targetAspectRatio: width > 0 && height > 0 ? width / height : null,
-    });
+    setPaintingCropperRequest({ kind: 'upload', file: sourceFile, initialCrop: paintingUploadCrop });
   }
 
   function resetNewPaintingToOriginal() {
@@ -572,9 +565,9 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
     const pendingCrop = paintingEditMasterCrop?.paintingId === painting.id
       ? paintingEditMasterCrop
       : null;
-    const sourceFile = pendingCrop?.file || null;
-    let sourceImageUrl = sourceFile ? '' : String(painting.image_url || paintingEditGalleryImages[0] || '').trim();
-    if (!sourceFile) {
+    let sourceFile = pendingCrop?.sourceFile || null;
+    let sourceImageUrl = pendingCrop?.sourceUrl || String(painting.image_url || paintingEditGalleryImages[0] || '').trim();
+    if (!pendingCrop && !sourceFile) {
       // The full-resolution master gives a far sharper result than the web preview.
       try {
         const master = await api(`/api/artist/paintings/${painting.id}/master`);
@@ -585,16 +578,24 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
       document.getElementById(`painting-master-crop-source-${painting.id}`)?.click();
       return;
     }
-    const savedDimensions = getArtworkDimensionsIn(painting);
-    const targetAspectRatio = Number(savedDimensions.widthIn) > 0 && Number(savedDimensions.heightIn) > 0
-      ? Number(savedDimensions.widthIn) / Number(savedDimensions.heightIn)
-      : null;
+    if (!sourceFile) {
+      try {
+        const response = await fetch(sourceImageUrl);
+        if (response.ok) {
+          const blob = await response.blob();
+          if (blob.type.startsWith('image/')) {
+            sourceFile = new File([blob], new URL(sourceImageUrl).pathname.split('/').pop() || 'artwork', { type: blob.type });
+          }
+        }
+      } catch {}
+    }
     setPaintingCropperRequest({
       kind: 'edit',
       file: sourceFile,
       imageUrl: sourceImageUrl,
       painting,
-      targetAspectRatio,
+      initialCrop: pendingCrop,
+      reusePrimaryMaster: pendingCrop?.reusePrimaryMaster ?? true,
     });
   }
 
@@ -606,11 +607,7 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
       setActionResult(`edit-${painting.id}`, 'error', 'The original master photo must be 50 MB or smaller.');
       return;
     }
-    const savedDimensions = getArtworkDimensionsIn(painting);
-    const targetAspectRatio = Number(savedDimensions.widthIn) > 0 && Number(savedDimensions.heightIn) > 0
-      ? Number(savedDimensions.widthIn) / Number(savedDimensions.heightIn)
-      : null;
-    setPaintingCropperRequest({ kind: 'edit', file: selectedFile, imageUrl: '', painting, targetAspectRatio });
+    setPaintingCropperRequest({ kind: 'edit', file: selectedFile, imageUrl: '', painting });
   }
 
   const [editingDetails, setEditingDetails] = useState(false);
@@ -1402,8 +1399,14 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
       setActionResult('publish', 'error', photographerStudio ? 'Choose exactly 1 master photograph for Fine-Art Photography.' : 'Choose one master photo and up to four additional views for Original Painting.');
       return;
     }
-    if (photos.some((file) => file.size > 50 * 1024 * 1024)) {
+    const originals = paintingUploadCrop ? [paintingOriginalPhoto, ...photos.slice(1)] : photos;
+    if (originals.some((file) => file.size > 50 * 1024 * 1024)) {
       setActionResult('publish', 'error', 'Each original artwork photo must be 50 MB or smaller.');
+      return;
+    }
+    if (!photographerStudio && !paintingUploadCrop) {
+      setActionResult('publish', 'error', 'Confirm the painting’s four inside corners before publishing.');
+      openNewPaintingCropper();
       return;
     }
     if (artist?.is_suspended) {
@@ -1422,10 +1425,12 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
         const real = Number(form.artwork_width_in) / Number(form.artwork_height_in);
         const drift = Math.abs(Math.log((paintingUploadCrop.width / paintingUploadCrop.height) / real));
         // The size was corrected after cropping: render once more at the true shape.
-        if (drift > 0.004 && drift < 0.3) {
+        if (drift > 0.004) {
           setUploadProgress({ percent: 0, label: 'Matching the picture to the painting’s real size…' });
           const exact = await restraightenArtwork(paintingOriginalPhoto, { corners: paintingUploadCrop.corners, quarterTurns: paintingUploadCrop.quarterTurns, widthIn: Number(form.artwork_width_in), heightIn: Number(form.artwork_height_in) });
           paintingPreviewUrlsRef.current.push(exact.previewUrl);
+          setPaintingUploadCrop({ ...paintingUploadCrop, ...exact });
+          setPhotos([exact.file, ...photos.slice(1)]);
           filesToUpload = [exact.file, ...photos.slice(1)];
         }
       }
@@ -1595,8 +1600,8 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
     event.preventDefault();
     if (savingPaintingId) return;
     const pendingMasterCrop = paintingEditMasterCrop?.paintingId === painting.id ? paintingEditMasterCrop : null;
-    if (pendingMasterCrop && paintingEditGalleryImages.length + paintingEditPhotos.length > 5) {
-      setActionResult(`edit-${painting.id}`, 'error', 'This listing allows five photos total. Remove one supporting photo before saving the straightened master; the current master is being retained until the new crop is saved.');
+    if (pendingMasterCrop && paintingEditGalleryImages.filter((url) => url !== painting.image_url).length + paintingEditPhotos.length > 5) {
+      setActionResult(`edit-${painting.id}`, 'error', 'Keep up to four supporting photos alongside the main painting image.');
       return;
     }
     setSavingPaintingId(painting.id);
@@ -1612,9 +1617,19 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
       let uploads = [];
       if (paintingEditPhotos.length) {
         setUploadProgress({ percent: 0, label: 'Preparing updated artwork files…' });
-        uploads = await uploadArtworkFiles(paintingEditPhotos, (progress) => {
+        let filesToUpload = paintingEditPhotos;
+        const ratio = Number(draft.artwork_width_in) / Number(draft.artwork_height_in);
+        if (pendingMasterCrop && Math.abs(Math.log(pendingMasterCrop.width / pendingMasterCrop.height / ratio)) > 0.004) {
+          const exact = await restraightenArtwork(pendingMasterCrop.sourceFile || pendingMasterCrop.sourceUrl, {
+            corners: pendingMasterCrop.corners, quarterTurns: pendingMasterCrop.quarterTurns,
+            widthIn: Number(draft.artwork_width_in), heightIn: Number(draft.artwork_height_in),
+          });
+          URL.revokeObjectURL(exact.previewUrl);
+          filesToUpload = [exact.file, ...paintingEditPhotos.slice(1)];
+        }
+        uploads = await uploadArtworkFiles(filesToUpload, (progress) => {
           setUploadProgress({ percent: Math.max(0, Math.min(100, Number(progress.percent || 0))), label: progress.label || 'Uploading artwork…' });
-        }, { sharpPreviews: artist?.creator_role !== 'Photographer' });
+        }, { sharpPreviews: artist?.creator_role !== 'Photographer', originalMaster: pendingMasterCrop?.sourceFile });
       }
       const payload = artist?.creator_role === 'Photographer'
         ? {
@@ -1635,6 +1650,7 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
             stock_quantity: Number(draft.stock_quantity),
             gallery_images: paintingEditGalleryImages,
             uploads,
+            ...(pendingMasterCrop ? { approved_crop: true, replace_primary_photo: painting.image_url, reuse_primary_master: pendingMasterCrop.reusePrimaryMaster === true } : {}),
           };
       if (artist?.creator_role !== 'Photographer') {
         const framedRequired = draft.framed_status === 'Framed' || hasFramedPresentation(draft.presentation_options);
@@ -1670,30 +1686,6 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
         body: JSON.stringify(payload),
       });
       serverSavedPainting = firstSave.painting || null;
-
-      // The existing PATCH endpoint appends newly uploaded files after retained
-      // gallery URLs. When a master crop is applied, make a second metadata-only
-      // pass to put that new full-resolution file first while keeping every other
-      // retained gallery image in its existing order.
-      if (pendingMasterCrop && serverSavedPainting && uploads.length) {
-        const cropGalleryIndex = paintingEditGalleryImages.length;
-        const croppedMasterUrl = serverSavedPainting.gallery_images?.[cropGalleryIndex];
-        if (!croppedMasterUrl) {
-          throw new Error('The cropped master uploaded, but its gallery URL could not be confirmed. Reopen Edit Details and retry the crop save.');
-        }
-        const orderedGallery = [
-          croppedMasterUrl,
-          ...(serverSavedPainting.gallery_images || []).filter((url) => url !== croppedMasterUrl),
-        ];
-        if (orderedGallery.length > 1) {
-          const reorderResult = await api(`/api/artist/paintings/${painting.id}`, {
-            method: 'PATCH',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ gallery_images: orderedGallery, approved_crop:true }),
-          });
-          serverSavedPainting = reorderResult.painting || serverSavedPainting;
-        }
-      }
 
       if (serverSavedPainting) {
         setArtworks((current) => current.map((item) => item.id === painting.id ? serverSavedPainting : item));
@@ -2233,7 +2225,7 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
 
                         <small className="mt-1 block text-muted">
                           {photos.length} selected ·{' '}
-                          {'One master photo is required; up to four additional views are optional. One photo is enough · maximum five photos total · up to 50 MB each. A lightweight gallery preview is generated automatically.'}
+                          {'One master photo and up to four supporting views, up to 50 MB each. Use the original camera file for the most detail. The gallery displays a separate preview.'}
                         </small>
                       </label>
 
@@ -2242,7 +2234,7 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
                           <div className="flex flex-wrap items-start justify-between gap-3">
                             <div>
                               <p className="eyebrow">Your painting</p>
-                              <p className="mt-1 text-xs leading-5 text-muted">Upload the raw photo. We find the painting, remove the background and present it for you.</p>
+                              <p className="mt-1 text-xs leading-5 text-muted">Choose the four inside corners where the painting meets its frame or mat. Enter the width and height of the painting itself.</p>
                             </div>
                             {!paintingCropperRequest || paintingCropperRequest.kind !== 'upload' ? (
                               <div className="flex flex-wrap gap-2">
@@ -2251,7 +2243,7 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
                                   onClick={openNewPaintingCropper}
                                   className="rounded-full border border-[#B88746] bg-[#18221D] px-4 py-2.5 text-[9px] font-bold uppercase tracking-[.15em] text-[#F7F1E3] shadow-sm transition hover:bg-[#2F4239]"
                                 >
-                                  {paintingUploadCrop ? 'Adjust corners' : 'Straighten painting'}
+                                  {paintingUploadCrop ? 'Adjust corners' : 'Select painting'}
                                 </button>
                                 {paintingUploadCrop && (
                                   <button type="button" onClick={resetNewPaintingToOriginal} className="rounded-full border border-[#C9B99F] bg-white px-4 py-2.5 text-[9px] font-bold uppercase tracking-[.15em] text-[#51483F] transition hover:bg-[#F5EFE5]">
@@ -2265,9 +2257,9 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
                           {paintingCropperRequest?.kind === 'upload' ? (
                             <div className="mt-4">
                               <PerspectiveArtworkCropper
-                                inline
                                 file={paintingCropperRequest.file || null}
                                 imageUrl={paintingCropperRequest.imageUrl || ''}
+                                initialCrop={paintingCropperRequest.initialCrop}
                                 widthIn={form.artwork_width_in}
                                 heightIn={form.artwork_height_in}
                                 onSizeChange={(patch) => setForm((current) => applyFrameOuterCalculation(current, Object.fromEntries(Object.entries(patch).map(([key, value]) => [key === 'widthIn' ? 'artwork_width_in' : 'artwork_height_in', value]))))}
@@ -2301,8 +2293,8 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
                               </details>
                               <p className="mt-3 text-xs leading-5 text-[#51483F]" role="status" aria-live="polite">
                                 {paintingUploadCrop
-                                  ? `Ready. This is how collectors will see it. Saved at ${paintingUploadCrop.width.toLocaleString('en-IN')} × ${paintingUploadCrop.height.toLocaleString('en-IN')} px.${paintingUploadCrop.ratioMatches === false ? ' The photo’s shape does not match the size you entered, so please check the width and height.' : ''}`
-                                  : 'Choose Straighten painting to remove the background.'}
+                                  ? `Selected painting · ${paintingUploadCrop.width.toLocaleString('en-IN')} × ${paintingUploadCrop.height.toLocaleString('en-IN')} px before gallery upload.`
+                                  : 'Choose Select painting to confirm the inside edges before publishing.'}
                               </p>
                             </>
                           )}
@@ -2901,9 +2893,9 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
                                       {paintingCropperRequest?.kind === 'edit' && paintingCropperRequest.painting?.id === painting.id ? (
                                         <div className="mt-3">
                                           <PerspectiveArtworkCropper
-                                            inline
                                             file={paintingCropperRequest.file || null}
                                             imageUrl={paintingCropperRequest.imageUrl || ''}
+                                            initialCrop={paintingCropperRequest.initialCrop}
                                             widthIn={paintingEditForm.artwork_width_in || ''}
                                             heightIn={paintingEditForm.artwork_height_in || ''}
                                             onSizeChange={(patch) => setPaintingEditForm((current) => applyFrameOuterCalculation(current, Object.fromEntries(Object.entries(patch).map(([key, value]) => [key === 'widthIn' ? 'artwork_width_in' : 'artwork_height_in', value]))))}
@@ -3255,18 +3247,21 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
                                       onChange={(e) => {
                                         const selectedFiles = Array.from(e.target.files || []);
                                         const cropFile = paintingEditMasterCrop?.paintingId === painting.id ? paintingEditMasterCrop.file : null;
-                                        const capacity = Math.max(0, (artist?.creator_role === 'Photographer' ? 1 : 5) - paintingEditGalleryImages.length - (cropFile ? 1 : 0));
+                                        const retainedCount = cropFile
+                                          ? paintingEditGalleryImages.filter((url) => url !== painting.image_url).length
+                                          : paintingEditGalleryImages.length;
+                                        const capacity = Math.max(0, (artist?.creator_role === 'Photographer' ? 1 : 5) - retainedCount);
                                         setPaintingEditPhotos((current) => [
                                           ...(cropFile ? [cropFile] : []),
                                           ...current.filter((item) => item !== cropFile),
-                                          ...selectedFiles.slice(0, capacity),
-                                        ].slice(0, Math.max(0, (artist?.creator_role === 'Photographer' ? 1 : 5) - paintingEditGalleryImages.length)));
+                                          ...selectedFiles,
+                                        ].slice(0, capacity));
                                       }}
                                     />
                                   </label>
 
                                   <p className="text-[10px] text-muted">
-                                    {paintingEditGalleryImages.length + paintingEditPhotos.length} photo(s) total after save. Fine-Art Photography requires exactly one master photograph. Original Paintings may retain 1–4 photos, whether framed or unframed.
+                                    {paintingEditGalleryImages.filter((url) => paintingEditMasterCrop?.paintingId !== painting.id || url !== painting.image_url).length + paintingEditPhotos.length} photos after saving. {photographerStudio ? 'Keep one master photograph.' : 'Keep one main photo and up to four supporting views.'}
                                   </p>
 
                                   <button

@@ -17,24 +17,27 @@ export default function CleanPaintingImage({
   imageClassName = '',
   onClick,
   onError,
+  onAspectChange,
   style = {},
   fit = 'height',
   maxHeight = '72vh',
   maxWidth = '100%',
   surface = 'canvas',
   interactive = false,
+  inspectDetail = false,
   loading = 'lazy',
 }) {
   const [natural, setNatural] = useState(null);
   const area = useMemo(() => natural?.src === src ? paintingWindow(natural, natural.detected || cropBox, widthIn, heightIn) : null, [natural,src,cropBox,widthIn,heightIn]);
   const ratio = area ? area.ratio || natural.naturalWidth * area.w / (natural.naturalHeight * area.h) : 0;
   const pieceRef = useRef(null);
+  useLayoutEffect(() => { onAspectChange?.(ratio); }, [onAspectChange, ratio]);
 
   const measure = useCallback((image) => {
     if (!image?.naturalWidth) return;
     const size = { src, naturalWidth: image.naturalWidth, naturalHeight: image.naturalHeight };
     setNatural(size);
-    if (!cropBox?.manual && cropBox?.detector !== 3) legacyBox(src, image, widthIn, heightIn).then(detected => {
+    if (!cropBox?.manual && cropBox?.detector !== 4) legacyBox(src, image, widthIn, heightIn).then(detected => {
       if (detected) setNatural(current => current === size ? { ...size, detected } : current);
     });
   }, [src, cropBox, widthIn, heightIn]);
@@ -69,6 +72,14 @@ export default function CleanPaintingImage({
   // Quotes keep signed Storage addresses safe inside CSS url().
   const picture = `url("${String(src).replace(/["\\\n]/g, (character) => encodeURIComponent(character))}")`;
   const shape = ratio || 0.8;
+  const selectedPoints = (natural?.detected || cropBox)?.points;
+  const selectedWidth = area?.matrix && selectedPoints
+    ? natural.naturalWidth * Math.max(
+        Math.abs(selectedPoints[1].x - selectedPoints[0].x),
+        Math.abs(selectedPoints[2].x - selectedPoints[3].x),
+      )
+    : natural?.naturalWidth * (area?.w || 1);
+  const inspectWidth = Math.round(selectedWidth || natural?.naturalWidth || 1);
 
   return (
     <div
@@ -77,7 +88,7 @@ export default function CleanPaintingImage({
       onPointerMove={follow}
       onPointerLeave={rest}
       onContextMenu={(event) => event.preventDefault()}
-      style={style}
+      style={inspectDetail ? { ...style, width: 'max-content', minWidth: '100%' } : style}
     >
       <div
         ref={pieceRef}
@@ -86,7 +97,7 @@ export default function CleanPaintingImage({
         style={{
           '--ratio': shape,
           '--picture': picture,
-          '--piece-width': fit === 'box' ? `min(86cqw, calc(88cqh * ${shape}))` : `min(${maxWidth}, calc(${maxHeight} * ${shape}))`,
+          '--piece-width': inspectDetail ? `${inspectWidth}px` : fit === 'box' ? `min(86cqw, calc(88cqh * ${shape}))` : `min(${maxWidth}, calc(${maxHeight} * ${shape}))`,
         }}
       >
         <span className="hung-shadow" aria-hidden="true" />

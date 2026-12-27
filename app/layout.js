@@ -1,3 +1,4 @@
+import SiteMotion from '@/components/SiteMotion';
 import './globals.css';
 import Script from 'next/script';
 import PortalLayoutChrome from '@/components/PortalLayoutChrome';
@@ -44,6 +45,7 @@ export default function RootLayout({ children }) {
       </head>
       <body>
         <PortalLayoutChrome>{children}</PortalLayoutChrome>
+        <SiteMotion />
         <Script src="https://checkout.razorpay.com/v1/checkout.js" strategy="afterInteractive" />
       </body>
     </html>

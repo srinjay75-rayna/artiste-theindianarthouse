@@ -44,8 +44,8 @@ export async function POST(request) {
     const body = await request.json();
     const files = Array.isArray(body.files) ? body.files : [];
     const photographer = artist.creator_role === 'Photographer';
-    if ((photographer && files.length !== 1) || (!photographer && (files.length < 1 || files.length > 4))) {
-      return NextResponse.json({ error: photographer ? 'Upload exactly 1 high-resolution Fine-Art Photography master image.' : 'Upload 1–4 artwork images.' }, { status: 400 });
+    if ((photographer && files.length !== 1) || (!photographer && (files.length < 1 || files.length > 5))) {
+      return NextResponse.json({ error: photographer ? 'Upload exactly 1 high-resolution Fine-Art Photography master image.' : 'Upload 1–5 artwork images.' }, { status: 400 });
     }
     const storage = supabase.storage;
     const [masterBucket, previewBucket] = await Promise.all([
@@ -67,7 +67,8 @@ export async function POST(request) {
       const artworkId = crypto.randomUUID();
       // Store originals and public previews in their existing, separate Storage buckets.
       const masterPath = `artist-masters/${user.id}/${artworkId}/master.${EXTENSIONS[type]}`;
-      const previewPath = `${artist.id}/${artworkId}/preview.jpg`;
+      const previewExtension = !photographer && file.preview_type === 'image/png' ? 'png' : 'jpg';
+      const previewPath = `${artist.id}/${artworkId}/preview.${previewExtension}`;
       const { data: signedMaster, error: masterError } = await storage
         .from(MASTER_BUCKET)
         .createSignedUploadUrl(masterPath, { upsert: false });

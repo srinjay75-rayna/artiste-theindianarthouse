@@ -43,6 +43,7 @@ try {
   for (let attempt=0;attempt<40;attempt++) {
     try { await fetch(host+'/verify'); break; } catch { await new Promise(r=>setTimeout(r,200)); }
   }
+  await page.route('**/api/public/announcement-banner', route => route.fulfill({json:{enabled:true,message:'Christmas collector offer',scroll_duration_seconds:14}}));
   for (const [path, passcode] of [['verify','fixture-collective'],['mentor','fixture-mentor']]) {
     const endpoint = host+'/api/art-o-adda/'+path;
     const login = passcode => page.request.post(endpoint,{data:{action:'login',passcode}});
@@ -67,6 +68,13 @@ try {
       actions.every(action => action.scrollWidth <= action.clientWidth + 1)), 'button overflow '+width);
   }
   await page.emulateMedia({reducedMotion:'no-preference'});
+  await page.setViewportSize({width:390,height:850});
+  const banner = page.locator('.occasion-privilege-track');
+  await banner.waitFor();
+  const firstBannerPosition = await banner.evaluate(el=>getComputedStyle(el).transform);
+  await page.waitForTimeout(300);
+  assert.notEqual(await banner.evaluate(el=>getComputedStyle(el).transform),firstBannerPosition);
+  await page.setViewportSize({width:1280,height:850});
   const frameAnimation = () => page.locator('.hero-frame').evaluate(el => getComputedStyle(el).animationName);
   assert.equal(await frameAnimation(),'frame-sway');
   const sunPosition = () => page.locator('.hero-sun').evaluate(el => getComputedStyle(el).transform);
@@ -88,6 +96,11 @@ try {
   await page.getByRole('dialog',{name:/collection viewing room/i}).waitFor();
   await page.emulateMedia({reducedMotion:'no-preference'});
   await page.goto(host+'/collection?tab=paintings');
+  const collective = page.getByRole('button',{name:'Art O Adda',exact:true});
+  await collective.click();
+  await page.getByText('No works match these filters.').waitFor();
+  await page.getByRole('button',{name:'Clear all filters'}).click();
+  assert.equal(await collective.getAttribute('aria-pressed'),'false');
   await page.waitForFunction(()=>document.querySelector('.art-card--painting .hung-face')?.style.transform.startsWith('matrix'));
   await page.locator('.art-card-media button').first().click();
   await page.getByText('Preview gold-sealed certificate').click();
@@ -107,10 +120,9 @@ try {
   await page.getByText('1.6\u00d7',{exact:true}).waitFor();
   await studio.press('ArrowRight');
   await studio.press('Home');
-  await page.getByText('True Size',{exact:true}).click();
-  await page.locator('.scale-room').waitFor();
-  await page.getByText('Quiet Study',{exact:true}).click();
-  await page.locator('.scale-room[data-mood="study"]').waitFor();
+  assert.equal(await page.getByText('True Size',{exact:true}).count(),0);
+  await page.getByRole('button',{name:'Show full photo',exact:true}).click();
+  await page.getByRole('button',{name:'Show isolated painting',exact:true}).click();
   await page.setViewportSize({width:390,height:844});
   await page.getByText(/View on Your Wall/).first().click();
   await page.getByText('Upload Wall Photo',{exact:true}).waitFor();
@@ -145,8 +157,25 @@ try {
     const file=await new Promise(resolve=>canvas.toBlob(resolve));
     const preview=await makeWebPreview(file,true);
     const image=await createImageBitmap(preview);
-    if(image.width!==3200 || image.height!==1800 || preview.size>5*1024*1024) throw Error('Preview lost native resolution');
+    if(image.width!==3200 || image.height!==1800 || preview!==file) throw Error('Preview lost native resolution or was re-encoded');
     image.close();
+    canvas.width=1800;
+    canvas.height=1500;
+    const ctx=canvas.getContext('2d');
+    const noise=ctx.createImageData(canvas.width,canvas.height);
+    let seed=17;
+    for(let i=0;i<noise.data.length;i+=4) {
+      seed=(1664525*seed+1013904223)>>>0;
+      noise.data[i]=seed>>>24;
+      noise.data[i+1]=(seed>>>16)&255;
+      noise.data[i+2]=(seed>>>8)&255;
+      noise.data[i+3]=255;
+    }
+    ctx.putImageData(noise,0,0);
+    const oversized=await new Promise(resolve=>canvas.toBlob(resolve));
+    if(oversized.size<=5*1024*1024) throw Error('Expected a lossless preview over the storage limit');
+    const smaller=await makeWebPreview(oversized,true);
+    if(smaller.type!=='image/png' || smaller.size>5*1024*1024) throw Error('Fallback preview must remain lossless');
   },upload.split('function directStorageEndpoint')[0].replace(/^import .*$/gm,'')+'\nexport {makeWebPreview}');
   const source = await readFile('lib/artwork-straighten.js','utf8');
   await page.evaluate(async code => {

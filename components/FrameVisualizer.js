@@ -1,11 +1,9 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { Camera, ImagePlus, Rotate3d, Ruler, X, RotateCcw } from 'lucide-react';
+import { Camera, ImagePlus, X, RotateCcw } from 'lucide-react';
 import ArtworkProtectionOverlay from '@/components/ArtworkProtectionOverlay';
 import CleanPaintingImage from '@/components/CleanPaintingImage';
-import SegmentedToggle from '@/components/SegmentedToggle';
-import TrueScaleRoom from '@/components/TrueScaleRoom';
 
 const PRESENTATIONS = {
   only_print: 'Unframed archival print',
@@ -17,12 +15,6 @@ const PRESENTATIONS = {
   gallery_wrap_floating_frame: 'Gallery-wrapped canvas · Floating frame',
   floating_frame: 'Floating frame',
 };
-
-const MUSEUM_INTERIORS = [
-  { key: 'limestone', label: 'Sunlit Limestone Gallery', short: 'Limestone Gallery' },
-  { key: 'heritage', label: 'Warm Heritage Residence', short: 'Heritage Residence' },
-  { key: 'study', label: "Collector's Quiet Study", short: 'Quiet Study' },
-];
 
 function ProtectedArtwork({ image, title, frameFinish, framed }) {
   return (
@@ -49,36 +41,6 @@ function RawOriginalArtwork({ cropBox, image, title, widthIn, heightIn, surface 
   );
 }
 
-function MuseumWall({ museum, children }) {
-  const backgrounds = {
-    limestone: 'linear-gradient(90deg,rgba(255,255,255,.55) 0%,rgba(255,255,255,0) 42%),linear-gradient(180deg,#E8DDCB 0%,#F5EBDD 78%,#D2C2AB 79%,#C8B69E 100%)',
-    heritage: 'linear-gradient(90deg,rgba(112,72,43,.08) 0 2%,transparent 2% 98%,rgba(112,72,43,.08) 98%),linear-gradient(180deg,#D9C2A3 0%,#E9D7BB 72%,#B28E68 73%,#997653 100%)',
-    study: 'linear-gradient(90deg,rgba(0,0,0,.16) 0 2%,transparent 2% 98%,rgba(0,0,0,.16) 98%),linear-gradient(180deg,#34473F 0%,#40564B 76%,#674C34 77%,#4E3928 100%)',
-  };
-  return (
-    <div className="relative flex min-h-[285px] items-center justify-center overflow-hidden rounded-xl border border-black/10 px-3 py-7 sm:min-h-[340px]" style={{ background: backgrounds[museum] || backgrounds.limestone }}>
-      {museum === 'limestone' && <>
-        <div className="pointer-events-none absolute -left-5 top-0 h-36 w-32 rotate-[-10deg] bg-white/25 blur-2xl" />
-        <div className="pointer-events-none absolute left-5 top-0 h-24 w-14 border-x border-white/35 bg-white/10" />
-        <div className="pointer-events-none absolute right-8 top-0 h-full w-px bg-[#9F8B70]/10" />
-      </>}
-      {museum === 'heritage' && <>
-        <div className="pointer-events-none absolute inset-4 rounded-[42%_42%_0_0] border border-[#9B7855]/20" />
-        <div className="pointer-events-none absolute inset-x-0 bottom-[21%] h-px bg-[#8E6D4B]/25" />
-        <div className="pointer-events-none absolute left-0 top-0 h-full w-7 bg-[#B89672]/10" />
-      </>}
-      {museum === 'study' && <>
-        <div className="pointer-events-none absolute inset-y-0 left-[8%] w-px bg-[#D5B98A]/20" />
-        <div className="pointer-events-none absolute inset-y-0 right-[8%] w-px bg-[#D5B98A]/20" />
-        <div className="pointer-events-none absolute inset-x-0 bottom-0 h-[23%] border-t border-[#B58A5C]/25 bg-[#342A22]/30" />
-        <div className="pointer-events-none absolute bottom-[23%] left-[12%] right-[12%] h-px bg-[#D5B98A]/25" />
-      </>}
-      <div className="relative z-10 flex max-w-full items-center justify-center py-2">{children}</div>
-      <div className={`pointer-events-none absolute inset-x-0 bottom-0 h-[6%] ${museum === 'study' ? 'bg-[#2B241F]/45' : museum === 'heritage' ? 'bg-[#8B6B4C]/35' : 'bg-[#B4A18A]/35'}`} />
-    </div>
-  );
-}
-
 export default function FrameVisualizer({
   image,
   title,
@@ -91,7 +53,7 @@ export default function FrameVisualizer({
   customHeight = null,
   isOriginalPainting = false,
   cleanCropBox = null,
-  // Optional: (fallbackNode) => node. Adds a 3D view beside the wall rooms.
+  // Optional: (fallbackNode) => node. Adds an interactive 3D inspection view.
   renderStudio = null,
   surface = 'canvas',
 }) {
@@ -104,7 +66,6 @@ export default function FrameVisualizer({
   const [wallOffset, setWallOffset] = useState({ x: 0, y: 0 });
   const [dragOrigin, setDragOrigin] = useState(null);
   const [expanded,setExpanded] = useState(false);
-  const [museumChoice, setMuseumChoice] = useState(renderStudio ? 'studio3d' : 'limestone');
   const videoRef = useRef(null);
   const streamRef = useRef(null);
   const fileInputRef = useRef(null);
@@ -113,9 +74,7 @@ export default function FrameVisualizer({
 
   const formatName = PRESENTATIONS[presentationFormat] || PRESENTATIONS.only_print;
   const dimensions = customWidth && customHeight ? `${Number(customWidth)} × ${Number(customHeight)} in` : sizeLabel;
-  const canShowScale = isOriginalPainting && Number(customWidth) > 0 && Number(customHeight) > 0;
   const framed = !['only_print', 'gallery_wrap'].includes(presentationFormat);
-  const selectedMuseum = MUSEUM_INTERIORS.find((item) => item.key === museumChoice) || MUSEUM_INTERIORS[0];
 
   function stopCamera() {
     cameraGenerationRef.current += 1;
@@ -230,14 +189,6 @@ export default function FrameVisualizer({
     ? <RawOriginalArtwork cropBox={cleanCropBox} image={image} title={title} surface={surface} widthIn={customWidth} heightIn={customHeight} />
     : <ProtectedArtwork image={image} title={title} frameFinish={frameFinish} framed={framed} />;
 
-  const wallRoom = isOriginalPainting ? (
-    <MuseumWall museum={selectedMuseum.key}>
-      <div className="text-center">
-        {artworkDisplay}
-        <p className={`mt-3 text-[9px] font-semibold uppercase tracking-[.16em] ${selectedMuseum.key === 'study' ? 'text-[#EEE1CC]' : 'text-[#6E604E]'}`}>{selectedMuseum.short}</p>
-      </div>
-    </MuseumWall>
-  ) : null;
 
   return (
     <section className="mt-4 rounded-2xl border border-[#D8C7AA] bg-[#F5EDDF] p-3 sm:p-4" aria-label="View artwork on your wall">
@@ -246,7 +197,7 @@ export default function FrameVisualizer({
           <p className="text-[9px] font-bold uppercase tracking-[.18em] text-[#8A672E]">{isOriginalPainting ? 'See it before you own it' : `Artwork preview · ${substrateLabel || `Grade ${grade}`}`}</p>
           {dimensions && <p className="mt-1 font-display text-sm text-[#231F1E]">{dimensions}</p>}
         </div>
-        <span className="text-right text-[9px] font-semibold uppercase tracking-wider text-[#526057]">{!isOriginalPainting ? formatName : museumChoice === 'studio3d' ? 'Drag to turn it' : canShowScale ? 'Drawn to scale' : 'The real painting, unretouched'}</span>
+        <span className="text-right text-[9px] font-semibold uppercase tracking-wider text-[#526057]">{!isOriginalPainting ? formatName : renderStudio ? 'Drag to turn it' : 'The real painting, unretouched'}</span>
       </div>
 
       {isOriginalPainting ? (
@@ -255,27 +206,10 @@ export default function FrameVisualizer({
             onClick={event=>{if (expanded && event.target===event.currentTarget) setExpanded(false);}}>
           <div className={expanded ? 'w-full max-w-[1680px] max-h-[95dvh] overflow-auto rounded-2xl bg-[#F5EDDF] p-4' : ''}>
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-            <p className="eyebrow">Viewing room &middot; Wall mood</p>
-            <button type="button" className="rounded-full border border-[#B88746] px-4 py-2 text-xs font-semibold" aria-expanded={expanded} onClick={()=>setExpanded(!expanded)}>{expanded ? 'Close Full Stage' : 'Expand Full Stage'}</button>
+            <p className="eyebrow">Artwork inspection</p>
+            <button type="button" className="btn-secondary" aria-expanded={expanded} onClick={()=>setExpanded(!expanded)}>{expanded ? 'Close Full Stage' : 'Expand Full Stage'}</button>
           </div>
-          <SegmentedToggle
-            as="choice"
-            layout="grid"
-            className="mb-3"
-            label="Viewing room"
-            value={museumChoice}
-            onChange={setMuseumChoice}
-            options={[
-              ...(renderStudio ? [{ value: 'studio3d', label: '3D Touch & Rotate', icon: Rotate3d }] : []),
-              ...(canShowScale ? [{ value: 'scale', label: 'True Size', icon: Ruler }] : []),
-              ...MUSEUM_INTERIORS.map((interior) => ({ value: interior.key, label: interior.short })),
-            ]}
-          />
-          <div key={museumChoice} className="room-arrival">
-          {museumChoice === 'studio3d' && renderStudio ? renderStudio(wallRoom)
-            : canShowScale && museumChoice !== 'studio3d' ? <TrueScaleRoom mood={museumChoice} cropBox={cleanCropBox} image={image} title={title || 'This painting'} widthIn={Number(customWidth)} heightIn={Number(customHeight)} surface={surface} />
-              : wallRoom}
-          </div></div></div>
+          <div className="room-arrival artwork-stage-motion">{renderStudio ? renderStudio(artworkDisplay) : artworkDisplay}</div></div></div>
         </>
       ) : (
         <div className="flex min-h-[220px] items-center justify-center overflow-hidden rounded-xl bg-[#FFFCF6] p-3 sm:min-h-[280px] sm:p-5">

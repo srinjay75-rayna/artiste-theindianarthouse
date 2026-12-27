@@ -96,7 +96,7 @@ export async function POST(request) {
       const masterPath = String(file?.master_path || '');
       const previewPath = String(file?.preview_path || '');
       const masterOk = new RegExp(`^artist-masters/${user.id}/[a-f0-9-]{36}/master\\.(jpg|png|webp|avif|tif)$`, 'i').test(masterPath);
-      const previewOk = new RegExp(`^${artist.id}/[a-f0-9-]{36}/preview\\.jpg$`, 'i').test(previewPath);
+      const previewOk = new RegExp(`^${artist.id}/[a-f0-9-]{36}/preview\\.(jpg|png)$`, 'i').test(previewPath);
       if (!masterOk || !previewOk) return NextResponse.json({ error: 'An artwork upload path is invalid. Please upload your images again.' }, { status: 400 });
       uploadedMasterPaths.push(masterPath);
       uploadedPreviewPaths.push(previewPath);
