@@ -361,6 +361,7 @@ export default function PerspectiveArtworkCropper({
   file = null,
   imageUrl = '',
   targetAspectRatio = null,
+  inline = false,
   onApply,
   onCancel,
 }) {
@@ -379,6 +380,13 @@ export default function PerspectiveArtworkCropper({
   const [loadError, setLoadError] = useState('');
 
   useEffect(() => {
+    setDimensions({ width: 0, height: 0 });
+    setStageSize({ width: 0, height: 0 });
+    setCorners(INITIAL_CORNERS);
+    setActiveCorner('topLeft');
+    setLoadError('');
+    setError('');
+
     if (file) {
       const url = URL.createObjectURL(file);
       localUrlRef.current = url;
@@ -404,7 +412,7 @@ export default function PerspectiveArtworkCropper({
     observer.observe(stage);
     measureStage();
     return () => observer.disconnect();
-  }, []);
+  }, [sourceUrl]);
 
   const imageRect = useMemo(() => containRect(
     stageSize.width,
@@ -633,104 +641,118 @@ export default function PerspectiveArtworkCropper({
     ? `Reference artwork ratio ${targetRatio.toFixed(3)}:1 · the crop itself follows your four corners.`
     : 'The exported ratio follows your four selected corners.';
 
+  const editorContent = (
+    <>
+      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-[#D5C5AA] px-4 py-4 sm:px-6">
+        <div>
+          <p className="text-[9px] font-bold uppercase tracking-[.22em] text-[#9A713F]">Artiste™ · Original Painting Studio</p>
+          <h2 id="perspective-cropper-title" className="mt-1 font-display text-2xl text-[#252923] sm:text-3xl">Crop &amp; Straighten 4 Corners</h2>
+          <p className="mt-1 text-[11px] text-[#71685B]">Drag each handle onto the artwork’s physical edge. The source photo stays unchanged until you apply.</p>
+        </div>
+        <button type="button" onClick={onCancel} disabled={busy} className="rounded-full border border-[#C9B99F] px-4 py-2 text-[10px] font-bold uppercase tracking-[.16em] text-[#51483F] transition hover:bg-white disabled:opacity-50">Cancel</button>
+      </header>
+
+      <div className={inline ? 'min-w-0 p-3 sm:p-4' : 'min-h-0 flex-1 overflow-y-auto p-3 sm:p-5'}>
+        {sourceUrl ? (
+          <div
+            ref={stageRef}
+            className={`relative mx-auto ${inline ? 'h-[min(58vh,560px)] min-h-[260px] sm:min-h-[320px]' : 'h-[min(66vh,680px)] min-h-[320px]'} w-full overflow-hidden rounded-xl border border-[#B8AA94] bg-[#272B27] shadow-inner`}
+            onPointerMove={handleStagePointerMove}
+            onPointerUp={handlePointerEnd}
+            onPointerCancel={handlePointerEnd}
+            style={{ touchAction: 'none' }}
+          >
+            <img
+              ref={imageRef}
+              src={sourceUrl}
+              crossOrigin={file ? undefined : 'anonymous'}
+              alt="Original painting being straightened"
+              draggable={false}
+              onLoad={handleImageLoad}
+              onError={() => setLoadError('The source image could not be loaded. For a remote image, its server must allow anonymous CORS access.')}
+              className="pointer-events-none absolute inset-0 h-full w-full select-none object-contain"
+              style={{ userSelect: 'none', WebkitUserDrag: 'none' }}
+            />
+
+            {dimensions.width > 0 && stageSize.width > 0 && (
+              <>
+                <svg className="pointer-events-none absolute inset-0 h-full w-full" viewBox={`0 0 ${stageSize.width} ${stageSize.height}`} preserveAspectRatio="none" aria-hidden="true">
+                  <polygon points={polygonPoints} fill="rgba(184,135,70,.13)" stroke="#F6D69B" strokeWidth="2.5" vectorEffect="non-scaling-stroke" />
+                  {gridLines.map((line) => (
+                    <line key={line.key} {...line} stroke="rgba(255,248,231,.88)" strokeWidth="1.1" strokeDasharray="5 5" vectorEffect="non-scaling-stroke" />
+                  ))}
+                </svg>
+
+                {CORNER_NAMES.map((cornerName) => (
+                  <button
+                    key={cornerName}
+                    type="button"
+                    aria-label={`${CORNER_LABELS[cornerName]} crop corner. Use arrow keys for one-pixel precision nudges; hold Shift for ten pixels.`}
+                    title={`${CORNER_LABELS[cornerName]} · drag or use arrow keys`}
+                    onPointerDown={(event) => handlePointerDown(event, cornerName)}
+                    onFocus={() => setActiveCorner(cornerName)}
+                    onKeyDown={(event) => handleCornerKeyDown(event, cornerName)}
+                    className={`absolute z-10 flex h-7 w-7 -translate-x-1/2 -translate-y-1/2 touch-none items-center justify-center rounded-full border-[3px] border-[#FFF9EC] shadow-[0_2px_10px_rgba(0,0,0,.55)] outline-none transition ${activeCorner === cornerName ? 'scale-110 bg-[#B88746] ring-4 ring-[#F5D99E]/40' : 'bg-[#26342C] hover:scale-110'}`}
+                    style={{ left: svgPoints[cornerName].x, top: svgPoints[cornerName].y, cursor: 'grab', touchAction: 'none' }}
+                  >
+                    <span className="h-1.5 w-1.5 rounded-full bg-white" />
+                  </button>
+                ))}
+
+                {activeCorner && (
+                  <div className="pointer-events-none absolute right-3 top-3 z-20 overflow-hidden rounded-xl border border-[#F0D5A5]/80 bg-[#17211B]/90 p-2 shadow-xl">
+                    <canvas ref={loupeRef} width="160" height="160" className="block h-40 w-40 rounded-md bg-[#272B27]" />
+                    <p className="mt-1 text-center text-[8px] font-bold uppercase tracking-[.15em] text-[#F7E7C8]">Precision loupe · 4×</p>
+                  </div>
+                )}
+              </>
+            )}
+
+            {(!dimensions.width || !stageSize.width) && !loadError && (
+              <div className="absolute inset-0 flex items-center justify-center text-xs text-white/80">Loading full-resolution source photo…</div>
+            )}
+            {loadError && (
+              <div role="alert" className="absolute inset-x-4 bottom-4 rounded-xl border border-red-200 bg-red-50 p-3 text-xs leading-5 text-red-900">{loadError}</div>
+            )}
+          </div>
+        ) : (
+          <div className="flex min-h-80 items-center justify-center rounded-xl bg-[#272B27] text-sm text-white/80">No source image was provided.</div>
+        )}
+
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-[10px] text-[#71685B]">
+          <span>{dimensions.width && dimensions.height ? `Original source: ${dimensions.width.toLocaleString('en-IN')} × ${dimensions.height.toLocaleString('en-IN')} px` : 'Waiting for source dimensions'}</span>
+          <span>{ratioLabel}</span>
+          <span>Arrow keys: 1 source pixel · Shift + arrows: 10 pixels</span>
+        </div>
+        {error && <p role="alert" className="mt-3 rounded-xl border border-red-200 bg-red-50 p-3 text-xs leading-5 text-red-900">{error}</p>}
+      </div>
+
+      <footer className={`flex flex-wrap items-center justify-between gap-3 border-t border-[#D5C5AA] bg-[#F2EBDD] px-4 py-4 sm:px-6 ${inline ? 'rounded-b-2xl' : ''}`}>
+        <p className="max-w-xl text-[10px] leading-5 text-[#71685B]">Local browser processing only. The output is perspective-unwarped from the original pixels; no external image API, retouching or colour filter is used.</p>
+        <button
+          type="button"
+          onClick={applyCrop}
+          disabled={busy || !dimensions.width || !dimensions.height || Boolean(loadError)}
+          className={`inline-flex items-center justify-center gap-2 rounded-full border border-[#B88746] bg-[#18221D] px-6 py-3 text-[10px] font-bold uppercase tracking-[.17em] text-[#F7F1E3] shadow-md transition hover:bg-[#2F4239] hover:shadow-lg disabled:cursor-not-allowed disabled:opacity-50 ${inline ? 'w-full sm:w-auto' : ''}`}
+        >
+          {busy ? 'Rendering full-resolution crop…' : 'Apply Crop & Straighten'}
+        </button>
+      </footer>
+    </>
+  );
+
+  if (inline) {
+    return (
+      <section className="w-full min-w-0 overflow-hidden rounded-2xl border border-[#B88746]/60 bg-[#F7F1E6] shadow-sm" aria-labelledby="perspective-cropper-title">
+        {editorContent}
+      </section>
+    );
+  }
+
   return (
     <div className="fixed inset-0 z-[120] flex items-center justify-center overflow-y-auto bg-[#171B18]/85 p-2 backdrop-blur-sm sm:p-5" role="dialog" aria-modal="true" aria-labelledby="perspective-cropper-title">
       <div className="my-auto flex max-h-[96vh] w-full max-w-6xl flex-col overflow-hidden rounded-3xl border border-[#B88746]/70 bg-[#F7F1E6] shadow-[0_26px_90px_rgba(0,0,0,.42)]">
-        <header className="flex flex-wrap items-center justify-between gap-3 border-b border-[#D5C5AA] px-4 py-4 sm:px-6">
-          <div>
-            <p className="text-[9px] font-bold uppercase tracking-[.22em] text-[#9A713F]">Artiste™ · Original Painting Studio</p>
-            <h2 id="perspective-cropper-title" className="mt-1 font-display text-2xl text-[#252923] sm:text-3xl">Crop &amp; Straighten 4 Corners</h2>
-            <p className="mt-1 text-[11px] text-[#71685B]">Drag each handle onto the artwork’s physical edge. The source photo stays unchanged until you apply.</p>
-          </div>
-          <button type="button" onClick={onCancel} disabled={busy} className="rounded-full border border-[#C9B99F] px-4 py-2 text-[10px] font-bold uppercase tracking-[.16em] text-[#51483F] transition hover:bg-white disabled:opacity-50">Cancel</button>
-        </header>
-
-        <div className="min-h-0 flex-1 overflow-y-auto p-3 sm:p-5">
-          {sourceUrl ? (
-            <div
-              ref={stageRef}
-              className="relative mx-auto h-[min(66vh,680px)] min-h-[320px] w-full overflow-hidden rounded-xl border border-[#B8AA94] bg-[#272B27] shadow-inner"
-              onPointerMove={handleStagePointerMove}
-              onPointerUp={handlePointerEnd}
-              onPointerCancel={handlePointerEnd}
-              style={{ touchAction: 'none' }}
-            >
-              <img
-                ref={imageRef}
-                src={sourceUrl}
-                crossOrigin={file ? undefined : 'anonymous'}
-                alt="Original painting being straightened"
-                draggable={false}
-                onLoad={handleImageLoad}
-                onError={() => setLoadError('The source image could not be loaded. For a remote image, its server must allow anonymous CORS access.')}
-                className="pointer-events-none absolute inset-0 h-full w-full select-none object-contain"
-                style={{ userSelect: 'none', WebkitUserDrag: 'none' }}
-              />
-
-              {dimensions.width > 0 && stageSize.width > 0 && (
-                <>
-                  <svg className="pointer-events-none absolute inset-0 h-full w-full" viewBox={`0 0 ${stageSize.width} ${stageSize.height}`} preserveAspectRatio="none" aria-hidden="true">
-                    <polygon points={polygonPoints} fill="rgba(184,135,70,.13)" stroke="#F6D69B" strokeWidth="2.5" vectorEffect="non-scaling-stroke" />
-                    {gridLines.map((line) => (
-                      <line key={line.key} {...line} stroke="rgba(255,248,231,.88)" strokeWidth="1.1" strokeDasharray="5 5" vectorEffect="non-scaling-stroke" />
-                    ))}
-                  </svg>
-
-                  {CORNER_NAMES.map((cornerName) => (
-                    <button
-                      key={cornerName}
-                      type="button"
-                      aria-label={`${CORNER_LABELS[cornerName]} crop corner. Use arrow keys for one-pixel precision nudges; hold Shift for ten pixels.`}
-                      title={`${CORNER_LABELS[cornerName]} · drag or use arrow keys`}
-                      onPointerDown={(event) => handlePointerDown(event, cornerName)}
-                      onFocus={() => setActiveCorner(cornerName)}
-                      onKeyDown={(event) => handleCornerKeyDown(event, cornerName)}
-                      className={`absolute z-10 flex h-7 w-7 -translate-x-1/2 -translate-y-1/2 touch-none items-center justify-center rounded-full border-[3px] border-[#FFF9EC] shadow-[0_2px_10px_rgba(0,0,0,.55)] outline-none transition ${activeCorner === cornerName ? 'scale-110 bg-[#B88746] ring-4 ring-[#F5D99E]/40' : 'bg-[#26342C] hover:scale-110'}`}
-                      style={{ left: svgPoints[cornerName].x, top: svgPoints[cornerName].y, cursor: 'grab', touchAction: 'none' }}
-                    >
-                      <span className="h-1.5 w-1.5 rounded-full bg-white" />
-                    </button>
-                  ))}
-
-                  {activeCorner && (
-                    <div className="pointer-events-none absolute right-3 top-3 z-20 overflow-hidden rounded-xl border border-[#F0D5A5]/80 bg-[#17211B]/90 p-2 shadow-xl">
-                      <canvas ref={loupeRef} width="160" height="160" className="block h-24 w-24 rounded-md bg-[#272B27] sm:h-28 sm:w-28" />
-                      <p className="mt-1 text-center text-[8px] font-bold uppercase tracking-[.15em] text-[#F7E7C8]">Precision loupe · 4×</p>
-                    </div>
-                  )}
-                </>
-              )}
-
-              {(!dimensions.width || !stageSize.width) && !loadError && (
-                <div className="absolute inset-0 flex items-center justify-center text-xs text-white/80">Loading full-resolution source photo…</div>
-              )}
-              {loadError && (
-                <div role="alert" className="absolute inset-x-4 bottom-4 rounded-xl border border-red-200 bg-red-50 p-3 text-xs leading-5 text-red-900">{loadError}</div>
-              )}
-            </div>
-          ) : (
-            <div className="flex min-h-80 items-center justify-center rounded-xl bg-[#272B27] text-sm text-white/80">No source image was provided.</div>
-          )}
-
-          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-[10px] text-[#71685B]">
-            <span>{dimensions.width && dimensions.height ? `Original source: ${dimensions.width.toLocaleString('en-IN')} × ${dimensions.height.toLocaleString('en-IN')} px` : 'Waiting for source dimensions'}</span>
-            <span>{ratioLabel}</span>
-            <span>Arrow keys: 1 source pixel · Shift + arrows: 10 pixels</span>
-          </div>
-          {error && <p role="alert" className="mt-3 rounded-xl border border-red-200 bg-red-50 p-3 text-xs leading-5 text-red-900">{error}</p>}
-        </div>
-
-        <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-[#D5C5AA] bg-[#F2EBDD] px-4 py-4 sm:px-6">
-          <p className="max-w-xl text-[10px] leading-5 text-[#71685B]">Local browser processing only. The output is perspective-unwarped from the original pixels; no external image API, retouching or colour filter is used.</p>
-          <button
-            type="button"
-            onClick={applyCrop}
-            disabled={busy || !dimensions.width || !dimensions.height || Boolean(loadError)}
-            className="inline-flex items-center justify-center gap-2 rounded-full border border-[#B88746] bg-[#18221D] px-6 py-3 text-[10px] font-bold uppercase tracking-[.17em] text-[#F7F1E3] shadow-md transition hover:bg-[#2F4239] hover:shadow-lg disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            {busy ? 'Rendering full-resolution crop…' : 'Apply Crop & Straighten'}
-          </button>
-        </footer>
+        {editorContent}
       </div>
     </div>
   );
