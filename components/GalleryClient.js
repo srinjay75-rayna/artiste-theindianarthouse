@@ -1356,14 +1356,18 @@ export default function GalleryClient({ paintings = [], artists = [], galleryErr
           <p className="mt-3 text-sm leading-7 text-muted">Enter a considered collection of original paintings and signed archival photography, arranged by curatorial department.</p>
           {activeBundleOffers.length > 0 && <a href="/collection?tab=all" className="mt-5 inline-flex max-w-3xl items-center gap-3 rounded-full border border-[#B88746]/55 bg-[#24382C] px-5 py-3 text-[#F7F1E3] shadow-[0_8px_22px_-16px_rgba(36,28,20,.65)] transition hover:border-[#D6B16B] hover:bg-[#2F4239] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-[#B88746]"><span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#D6B16B]" aria-hidden="true"/><span className="font-serif text-sm italic leading-relaxed">CURATORIAL PRIVILEGE · A curated multi-work acquisition offer is currently active in the Viewing Room</span><span className="shrink-0 text-base" aria-hidden="true">→</span></a>}
         </div>
-        {paintings.length > 2 && <div className="passing-gallery mb-8 overflow-hidden" aria-hidden="true">
+        {paintings.length > 0 && <div className="passing-gallery mb-8" role="group" aria-label="Featured artworks">
           <div className="flex w-max">
-            {[0,1].map(copy => <div key={copy} className="flex min-w-[92vw] justify-around">
-              {paintings.slice(0,7).map(work => <div key={work.id} className="mx-3 grid h-32 w-36 place-items-center md:h-48 md:w-52">
+            {[0,1].map(copy => <div key={copy} aria-hidden={copy === 1} className="flex min-w-[92vw] justify-around">
+              {paintings.slice(0,7).map(work => <button type="button" key={work.id}
+                tabIndex={copy ? -1 : 0} aria-haspopup="dialog"
+                aria-label={`View ${work.title || 'artwork'} by ${work.artist_name || 'the artist'}`}
+                onClick={() => openArtworkDetails(work)}
+                className="relative mx-3 grid h-32 w-36 place-items-center md:h-48 md:w-52">
                 {work.category === 'Photography'
                   ? <img loading="lazy" src={work.image_url} alt="" className="h-full min-h-0 w-full object-contain"/>
                   : <CleanPaintingImage fit="box" className="hung--flat" src={work.image_url} alt="" cropBox={work.clean_crop_box} widthIn={work.artwork_width_in} heightIn={work.artwork_height_in}/>}
-              </div>)}
+              </button>)}
             </div>)}
           </div>
         </div>}

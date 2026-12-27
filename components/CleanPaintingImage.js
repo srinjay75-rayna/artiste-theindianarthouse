@@ -34,7 +34,7 @@ export default function CleanPaintingImage({
     if (!image?.naturalWidth) return;
     const size = { src, naturalWidth: image.naturalWidth, naturalHeight: image.naturalHeight };
     setNatural(size);
-    if (!cropBox?.version) legacyBox(src, image, widthIn, heightIn).then(detected => {
+    if (!cropBox?.manual && cropBox?.detector !== 3) legacyBox(src, image, widthIn, heightIn).then(detected => {
       if (detected) setNatural(current => current === size ? { ...size, detected } : current);
     });
   }, [src, cropBox, widthIn, heightIn]);

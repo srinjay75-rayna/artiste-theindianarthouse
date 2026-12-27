@@ -68,3 +68,24 @@ test('Host saves only display metadata and automatic jobs respect manual edits',
   assert.equal(writes.length,2);
   assert.equal(download.mock.callCount(),1);
 });
+
+test('a lit wall and striped wooden surround are separated from the image',()=>{
+  const w=320,h=400, rgba=new Uint8ClampedArray(w*h*4);
+  for(let y=0;y<h;y++) for(let x=0;x<w;x++) {
+    const light=120+Math.floor(110*x/w);
+    const grain=40+Math.floor(45*Math.sin((x+y)/28));
+    let rgb=[light,light,light];
+    if(x>=30 && x<290 && y>=92 && y<308) rgb=[grain+40,grain,20];
+    if(x>=55 && x<265 && y>=117 && y<283) rgb=[17,118,192];
+    rgba.set([...rgb,255],4*(w*y+x));
+  }
+  const box=detectedBox(findArtworkCorners(rgba,w,h));
+  assert.ok(box && Math.abs(box.xmin-172)<14 && Math.abs(box.ymin-293)<14,JSON.stringify(box));
+  const area=paintingWindow({naturalWidth:w,naturalHeight:h},box,8,10);
+  assert.ok(area.matrix && area.ratio>1.2);
+});
+test('a single horizon does not create a new painting window',()=>{
+  const rgba=new Uint8ClampedArray(320*320*4);
+  rgba.fill(255,320*160*4);
+  assert.equal(detectedBox(findArtworkCorners(rgba,320,320)),null);
+});

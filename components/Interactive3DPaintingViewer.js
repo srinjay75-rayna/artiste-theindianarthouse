@@ -633,7 +633,7 @@ export default function Interactive3DPaintingViewer({
     const wake = () => { if (!request && !cancelled) request = requestAnimationFrame(tick); };
 
     const resize = () => {
-      const ratio = Math.min(window.devicePixelRatio || 1, 3);
+      const ratio = Math.min(Math.max(window.devicePixelRatio || 1, 2), 3, 4096 / Math.max(host.clientWidth, host.clientHeight, 1));
       const width = Math.max(1, Math.round(host.clientWidth * ratio));
       const height = Math.max(1, Math.round(host.clientHeight * ratio));
       if (canvas.width !== width || canvas.height !== height) {
@@ -648,7 +648,7 @@ export default function Interactive3DPaintingViewer({
 
     loadImage(image).then(async (photo) => {
       if (cancelled) return;
-      const detected = cropBox?.version ? cropBox : await legacyBox(image, photo) || cropBox;
+      const detected = cropBox?.manual || cropBox?.detector === 3 ? cropBox : await legacyBox(image, photo) || cropBox;
       if (cancelled) return;
       const area = paintingWindow(photo, detected, widthIn, heightIn);
       const fit = fitArtwork(widthIn, heightIn, area.ratio || photo.naturalWidth * area.w / (photo.naturalHeight * area.h));

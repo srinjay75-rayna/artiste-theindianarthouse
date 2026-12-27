@@ -81,6 +81,9 @@ try {
   await page.getByRole('button',{name:'Play animations'}).click();
   await page.emulateMedia({reducedMotion:'reduce'});
   assert.equal(await frameAnimation(),'none');
+  await page.locator('.passing-gallery button').first().click();
+  await page.getByRole('dialog',{name:/collection viewing room/i}).getByText('Fixture Painting',{exact:true}).first().waitFor();
+  await page.getByLabel('Close details').click();
   await page.getByRole('button',{name:/surprise me/i}).click();
   await page.getByRole('dialog',{name:/collection viewing room/i}).waitFor();
   await page.emulateMedia({reducedMotion:'no-preference'});
@@ -134,6 +137,17 @@ try {
   await page.locator('[data-wall-preview]').waitFor({state:'detached'});
   await page.keyboard.press('Escape');
   await page.locator('.modal-backdrop').waitFor({state:'detached'});
+  const upload = await readFile('lib/artwork-direct-upload.js','utf8');
+  await page.evaluate(async code => {
+    const {makeWebPreview} = await import(URL.createObjectURL(new Blob([code], {type:'text/javascript'})));
+    const canvas=document.createElement('canvas');
+    canvas.width=3200; canvas.height=1800;
+    const file=await new Promise(resolve=>canvas.toBlob(resolve));
+    const preview=await makeWebPreview(file,true);
+    const image=await createImageBitmap(preview);
+    if(image.width!==3200 || image.height!==1800 || preview.size>5*1024*1024) throw Error('Preview lost native resolution');
+    image.close();
+  },upload.split('function directStorageEndpoint')[0].replace(/^import .*$/gm,'')+'\nexport {makeWebPreview}');
   const source = await readFile('lib/artwork-straighten.js','utf8');
   await page.evaluate(async code => {
     const mod = await import(URL.createObjectURL(new Blob([code], {type:'text/javascript'})));
