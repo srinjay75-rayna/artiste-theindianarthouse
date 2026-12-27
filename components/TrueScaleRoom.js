@@ -6,23 +6,23 @@ const FIGURE = 66; // inches: a person 5 ft 6 in tall
 const SOFA = { width: 84, height: 33 };
 
 /** The painting on a wall with a sofa and a person, all drawn to one scale. */
-export default function TrueScaleRoom({ image, title, widthIn, heightIn, surface = 'canvas' }) {
-  const roomHeight = Math.max(100, heightIn + 46);
+export default function TrueScaleRoom({ mood, cropBox, image, title, widthIn, heightIn, surface = 'canvas' }) {
+  const roomHeight = Math.max(100, heightIn + 50);
   const roomWidth = Math.max(132, widthIn + 70);
   const across = (inches) => `${(inches / roomWidth) * 100}%`;
   const up = (inches) => `${(inches / roomHeight) * 100}%`;
   const floor = 9;
   const paintingBottom = Math.max(SOFA.height + 7, 58 - heightIn / 2);
-  const centre = roomWidth * 0.43;
+  const centre = Math.max(widthIn / 2 + 8, roomWidth * 0.43);
   const feet = (inches) => `${Math.floor(inches / 12)} ft${Math.round(inches % 12) ? ` ${Math.round(inches % 12)} in` : ''}`;
 
   return (
     <figure className="m-0">
-      <div className="scale-room" style={{ aspectRatio: `${roomWidth} / ${roomHeight + floor}` }} role="img" aria-label={`${title} shown to scale: ${widthIn} by ${heightIn} inches, beside a 7 foot sofa and a person 5 feet 6 inches tall`}>
+      <div className="scale-room" data-mood={mood} style={{ aspectRatio: `${roomWidth} / ${roomHeight + floor}` }} role="img" aria-label={`${title} shown to scale: ${widthIn} by ${heightIn} inches, beside a 7 foot sofa and a person 5 feet 6 inches tall`}>
         <div className="scale-floor" style={{ height: `${(floor / (roomHeight + floor)) * 100}%` }} />
         <div className="absolute inset-x-0 top-0" style={{ bottom: `${(floor / (roomHeight + floor)) * 100}%` }}>
-          <div className="absolute" style={{ left: across(centre - widthIn / 2), width: across(widthIn), bottom: up(paintingBottom), height: up(heightIn) }}>
-            <CleanPaintingImage src={image} alt="" surface={surface} maxWidth="100%" maxHeight="9999px" className="hung--flat" loading="eager" />
+          <div className="absolute grid place-items-center" style={{ containerType: "size", left: across(centre - widthIn / 2), width: across(widthIn), bottom: up(paintingBottom), height: up(heightIn) }}>
+            <CleanPaintingImage cropBox={cropBox} widthIn={widthIn} heightIn={heightIn} src={image} alt="" surface={surface} maxWidth="100%" maxHeight="100cqh" style={{ width: "100%" }} className="hung--flat" loading="eager" />
           </div>
           <svg className="absolute" viewBox="0 0 168 66" preserveAspectRatio="none" aria-hidden="true" style={{ left: across(centre - SOFA.width / 2), width: across(SOFA.width), bottom: '-1%', height: up(SOFA.height) }}>
             <rect x="14" y="2" width="140" height="42" rx="9" fill="#6E7F72" /><path d="M84 6v36" stroke="#5E6F62" strokeWidth="1.5" />

@@ -6,8 +6,7 @@ import { isArtistFoundingApproved } from '@/lib/artist-approval';
 import { PAINTING_DELIVERY_FORMATS, validateArtistVideoUrls, validatePaintingPresentationOptions } from '@/lib/artist-presentation';
 import { validateGradeOneArtistFee } from '@/lib/pricingEngine';
 import { calculatePainterParcel, getArtworkDimensionsIn, getDefaultPainterPackagingDepth, getDefaultPainterPackagingMethod, resolveFramedOuterDimensions } from '@/lib/painter-packaging';
-import { isArtOAddaSessionRequest } from '@/lib/art-o-adda-session';
-import { ART_O_ADDA_NAME, ART_O_ADDA_OWNER } from '@/lib/art-o-adda';
+import { ART_O_ADDA_NAME } from '@/lib/art-o-adda';
 import { detectAndSaveCleanCropBox } from '@/lib/clean-crop-box';
 
 export const runtime = 'nodejs';
@@ -52,12 +51,7 @@ export async function PATCH(request, { params }) {
     const supabase = requireServiceRole();
     const artist = await getArtistForPortal(supabase, user);
     if (!artist) return NextResponse.json({ error: 'Artist profile not found.' }, { status: 404 });
-    const isArtOAdda = isArtOAddaSessionRequest(request) || artist.organization_name === ART_O_ADDA_NAME;
-    if (isArtOAdda && (artist.organization_name !== ART_O_ADDA_NAME || artist.is_approved !== true || Number(artist.commission_rate) !== 0.30 || Number(artist.organization_commission_rate) !== 0.15)) {
-      const { data: forcedArtist, error: forceError } = await supabase.from('artists').update({ organization_name: ART_O_ADDA_NAME, organization_owner_name: ART_O_ADDA_OWNER, commission_rate: 0.30, organization_commission_rate: 0.15, is_approved: true, approved: true }).eq('id', artist.id).select('*').single();
-      if (forceError) throw forceError;
-      Object.assign(artist, forcedArtist);
-    }
+    const isArtOAdda = artist.creator_role !== 'Photographer' && String(artist.organization_name || '').trim() === ART_O_ADDA_NAME;
     if (!isArtOAdda && !(await isArtistFoundingApproved(supabase, artist))) {
       return NextResponse.json({ error: 'Locked — This section will only open once Artiste™ approves your Founding Artist application.' }, { status: 403 });
     }
@@ -425,12 +419,7 @@ export async function DELETE(request, { params }) {
     const supabase = requireServiceRole();
     const artist = await getArtistForPortal(supabase, user);
     if (!artist) return NextResponse.json({ error: 'Artist profile not found.' }, { status: 404 });
-    const isArtOAdda = isArtOAddaSessionRequest(request) || artist.organization_name === ART_O_ADDA_NAME;
-    if (isArtOAdda && (artist.organization_name !== ART_O_ADDA_NAME || artist.is_approved !== true || Number(artist.commission_rate) !== 0.30 || Number(artist.organization_commission_rate) !== 0.15)) {
-      const { data: forcedArtist, error: forceError } = await supabase.from('artists').update({ organization_name: ART_O_ADDA_NAME, organization_owner_name: ART_O_ADDA_OWNER, commission_rate: 0.30, organization_commission_rate: 0.15, is_approved: true, approved: true }).eq('id', artist.id).select('*').single();
-      if (forceError) throw forceError;
-      Object.assign(artist, forcedArtist);
-    }
+    const isArtOAdda = artist.creator_role !== 'Photographer' && String(artist.organization_name || '').trim() === ART_O_ADDA_NAME;
     if (!isArtOAdda && !(await isArtistFoundingApproved(supabase, artist))) {
       return NextResponse.json({ error: 'Locked — This section will only open once Artiste™ approves your Founding Artist application.' }, { status: 403 });
     }

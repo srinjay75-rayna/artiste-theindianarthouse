@@ -215,7 +215,7 @@ export default function PerspectiveArtworkCropper({
     if (!canvas || !source || !dimensions.width || !activePoint) return;
     const context = canvas.getContext('2d');
     if (!context) return;
-    const size = 40;
+    const size = (canvas.clientWidth || canvas.width) / 4;
     const zoom = canvas.width / size;
     // Keep the chosen corner under the crosshair, including at the photo's edge.
     const originX = activePoint.x * dimensions.width - size / 2;
@@ -226,8 +226,7 @@ export default function PerspectiveArtworkCropper({
     const bottom = clamp(Math.ceil(originY + size), 0, dimensions.height);
     context.fillStyle = '#17211B';
     context.fillRect(0, 0, canvas.width, canvas.height);
-    context.imageSmoothingEnabled = true;
-    context.imageSmoothingQuality = 'high';
+    context.imageSmoothingEnabled = false;
     if (right > left && bottom > top) {
       context.drawImage(
         source,
@@ -357,12 +356,6 @@ export default function PerspectiveArtworkCropper({
     if (!point) return;
     let x = point.x + drag.offsetX;
     let y = point.y + drag.offsetY;
-    // A small magnetic zone makes it easier to land precisely on the source
-    // image edge without pulling the crop outside the photograph.
-    if (x < 0.008) x = 0;
-    else if (x > 0.992) x = 1;
-    if (y < 0.008) y = 0;
-    else if (y > 0.992) y = 1;
     updateCorner(drag.cornerName, { x, y });
   }
 
@@ -499,7 +492,7 @@ export default function PerspectiveArtworkCropper({
                 ))}
 
                 {activeCorner && (
-                  <div data-loupe className={`pointer-events-none absolute top-3 z-20 ${activeCorner === 'topRight' || activeCorner === 'bottomRight' ? 'left-3' : 'right-3'} overflow-hidden rounded-xl border border-[#F0D5A5]/80 bg-[#17211B]/90 p-2 shadow-xl`}>
+                  <div data-loupe className={`pointer-events-none absolute top-3 z-20 ${activePoint?.x >= 0.5 ? 'left-3' : 'right-3'} overflow-hidden rounded-xl border border-[#F0D5A5]/80 bg-[#17211B]/90 p-2 shadow-xl`}>
                     <canvas ref={loupeRef} width="160" height="160" className="block h-28 w-28 rounded-md bg-[#272B27] sm:h-40 sm:w-40" />
                     <p className="mt-1 text-center text-[8px] font-bold uppercase tracking-[.15em] text-[#F7E7C8]">Precision loupe · 4×</p>
                   </div>

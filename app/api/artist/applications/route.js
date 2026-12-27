@@ -79,6 +79,9 @@ export async function POST(request) {
     if (Buffer.byteLength(rawBody, 'utf8') > 5 * 1024) return NextResponse.json({ error: TOO_LARGE_MESSAGE }, { status: 413 });
     const body = JSON.parse(rawBody || '{}');
     const requestedOrganization = String(body.organization_name || '').trim();
+    if (requestedOrganization && artist.creator_role === 'Photographer') {
+      return NextResponse.json({ error: 'Use your painter profile to join Art O Adda.' }, { status: 400 });
+    }
     const artOAddaApplication = requestedOrganization === 'Art O Adda' && isArtOAddaSessionRequest(request);
     if (requestedOrganization && requestedOrganization !== 'Art O Adda') return NextResponse.json({ error: 'This organization application is not supported.' }, { status: 400 });
     if (requestedOrganization === 'Art O Adda' && !artOAddaApplication) return NextResponse.json({ error: 'Unlock the Art O Adda collective portal before submitting a collective application.' }, { status: 401 });

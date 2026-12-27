@@ -1,3 +1,4 @@
+import { payoutEligibleAt } from '@/lib/payout-hold';
 import { NextResponse } from 'next/server';
 import { requireServiceRole } from '@/lib/supabase';
 import { encryptPayoutValue } from '@/lib/encryption';
@@ -121,7 +122,7 @@ async function getDashboardData(supabase) {
       });
 
     const { data: payoutRows, error: payoutsError } = await supabase.from('artist_payouts')
-      .select('id,order_id,order_ref,artist_id,artist_name,gross_amount,organization_fee,organization_payout_status,organization_paid_amount,organization_paid_at,organization_utr,created_at')
+      .select('id,delivered_at,payout_available_at,order_id,order_ref,artist_id,artist_name,gross_amount,organization_fee,organization_payout_status,organization_paid_amount,organization_paid_at,organization_utr,created_at')
       .eq('organization_name', ORGANIZATION)
       .order('created_at', { ascending: false });
     if (payoutsError) throw payoutsError;
@@ -299,13 +300,14 @@ export async function POST(request) {
       if (!UUID_PATTERN.test(payoutId)) return jsonError('A valid mentor payout record is required.');
       if (utr.length > 200) return jsonError('The UTR / note must be 200 characters or fewer.');
       const { data: payout, error: payoutReadError } = await supabase.from('artist_payouts')
-        .select('id,artist_id,organization_name,organization_fee,organization_paid_amount,organization_payout_status')
+        .select('id,delivered_at,payout_available_at,artist_id,organization_name,organization_fee,organization_paid_amount,organization_payout_status')
         .eq('id', payoutId).maybeSingle();
       if (payoutReadError) throw payoutReadError;
       if (!payout || payout.organization_name !== ORGANIZATION || !artistIdSet.has(String(payout.artist_id))) return jsonError('This mentor share record was not found.', 404);
       if (String(payout.organization_payout_status || '').toLowerCase() === 'paid') {
         return NextResponse.json({ ok: true, message: 'This mentor share is already marked as received.' });
       }
+      if (Date.now() < payoutEligibleAt(payout)) return jsonError('The mentor share unlocks 72 hours after confirmed delivery.', 409);
       const amount = money(payout.organization_fee);
       const { error: updateError } = await supabase.from('artist_payouts').update({
         organization_payout_status: 'Paid',

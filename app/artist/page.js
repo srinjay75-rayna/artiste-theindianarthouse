@@ -385,7 +385,7 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
   const [profileChecking, setProfileChecking] = useState(false);
   const [artist, setArtist] = useState(null);
   const photographerStudio = artist?.creator_role === 'Photographer';
-  const isArtOAdda = isEmbeddedArtOAdda || isArtOAddaArtist(artist);
+  const isArtOAdda = !photographerStudio && (isEmbeddedArtOAdda || isArtOAddaArtist(artist));
   const [application, setApplication] = useState(null);
 
   useEffect(() => {
@@ -690,7 +690,9 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
      Rendered only inside the authenticated Creator Studio.
   ========================================== */
 
-  const artistCommissionRate = Math.min(1, Math.max(0, Number(artist?.commission_rate ?? (artist?.is_founding_artist ? 0.20 : 0.25))));
+  const configuredCommission = Number(artist?.commission_rate ?? NaN);
+  const artistCommissionRate = isArtOAdda ? 0.30 : photographerStudio ? 0.25
+    : configuredCommission >= 0 && configuredCommission <= 1 ? configuredCommission : (artist?.is_founding_artist ? 0.20 : 0.25);
   const artistShareRate = 1 - artistCommissionRate;
   const previewArtworkPrice = Math.max(0, Number(form.presentation_mode === 'both' ? form.unframed_price : form.price) || 0);
   const previewSelfPackingCost = form.packing_mode === 'self' ? Math.max(0, Number(form.self_packing_cost) || 0) : 0;
@@ -1039,6 +1041,7 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
       }
       const payload = {
         ...profile,
+        organization_name: isEmbeddedArtOAdda && !photographerStudio ? ART_O_ADDA_NAME : '',
         pickup_address: pickup.address,
         pickup_contact_name: pickup.full_name,
         pickup_phone: pickup.phone,
@@ -2181,6 +2184,7 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
                           <input className="field mt-1" type="text" required inputMode="decimal" pattern="\d+(?:\.\d+)?:\d+(?:\.\d+)?" value={form.photo_aspect_ratio || ''} onChange={(event) => setForm((current) => ({ ...current, photo_aspect_ratio: event.target.value.replace(/\s/g, '') }))} placeholder="Auto-detected · e.g. 2:3, 3:2, 4:3 or 1:1" />
                           <small className="mt-1 block text-muted">Detected automatically from the uploaded photograph’s original pixel dimensions. Please confirm the ratio shown. If your browser cannot read a TIFF, enter the ratio manually. This helps collectors choose a print size that preserves the photograph’s natural proportions.</small>
                         </label>
+                        <EarningsEstimate photo />
                         <label className="label">Your Desired Artist Fee for Grade I (Edition of 30 · All Sizes) in ₹
                           <input className="field mt-1" type="number" min="1000" max={1500} step="1" required value={form.artist_fee_grade_1} onChange={(e) => { const typed = e.target.value; const safeValue = typed !== '' && Number(typed) > 1500 ? '1500' : typed; setForm((current) => ({ ...current, artist_fee_grade_1: safeValue })); }} placeholder="₹1,000 minimum" />
                           <small className="mt-1 block text-muted">Default ₹1,000 · Maximum ₹1,500 across all experience bands</small>
@@ -2344,6 +2348,7 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
                       </label>
 
                       {/* LISTING PRICE */}
+                      <EarningsEstimate photo={photographerStudio} collective={isArtOAdda} price={previewArtworkPrice} framed={form.presentation_mode === 'both' ? form.framed_price : 0} />
                       <div id="listing-price" className="step-anchor" aria-hidden="true" />
 
                       {form.presentation_mode !== 'both' && <label className="label">
@@ -3892,4 +3897,18 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
 
 export default function ArtistPage() {
   return <ArtistStudioWorkspace />;
+}
+
+function EarningsEstimate({ photo, collective, price, framed }) {
+  const [production, setProduction] = useState('');
+  const [retail, setRetail] = useState('');
+  const percent = photo ? 75 : collective ? 70 : 80;
+  const net = amount => money(Math.max(0, Number(amount) - (photo ? Number(production) || 0 : 0)) * percent / 100);
+  return <section className="rounded-2xl bg-[#273e35] p-5 text-sm text-[#faf4e7]">
+    <h3 className="font-display text-xl">Estimated net earnings ? {percent}%</h3>
+    {photo && <label className="block my-3">Example selling price (?)<input type="number" min="0" step="0.01" className="field mt-2 text-ink" value={retail} onChange={e => setRetail(e.target.value)} /></label>}
+    {photo && <label>Print production cost (?)<input className="field mt-2 text-ink" type="number" min="0" step="0.01" value={production} onChange={event => setProduction(event.target.value)} /></label>}
+    <output className="my-2 block text-xl">{net(photo ? retail : price)}{Number(framed) > 0 && ' ? Framed ' + net(framed)}</output>
+    <p className="text-xs">Illustration at the standard share, excluding packing. {photo ? 'Actual edition fees depend on the selected grade and studio agreement.' : 'Your account rate and settlement breakdown appear below.'}</p>
+  </section>;
 }

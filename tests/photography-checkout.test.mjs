@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const read = (relative) => readFile(path.join(root, relative), 'utf8');
+const read = (relative) => readFile(path.join(root, relative), 'utf8').then(text => text.replace(/\r\n/g, '\n'));
 const importSource = async (relative) => {
   const source = await read(relative);
   return import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);

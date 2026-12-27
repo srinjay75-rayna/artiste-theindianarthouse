@@ -51,7 +51,9 @@ export async function GET() {
   const now = new Date();
   const month = new Intl.DateTimeFormat('en-IN', { month: 'long', year: 'numeric', timeZone: 'Asia/Kolkata' }).format(now);
   const seasonContext = new Intl.DateTimeFormat('en-IN', { month: 'long', timeZone: 'Asia/Kolkata' }).format(now);
-  const prompt = `Create exactly six original, all-ages editorial essays for the Artiste Journal, an Indian fine-art marketplace magazine. Current Indian local month: ${month}. Month/season cue: ${seasonContext}. Refresh the editorial mix for this month and relevant Indian seasonal rhythms and festivals, but do not invent a festival date, current event, award, exhibition, artist attribution, quotation or historical fact. Keep history accurate and distinguish traditions rather than blending them.
+  const week = Math.floor((now.getTime() + 19800000 + 3 * 86400000) / 604800000);
+  const angle = ['studio materials', 'the collector?s first purchase', 'colour and light', 'artists and their neighbourhoods', 'conservation and display', 'composition and scale'][week % 6];
+  const prompt = `Create exactly six original, all-ages editorial essays for the Artiste Journal, an Indian fine-art marketplace magazine. Current Indian local month: ${month}. Month/season cue: ${seasonContext}. For weekly issue ${week}, explore ${angle}. Refresh the editorial mix for this week and relevant Indian seasonal rhythms and festivals, but do not invent a festival date, current event, award, exhibition, artist attribution, quotation or historical fact. Keep history accurate and distinguish traditions rather than blending them.
 
 Cover a balanced mix of: the Bengal School; Kalighat painting; Madhubani / Mithila traditions; Rajput and Mughal miniature painting traditions; Indian fine-art photography and its print/edition choices; and living with Indian art / styling a home wall. Across the six stories, make room for the current month, Indian seasons and festival customs where genuinely relevant, without making the stories depend on a specific date. Mention global recognition of Indian art only in broad, verifiable terms; do not invent rankings, awards or sales figures.
 

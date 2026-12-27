@@ -4,19 +4,19 @@ import { useRouter } from 'next/navigation';
 import { ArrowLeft, CheckCircle2, Download, RefreshCw, ShieldCheck, Trash2, UserRound, Wallet, XCircle, FileText, Plus, Printer, X } from 'lucide-react';
 import OwnerCommerceSettings from '@/components/OwnerCommerceSettings';
 import { ArtisteLogoMark } from '@/components/ArtisteLogo';
-import GaneshPartnerSettings from '@/components/GaneshPartnerSettings';
 import MasterGradationController from '@/components/MasterGradationController';
 import ArtworkProfitOverride from '@/components/ArtworkProfitOverride';
 import HostOrderEmailsPanel from '@/components/HostOrderEmailsPanel';
 import HostWeeklyJournalPanel from '@/components/HostWeeklyJournalPanel';
 import SegmentedToggle from '@/components/SegmentedToggle';
+import { payoutEligibleAt } from '@/lib/payout-hold';
 import { hostFetch } from '@/lib/host-fetch';
 
 const money = (v) => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }).format(Number(v || 0));
 const workspaceTabs = {
   'Fine-Art Photography': ['Photography Pricing & Releases'],
   'Original Paintings': ['Paintings'],
-  'Host Engine & Operations': ['Packing & Dispatch Partners', 'Weekly Journal'],
+  'Host Engine & Operations': ['Weekly Journal'],
   'Consolidated Discounts & Offers': ['Discounts & Offers'],
   'Orders, Artists & Vault Ledger': ['Orders', 'Artists', 'Founding Applications', 'Open Creative Entries', 'ACCOUNTS & LEDGER'],
 };
@@ -45,6 +45,15 @@ function formatIstDateTime(value) {
     timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', year: 'numeric',
     hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true,
   }) : '—';
+}
+
+function parcelInches(shipment) {
+  const sides = ['length_in', 'breadth_in', 'height_in'].map(key => {
+    const cm = shipment['package_' + key.replace('_in', '_cm')];
+    return Number(shipment[key]) || Number(cm) / 2.54;
+  });
+  return sides.every(value => Number.isFinite(value) && value > 0)
+    ? sides.map(value => Number(value.toFixed(3))).join(' ? ') + ' in' : '';
 }
 
 function formatPickupDate(value) {
@@ -82,11 +91,7 @@ function isShiprocketCancelled(shipment = {}) {
 const roleName = (value) => value === 'Photographer' ? 'Photographer' : 'Artist';
 const roleRate = (_value, isFoundingArtist = false) => isFoundingArtist ? 0.20 : 0.25;
 const csv = (value) => `"${String(value ?? '').replaceAll('"', '""')}"`;
-const payoutEligibleAt = (row) => {
-  const delivered = row?.delivered_at ? new Date(row.delivered_at).getTime() : NaN;
-  const recorded = row?.payout_available_at ? new Date(row.payout_available_at).getTime() : 0;
-  return Number.isFinite(delivered) ? Math.max(delivered + 72 * 60 * 60 * 1000, Number.isFinite(recorded) ? recorded : 0) : Infinity;
-};
+
 const payoutIsEligible = (row) => Date.now() >= payoutEligibleAt(row);
 
 function makeAccountingVoucherRows(entries) {
@@ -194,11 +199,9 @@ export default function AdminDashboard() {
   const [accountingLedgers, setAccountingLedgers] = useState([]);
   const [accountingEntries, setAccountingEntries] = useState([]);
   const [payoutModalRow, setPayoutModalRow] = useState(null);
-  const [packerBusyId, setPackerBusyId] = useState('');
   const [retryBusyId, setRetryBusyId] = useState('');
   const [pickupBusyId, setPickupBusyId] = useState('');
   const [trackingSyncBusyId, setTrackingSyncBusyId] = useState('');
-  const [packerPartner, setPackerPartner] = useState({});
   const [payoutPayment, setPayoutPayment] = useState({ amount: '', utr: '', proof: null });
   const [mentorUtrById, setMentorUtrById] = useState({});
   const [ledgerForm, setLedgerForm] = useState({ ledger_code: '', ledger_name: '', ledger_type: 'asset', description: '' });
@@ -215,32 +218,6 @@ export default function AdminDashboard() {
     if (!res.ok) throw new Error(data.error || 'Request failed.');
     return data;
   }, []);
-
-  function sendPackerWhatsApp(order) {
-    if (!order?.id) return;
-    const phoneDigits = String(packerPartner.whatsapp || packerPartner.phone || '').replace(/\D/g, '').replace(/^0+/, '');
-    const recipient = phoneDigits.startsWith('91') ? phoneDigits : (phoneDigits.length === 10 ? `91${phoneDigits}` : '');
-    if (!recipient) {
-      setError('Save a valid Ganesh WhatsApp number in Host Vault → Ganesh Partner Settings first.');
-      return;
-    }
-    const items = Array.isArray(order.items) ? order.items.filter((item) => item.packing_mode === 'partner' && item.category !== 'Photography' && item.print_lab_managed !== true) : [];
-    const shipments = Array.isArray(order.shipments) ? order.shipments : [];
-    const courier = shipments.filter((row) => items.some((item) => (row.items || []).some((entry) => String(entry.id) === String(item.id))));
-    const message = [
-      'Artiste™ — Ganesh Packers & Movers dispatch coordination',
-      `Order: ${order.merchant_order_ref || order.id}`,
-      `Order date: ${new Date(order.paid_at || order.created_at || Date.now()).toLocaleString('en-IN')}`,
-      `Painter artwork(s): ${items.map((item) => `${item.title || 'Painting'} (${item.medium || 'Medium not recorded'}; ${item.dimensions || 'Dimensions not recorded'})`).join('; ') || 'See attached order details'}`,
-      `Collector: ${order.customer_name || order.buyer_name || 'Not recorded'}`,
-      `Collector phone: ${order.customer_phone || order.buyer_phone || 'Not recorded'}`,
-      `Delivery address: ${[order.shipping_address || order.buyer_address, order.landmark, order.locality, order.city, order.state, order.pincode || order.buyer_pincode].filter(Boolean).join(', ')}`,
-      `Selected courier / AWB: ${courier.map((row) => `${row.courier_name || 'Courier'} · ${row.awb_code || 'AWB pending'}`).join('; ') || 'Refer Host Vault order record'}`,
-      'Please complete archival protective packing and make all parcels ready for courier pickup within 72 hours of order confirmation. Please confirm packed parcel dimensions, weight and readiness here.',
-    ].join('\n');
-    window.open(`https://wa.me/${recipient}?text=${encodeURIComponent(message)}`, '_blank', 'noopener,noreferrer');
-    setNotice('WhatsApp opened with the Ganesh dispatch message. Send it from your WhatsApp account.');
-  }
 
   async function triggerPickupAndLabel(order, shipment) {
     const key = `${order?.id || ''}:${shipment?.id || ''}`;
@@ -330,14 +307,12 @@ export default function AdminDashboard() {
   }
 
   const load = useCallback(async () => {
-    const [p, o, fa, ac, ganesh] = await Promise.all([
+    const [p, o, fa, ac] = await Promise.all([
       request('/api/admin/paintings'),
       request('/api/admin/overview'),
       request('/api/admin/artist-applications'),
       request('/api/owner/accounting').catch(() => ({ ledgers: [], entries: [] })),
-      request('/api/owner/packer-dispatch').catch(() => ({ partner: {} }))
     ]);
-    setPackerPartner(ganesh.partner || {});
     setFoundingApplications(fa.applications || []);
     setApprovedApplications(fa.approvedApplications || []);
     setAccountingLedgers(ac.ledgers || []);
@@ -636,7 +611,8 @@ export default function AdminDashboard() {
     }
   }
 
-  async function markMentorPayoutPaid(row) {
+  async function setMentorPayment(row, status) {
+    if (status === 'Pending' && !window.confirm('Mark this mentor share unpaid? This corrects the ledger only. It cannot reverse a bank transfer.')) return;
     if (!row?.id || String(row.organization_name || '').trim() !== 'Art O Adda') return;
     setBusy(true);
     setError('');
@@ -645,7 +621,7 @@ export default function AdminDashboard() {
       const result = await request('/api/owner/mentor-payout', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ payout_id: row.id, utr: mentorUtrById[row.id] ?? row.organization_utr ?? '' }),
+        body: JSON.stringify({ payout_id: row.id, status, paid_at: row.organization_paid_at, utr: mentorUtrById[row.id] ?? row.organization_utr ?? '' }),
       });
       setNotice(result.message || 'Art O Adda mentor share marked as paid.');
       await load();
@@ -666,6 +642,7 @@ export default function AdminDashboard() {
           <>
             <span className="mt-1 inline-flex rounded-full bg-green-100 px-2.5 py-1 text-[10px] font-semibold text-green-800">Received / Paid</span>
             <small className="mt-1 block text-[10px] text-muted">Paid {money(row.organization_paid_amount)} · {row.organization_paid_at ? new Date(row.organization_paid_at).toLocaleString('en-IN') : 'Date unavailable'}</small>
+            <button type="button" className="action-btn mt-2" disabled={busy || !row.organization_paid_at} onClick={() => setMentorPayment(row, 'Pending')}>Mark unpaid</button>
             {row.organization_utr && <small className="block break-all text-[10px] text-muted">UTR: {row.organization_utr}</small>}
           </>
         ) : (
@@ -678,7 +655,7 @@ export default function AdminDashboard() {
               placeholder="Mentor transfer UTR (optional)"
               aria-label={`Mentor share UTR for ${row.order_ref || row.id}`}
             />
-            <button type="button" disabled={busy} onClick={() => markMentorPayoutPaid(row)} className="action-btn mt-2 w-full">
+            <button type="button" disabled={busy || Date.now() < payoutEligibleAt(row)} onClick={() => setMentorPayment(row, 'Paid')} className="action-btn mt-2 w-full">
               {busy ? 'Saving…' : 'Mark Mentor 15% Share Paid'}
             </button>
           </>
@@ -900,12 +877,17 @@ export default function AdminDashboard() {
           </div>
         </section>
 
-        <div className="mb-4 grid gap-2 sm:grid-cols-2 xl:grid-cols-5" role="tablist" aria-label="Host Vault workspaces">
+        <div className="sticky top-0 z-40 mb-4 flex items-center gap-2 border-b border-[#D5C5AA] bg-[#F9F4EA] py-2 shadow-sm">
+          <div className="flex min-w-0 flex-1 gap-2 overflow-x-auto xl:grid xl:grid-cols-5" role="tablist" aria-label="Host Vault workspaces">
           {workspaceNames.map((name) => (
-            <button key={name} type="button" role="tab" aria-selected={workspace === name} onClick={() => chooseWorkspace(name)} className={`min-h-12 rounded-2xl border px-4 py-3 text-left text-xs font-bold uppercase tracking-wider transition-colors duration-200 ${workspace === name ? 'border-[#B88746]/45 bg-[#2F4239] text-[#F7F1E3]' : 'border-[#D5C5AA] bg-[#F9F4EA] text-[#18221D] hover:border-[#A6722E]'}`}>
+            <button key={name} type="button" role="tab" aria-selected={workspace === name} onClick={() => chooseWorkspace(name)} className={`min-h-12 shrink-0 max-w-[60vw] rounded-2xl border px-4 py-3 text-left text-xs font-bold uppercase tracking-wider transition-colors duration-200 ${workspace === name ? 'border-[#B88746]/45 bg-[#2F4239] text-[#F7F1E3]' : 'border-[#D5C5AA] bg-[#F9F4EA] text-[#18221D] hover:border-[#A6722E]'}`}>
               {name}
             </button>
           ))}
+        </div>
+          <button type="button" onClick={refreshVault} disabled={refreshing} aria-busy={refreshing} className="studio-pill">
+            <RefreshCw size={14} className={refreshing ? 'animate-spin' : ''}/> {refreshing ? 'Refreshing…' : 'Refresh'}
+          </button>
         </div>
 
         <div className="mb-7 flex flex-wrap items-center justify-between gap-3">
@@ -922,9 +904,6 @@ export default function AdminDashboard() {
               }))}
             />
           ) : <span/>}
-          <button type="button" onClick={refreshVault} disabled={refreshing} aria-busy={refreshing} className="studio-pill">
-            <RefreshCw size={14} className={refreshing ? 'animate-spin' : ''}/> {refreshing ? 'Refreshing…' : 'Refresh'}
-          </button>
         </div>
 
         {notice && <p role="status" className="mb-4 rounded-xl bg-green-50 p-3 text-sm text-green-800">{notice}</p>}
@@ -1064,14 +1043,6 @@ export default function AdminDashboard() {
           </>
         )}
 
-        {workspace === 'Host Engine & Operations' && tab === 'Packing & Dispatch Partners' && (
-          <section className="rounded-3xl border border-[#D5C5AA] bg-[#F9F4EA] p-5 md:p-6">
-            <p className="eyebrow">Host Engine · Partner &amp; Dispatch Control</p>
-            <h2 className="mt-1 font-display text-2xl">Ganesh Packers and Movers</h2>
-            <p className="mt-1 mb-4 max-w-3xl text-xs leading-5 text-muted">Manage the existing ledger-linked packing partner contact, dispatch address, pickup instructions, WhatsApp and email recipients, and private eligible-painting packing buffer.</p>
-            <GaneshPartnerSettings refreshKey={refreshVersion}/>
-          </section>
-        )}
 
         {workspace === 'Host Engine & Operations' && tab === 'Weekly Journal' && <HostWeeklyJournalPanel paintings={paintings} refreshKey={refreshVersion}/>}
 
@@ -1279,7 +1250,7 @@ export default function AdminDashboard() {
                         {Array.isArray(o.items) ? o.items.map((item, index) => (
                           <div key={`${item.id || item.painting_id || index}`} className="mt-2">
                             <p>{item.title || item.painting_title || 'Artwork'} · {item.artist_name || 'Artiste™ Studio'} · {o.is_test_order === true ? 'Test price hidden' : money(item.price || item.unit_price)}</p>
-                            <p className="text-[10px] text-muted">{item.delivery_format === 'Other (Specify exact format)' ? (item.delivery_format_other || 'Custom presentation format') : (item.delivery_format || 'Presentation format not recorded')} · {item.packing_mode === 'partner' ? 'Ganesh partner packing' : 'Artist self-packing'}</p>
+                            <p className="text-[10px] text-muted">{item.delivery_format === 'Other (Specify exact format)' ? (item.delivery_format_other || 'Custom presentation format') : (item.delivery_format || 'Presentation format not recorded')} · {item.packing_mode === 'partner' ? 'Partner packing' : 'Artist self-packing'}</p>
                             {item.print_lab_managed && (
                               <>
                                 <p className="mt-1 text-[10px] text-[#8A623D]">Print Lab · Grade {item.edition_grade}{Number(item.edition_grade) === 5 ? ' · The Sovereign Baryta (Single Edition 1 of 1)' : ''} · Edition #{item.edition_number || 'Reserved'} of {item.edition_total || item.edition_limit} · {item.coa_serial || item.certificate_id || 'COA pending'}</p>
@@ -1289,17 +1260,8 @@ export default function AdminDashboard() {
                             )}
                           </div>
                         )) : <p className="mt-1">{o.painting_title}</p>}
-                        {o.is_test_order !== true && Number(o.insured_packing_amount || 0) > 0 && <p className="mt-2 font-semibold text-clay">Ganesh partner packing estimate (provisional; no Artiste margin): {money(o.insured_packing_amount)}</p>}
+                        {o.is_test_order !== true && Number(o.insured_packing_amount || 0) > 0 && <p className="mt-2 font-semibold text-clay">Partner packing estimate (provisional; no Artiste margin): {money(o.insured_packing_amount)}</p>}
                       </div>
-                      {o.is_test_order !== true && String(o.status || '').toLowerCase() === 'paid' && Array.isArray(o.items) && o.items.some((item) => item.packing_mode === 'partner' && item.category !== 'Photography' && item.print_lab_managed !== true) && (
-                        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#D5C5AA] bg-white/70 p-3">
-                          <div>
-                            <b className="text-xs">Ganesh Packers and Movers</b>
-                            <p className="text-[10px] text-muted">Packing completion due within 72 hours of order confirmation.</p>
-                          </div>
-                          <button type="button" className="action-btn" disabled={packerBusyId === o.id} onClick={() => sendPackerWhatsApp(o)}>Send WhatsApp to Ganesh</button>
-                        </div>
-                      )}
                     </div>
 
                     <div className="border-t border-[#eee6db] p-4">
@@ -1334,6 +1296,7 @@ export default function AdminDashboard() {
                                   <span className="pill">{money(s.shipping_amount ?? s.shipping_price)}</span>
                                 </div>
                                 <p className="mt-2">AWB / Tracking: <b>{s.awb_code || s.shiprocket_awb_code || s.shiprocket_shipment_id || 'Awaiting dispatch'}</b></p>
+                                {parcelInches(s) && <p>Parcel ? {parcelInches(s)}</p>}
                                 <p>Shiprocket order: {dash(s.shiprocket_order_id)} · Pickup PIN: {dash(s.pickup_pincode)}</p>
                                 <p>Expected Pickup Date: <b>{expectedPickupDate(s)}</b>{s.pickup_requested_at ? ' · request sent' : ''}</p>
                                 <p>Expected Pickup Window: <b>{expectedPickupWindow(s)}</b></p>
@@ -1559,7 +1522,7 @@ export default function AdminDashboard() {
               <div>
                 <p className="eyebrow">Private double-entry accounting</p>
                 <h2 className="mt-2 font-display text-3xl">ACCOUNTS &amp; LEDGER</h2>
-                <p className="mt-1 max-w-2xl text-xs leading-5 text-muted">Automatically balanced journals for confirmed artwork sales, customer shipping, provisional Ganesh partner packing estimates, platform commission, Shiprocket courier charges and documented Artist payout transfers.</p>
+                <p className="mt-1 max-w-2xl text-xs leading-5 text-muted">Automatically balanced journals for confirmed artwork sales, customer shipping, provisional partner packing estimates, platform commission, Shiprocket courier charges and documented Artist payout transfers.</p>
               </div>
               <div className="flex flex-wrap gap-2">
                 <button onClick={downloadAccountingCsv} disabled={!accountingEntries.length} className="btn-secondary inline-flex items-center gap-2"><Download size={14}/> Ledger CSV</button>
@@ -1572,7 +1535,7 @@ export default function AdminDashboard() {
               {[
                 ['Gross artwork sales', accountsLedger.reduce((sum, row) => sum + Number(row.gross_amount || 0), 0)],
                 ['Courier fulfilment amount', accountsLedger.reduce((sum, row) => sum + Number(row.courier_cost || 0), 0)],
-                ['Ganesh partner packing estimate (provisional; no Artiste margin)', orders.reduce((sum, order) => sum + Number(order.insured_packing_amount || 0), 0)],
+                ['Partner packing estimate (provisional; no Artiste margin)', orders.reduce((sum, order) => sum + Number(order.insured_packing_amount || 0), 0)],
                 ['Platform commission', accountsLedger.reduce((sum, row) => sum + Number(row.platform_fee || 0), 0)],
                 ['Remaining artist payable', accountsLedger.reduce((sum, row) => sum + payoutRemaining(row), 0)],
               ].map(([label, total]) => (

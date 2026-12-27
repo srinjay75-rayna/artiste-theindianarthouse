@@ -36,7 +36,7 @@ function ProtectedArtwork({ image, title, frameFinish, framed }) {
   );
 }
 
-function RawOriginalArtwork({ image, title, widthIn, heightIn, surface = 'canvas', className = '' }) {
+function RawOriginalArtwork({ cropBox, image, title, widthIn, heightIn, surface = 'canvas', className = '' }) {
   const physicalWidth = Number(widthIn) > 0 ? Number(widthIn) : 12;
   const physicalHeight = Number(heightIn) > 0 ? Number(heightIn) : 16;
   const scale = Math.min(410 / physicalWidth, 255 / physicalHeight);
@@ -44,7 +44,7 @@ function RawOriginalArtwork({ image, title, widthIn, heightIn, surface = 'canvas
   const height = Math.max(55, physicalHeight * scale);
   return (
     <ArtworkProtectionOverlay className={`relative !overflow-visible ${className}`}>
-      <CleanPaintingImage src={image} alt={title || 'Original painting'} surface={surface} maxWidth={`${Math.min(width, 410)}px`} maxHeight={`${height}px`} style={{ width: `min(${width}px, 76vw)` }} />
+      <CleanPaintingImage cropBox={cropBox} widthIn={widthIn} heightIn={heightIn} src={image} alt={title || 'Original painting'} surface={surface} maxWidth={`${Math.min(width, 410)}px`} maxHeight={`${height}px`} style={{ width: `min(${width}px, 76vw)` }} />
     </ArtworkProtectionOverlay>
   );
 }
@@ -226,7 +226,7 @@ export default function FrameVisualizer({
   if (!image) return null;
 
   const artworkDisplay = isOriginalPainting
-    ? <RawOriginalArtwork image={image} title={title} surface={surface} widthIn={customWidth} heightIn={customHeight} />
+    ? <RawOriginalArtwork cropBox={cleanCropBox} image={image} title={title} surface={surface} widthIn={customWidth} heightIn={customHeight} />
     : <ProtectedArtwork image={image} title={title} frameFinish={frameFinish} framed={framed} />;
 
   const wallRoom = isOriginalPainting ? (
@@ -245,16 +245,17 @@ export default function FrameVisualizer({
           <p className="text-[9px] font-bold uppercase tracking-[.18em] text-[#8A672E]">{isOriginalPainting ? 'See it before you own it' : `Artwork preview · ${substrateLabel || `Grade ${grade}`}`}</p>
           {dimensions && <p className="mt-1 font-display text-sm text-[#231F1E]">{dimensions}</p>}
         </div>
-        <span className="text-right text-[9px] font-semibold uppercase tracking-wider text-[#526057]">{!isOriginalPainting ? formatName : museumChoice === 'studio3d' ? 'Drag to turn it' : museumChoice === 'scale' ? 'Drawn to scale' : 'The real painting, unretouched'}</span>
+        <span className="text-right text-[9px] font-semibold uppercase tracking-wider text-[#526057]">{!isOriginalPainting ? formatName : museumChoice === 'studio3d' ? 'Drag to turn it' : canShowScale ? 'Drawn to scale' : 'The real painting, unretouched'}</span>
       </div>
 
       {isOriginalPainting ? (
         <>
+          <p className="eyebrow mb-2">Viewing room ? Wall mood</p>
           <SegmentedToggle
             as="choice"
             layout="grid"
             className="mb-3"
-            label="Presentation view"
+            label="Viewing room"
             value={museumChoice}
             onChange={setMuseumChoice}
             options={[
@@ -264,7 +265,7 @@ export default function FrameVisualizer({
             ]}
           />
           {museumChoice === 'studio3d' && renderStudio ? renderStudio(wallRoom)
-            : museumChoice === 'scale' && canShowScale ? <TrueScaleRoom image={image} title={title || 'This painting'} widthIn={Number(customWidth)} heightIn={Number(customHeight)} surface={surface} />
+            : canShowScale && museumChoice !== 'studio3d' ? <TrueScaleRoom mood={museumChoice} cropBox={cleanCropBox} image={image} title={title || 'This painting'} widthIn={Number(customWidth)} heightIn={Number(customHeight)} surface={surface} />
               : wallRoom}
         </>
       ) : (
@@ -319,7 +320,7 @@ export default function FrameVisualizer({
                 {wallMode === 'studio' && <div className="pointer-events-none absolute inset-x-0 top-[79%] h-px bg-[#A98A6C]/45"/>}
                 <div className="relative z-10 cursor-grab active:cursor-grabbing" style={{ transform: `translate(${wallOffset.x}px, ${wallOffset.y}px) scale(${previewScale / 100})`, touchAction: 'none' }} onPointerDown={(event) => { if (event.button !== 0 && event.pointerType !== 'touch') return; event.preventDefault(); event.currentTarget.parentElement?.setPointerCapture?.(event.pointerId); setDragOrigin({ pointerX: event.clientX, pointerY: event.clientY, x: wallOffset.x, y: wallOffset.y }); }}>
                   {isOriginalPainting
-                    ? <RawOriginalArtwork image={image} title={title} surface={surface} widthIn={customWidth} heightIn={customHeight}/>
+                    ? <RawOriginalArtwork cropBox={cleanCropBox} image={image} title={title} surface={surface} widthIn={customWidth} heightIn={customHeight}/>
                     : <ProtectedArtwork image={image} title={title} frameFinish={frameFinish} framed={framed}/>}
                 </div>
               </div>

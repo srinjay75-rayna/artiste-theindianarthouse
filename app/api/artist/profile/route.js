@@ -31,14 +31,8 @@ export async function GET(request) {
     }
     if (error) throw error;
     let artist = foundArtist || null;
-    if (artist && (isArtOAddaSessionRequest(request) || artist.organization_name === ART_O_ADDA_NAME)) {
-      const orgPatch = { organization_name: ART_O_ADDA_NAME, organization_owner_name: ART_O_ADDA_OWNER, commission_rate: 0.30, organization_commission_rate: 0.15, is_approved: true, approved: true };
-      const { data: updatedArtist, error: orgError } = await supabase.from('artists').update(orgPatch).eq('id', artist.id).select('*').single();
-      if (orgError) throw orgError;
-      artist = updatedArtist;
-      const { error: publishError } = await supabase.from('paintings').update({ is_approved: true }).eq('artist_id', artist.id).eq('is_sold', false);
-      if (publishError) throw publishError;
-    }
+    // Earnings polling also reads this endpoint. Never enroll a creator or
+    // republish a delisted painting during a profile refresh.
     // V11 creates an Artist draft atomically during the successful OTP sign-up.
     // Do not auto-create one from user_metadata: that would let a Customer-only
     // Auth session cross into the Artist portal without Artist membership.
@@ -92,22 +86,26 @@ export async function GET(request) {
               .in('id', orderIds);
             if (relatedOrdersError) throw relatedOrdersError;
             const orderById = new Map((relatedOrders || []).map((row) => [String(row.id), row]));
+            const ownItems = shipment => Array.isArray(shipment.items) ? shipment.items.filter(item =>
+              item && typeof item === 'object' && !Array.isArray(item)
+              && (!item.artist_id || String(item.artist_id) === String(artist.id))
+            ) : [];
             fulfilmentOrders = (artistShipments || []).filter((shipment) => {
               if (!shipment || typeof shipment !== 'object') return false;
               const related = orderById.get(String(shipment.order_id || ''));
               const courierId = shipment.courier_id === null || shipment.courier_id === undefined || shipment.courier_id === ''
                 ? null : Number(shipment.courier_id);
               const isLocalCollection = courierId !== null && Number.isFinite(courierId) && courierId < 0;
-              const items = Array.isArray(shipment.items) ? shipment.items.filter((item) => item && typeof item === 'object' && !Array.isArray(item)) : [];
+              const items = ownItems(shipment);
               // Painter-owned shipment rows remain visible even if the historical
               // order item JSON is missing; the UI supplies safe display fallbacks.
-              const containsPainting = items.length
+              const containsPainting = Array.isArray(shipment.items) && shipment.items.length
                 ? items.some((item) => item.category !== 'Photography' && item.print_lab_managed !== true && item.packing_mode !== 'partner')
                 : creatorRole === 'Painter' && String(shipment.artist_id || '') === String(artist.id || '');
               return related && String(related.status || '').toLowerCase() === 'paid'
                 && !isLocalCollection
                 && containsPainting;
-            }).map((shipment) => ({ ...shipment, items: Array.isArray(shipment.items) ? shipment.items.filter((item) => item && typeof item === 'object' && !Array.isArray(item)) : [], order: orderById.get(String(shipment.order_id || '')) }));
+            }).map((shipment) => ({ ...shipment, items: ownItems(shipment), order: orderById.get(String(shipment.order_id || '')) }));
           }
         } catch (dispatchLoadError) {
           console.error('[Artist Portal] Optional dispatch-order load failed:', dispatchLoadError?.message || dispatchLoadError);
@@ -129,7 +127,7 @@ export async function GET(request) {
         const { data: activated, error: activateError } = await supabase.from('artists').update({ approved: true, is_approved: true }).eq('id', artist.id).eq('is_suspended', false).select('*').single();
         if (activateError) throw activateError;
         artist = activated;
-        const { error: paintingsError } = await supabase.from('paintings').update({ is_approved: true, artist_name: artist.artist_name, avatar_url: artist.profile_photo_url || artist.avatar_url || '' }).eq('artist_id', artist.id).eq('is_sold', false);
+        const { error: paintingsError } = await supabase.from('paintings').update({ artist_name: artist.artist_name, avatar_url: artist.profile_photo_url || artist.avatar_url || '' }).eq('artist_id', artist.id).eq('is_sold', false);
         if (paintingsError) throw paintingsError;
       }
     }
@@ -195,8 +193,11 @@ export async function POST(request) {
     if (!existing) {
       return NextResponse.json({ error: 'No Artist profile is registered for this email. Sign up through the Artist Portal first.' }, { status: 403 });
     }
-    const artOAddaSession = isArtOAddaSessionRequest(request);
-    const isArtOAdda = artOAddaSession || existing.organization_name === ART_O_ADDA_NAME;
+    const joining = !photographer && form.get('organization_name') === ART_O_ADDA_NAME && existing.organization_name !== ART_O_ADDA_NAME;
+    if (joining && !isArtOAddaSessionRequest(request)) {
+      return NextResponse.json({ error: 'Unlock Art O Adda again to save this collective profile.' }, { status: 401 });
+    }
+    const isArtOAdda = !photographer && (joining || existing.organization_name === ART_O_ADDA_NAME);
     if (!isArtOAdda && !(await isArtistFoundingApproved(supabase, existing))) {
       return NextResponse.json({ error: 'Locked — This section will only open once Artiste™ approves your Founding Artist application.' }, { status: 403 });
     }
@@ -243,8 +244,8 @@ export async function POST(request) {
       ...(isArtOAdda ? { organization_name: ART_O_ADDA_NAME, organization_owner_name: ART_O_ADDA_OWNER, commission_rate: 0.30, organization_commission_rate: 0.15 } : {}),
       is_suspended: Boolean(existing?.is_suspended),
       // Art O Adda collective members are activated immediately; solo creators retain existing approval logic.
-      approved: isArtOAdda ? true : !existing?.is_suspended,
-      is_approved: isArtOAdda ? true : !existing?.is_suspended,
+      approved: !existing?.is_suspended,
+      is_approved: !existing?.is_suspended,
     };
     const { data: saved, error } = await supabase.from('artists').upsert(row, { onConflict: 'user_id,creator_role' }).select('*').single();
     if (error) throw error;
@@ -263,7 +264,6 @@ export async function POST(request) {
     const { error: attributionError } = await supabase.from('paintings').update({
       artist_name: artistName,
       avatar_url: profilePhotoUrl,
-      ...(data.is_approved && !data.is_suspended ? { is_approved: true } : {}),
     }).eq('artist_id', data.id).eq('is_sold', false);
     if (attributionError) throw attributionError;
     const message = data.is_suspended

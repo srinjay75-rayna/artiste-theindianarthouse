@@ -1,5 +1,6 @@
 'use client';
 
+import { paintingWindow, legacyBox } from '@/lib/painting-window';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Minus, Plus, RotateCcw } from 'lucide-react';
 import ArtworkProtectionOverlay from '@/components/ArtworkProtectionOverlay';
@@ -67,11 +68,7 @@ function fitArtwork(widthIn, heightIn, imageAspect) {
     height = imageAspect >= 1 ? 16 / imageAspect : 16;
   }
   const mismatch = (aspect) => Math.abs(Math.log(aspect / imageAspect));
-  // A listing saved as height × width would otherwise hang sideways.
-  if (mismatch(width / height) > 0.25 && mismatch(height / width) < 0.15) [width, height] = [height, width];
   const faceAspect = width / height;
-  // Up to 3% is tape-measure tolerance: let the photo meet the edges.
-  if (mismatch(faceAspect) <= 0.03) return { width, height, imageWidth: width, imageHeight: height };
   return imageAspect > faceAspect
     ? { width, height, imageWidth: width, imageHeight: width / imageAspect }
     : { width, height, imageWidth: height * imageAspect, imageHeight: height };
@@ -241,14 +238,14 @@ const OBJECT_VERTEX = `
 `;
 
 const OBJECT_FRAGMENT = `${COMMON}
-  uniform sampler2D uArtwork; uniform vec2 uImageHalf; uniform vec2 uFaceHalf; uniform vec2 uMatEdge;
+  uniform vec4 uWindow; uniform sampler2D uArtwork; uniform vec2 uImageHalf; uniform vec2 uFaceHalf; uniform vec2 uMatEdge;
   uniform vec3 uFrameColor; uniform float uFrameKind; uniform float uTilt; uniform float uThreads; uniform float uIsPaper;
   uniform vec3 uLocalLight; uniform float uSheetLift; uniform float uCamera; uniform float uBack;
   varying vec3 vNormal; varying vec3 vWorld; varying vec3 vLocal; varying vec2 vUv; varying float vMaterial;
 
   vec3 artworkAt(vec2 inches) {
     vec2 uv = vec2(0.5) + vec2(inches.x, -inches.y) / (2.0 * uImageHalf);
-    vec4 pixel = texture2D(uArtwork, clamp(uv, 0.0, 1.0));
+    vec4 pixel = texture2D(uArtwork, uWindow.xy + uWindow.zw * clamp(uv, 0.0, 1.0));
     vec3 primed = vec3(0.957, 0.941, 0.906);
     vec2 inside = step(vec2(-0.006), uv) * step(uv, vec2(1.006));
     return mix(primed, pixel.rgb, pixel.a * inside.x * inside.y);
@@ -266,18 +263,11 @@ const OBJECT_FRAGMENT = `${COMMON}
     vec3 halfway = normalize(uLight + view);
     float lambert = max(dot(n, uLight), 0.0);
     // Light relative to a surface facing the collector: exactly 1.0 at rest.
-    float turned = 1.0 + 0.50 * (dot(n, uLight) - uLight.z);
     float board = 1.0 + 0.34 * (dot(n, uLight) - uLight.z);
-    vec3 warm = mix(vec3(1.0), vec3(1.025, 1.0, 0.955), uTilt);
     vec3 color;
 
     if (vMaterial < 0.5) {
       color = artworkAt(vUv);
-      float relief = uIsPaper > 0.5 ? (noise(vUv * uThreads * 0.8) - 0.5) * 0.5 : weave(vUv) * 0.7;
-      float varnish = pow(max(dot(n, halfway), 0.0), 26.0) * (uIsPaper > 0.5 ? 0.02 : 0.10);
-      color = color * mix(vec3(1.0), warm * clamp(turned, 0.7, 1.12), min(1.0, uTilt * 6.0));
-      color *= 1.0 + relief * 0.055 * uTilt;
-      color += vec3(1.0, 0.95, 0.86) * varnish * uTilt;
     } else if (vMaterial < 1.5) {
       float depthShade = mix(0.72, 1.0, smoothstep(uBack, 0.0, vLocal.z));
       vec2 thread = abs(n.x) > abs(n.y) ? vLocal.zy : vLocal.xz;
@@ -361,6 +351,7 @@ const GLASS_FRAGMENT = `${COMMON}
     float centre = -uAngles.x * 2.3 + uAngles.y * 1.6;
     float broad = exp(-pow((across - centre) / 0.24, 2.0));
     float narrow = exp(-pow((across - centre - 0.42) / 0.06, 2.0));
+    if (all(lessThanEqual(abs(vLocal.xy), uFaceHalf))) discard;
     float sheen = (broad * 0.17 + narrow * 0.10) * uTilt;
     gl_FragColor = vec4(vec3(1.0, 0.985, 0.95) * sheen, sheen);
   }
@@ -394,7 +385,7 @@ function createProgram(gl, vertexSource, fragmentSource) {
 }
 
 /** Creates the renderer. Throws when WebGL is unavailable. */
-function createRenderer(canvas, image, fit, scene, isPaper) {
+function createRenderer(canvas, image, fit, scene, isPaper, area) {
   const options = { alpha: false, antialias: true, depth: true, stencil: false, powerPreference: 'low-power' };
   // WebGL 2 allows mip-maps for any photo size, so detail stays clean when small.
   const gl2 = canvas.getContext('webgl2', options);
@@ -421,34 +412,18 @@ function createRenderer(canvas, image, fit, scene, isPaper) {
     glassBuffer = upload(pane.data);
   }
 
-  const limit = Math.min(4096, gl.getParameter(gl.MAX_TEXTURE_SIZE));
-  let source = image;
-  const largest = Math.max(image.naturalWidth, image.naturalHeight);
-  if (largest > limit) {
-    source = document.createElement('canvas');
-    source.width = Math.max(1, Math.round(image.naturalWidth * limit / largest));
-    source.height = Math.max(1, Math.round(image.naturalHeight * limit / largest));
-    const context = source.getContext('2d');
-    context.imageSmoothingQuality = 'high';
-    context.drawImage(image, 0, 0, source.width, source.height);
+  if (Math.max(image.naturalWidth, image.naturalHeight) > gl.getParameter(gl.MAX_TEXTURE_SIZE)) {
+    throw new Error('Full resolution exceeds GPU capacity.');
   }
   gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
   gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
   gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
-  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-  if (gl2) {
-    gl.generateMipmap(gl.TEXTURE_2D);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
-    const anisotropy = gl.getExtension('EXT_texture_filter_anisotropic');
-    if (anisotropy) {
-      gl.texParameterf(gl.TEXTURE_2D, anisotropy.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(8, gl.getParameter(anisotropy.MAX_TEXTURE_MAX_ANISOTROPY_EXT)));
-    }
-  } else {
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-  }
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+  if (gl.getError() !== gl.NO_ERROR) throw new Error('Texture upload failed.');
 
   const bindMesh = (shader, buffer) => {
     gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
@@ -516,6 +491,7 @@ function createRenderer(canvas, image, fit, scene, isPaper) {
     gl.depthFunc(gl.LEQUAL);
     shared(object);
     gl.uniform1i(object.at('uArtwork'), 0);
+    gl.uniform4f(object.at('uWindow'), area.x, area.y, area.w, area.h);
     gl.uniform2f(object.at('uImageHalf'), fit.imageWidth / 2, fit.imageHeight / 2);
     gl.uniform2fv(object.at('uMatEdge'), scene.matEdge || [1, 1]);
     gl.uniform3fv(object.at('uFrameColor'), frame.color);
@@ -569,7 +545,7 @@ export default function Interactive3DPaintingViewer({
   depthIn = 1.5,
   matIn = 2,
   mouldingIn = 1,
-  frameFinish = null,
+  frameFinish = null, cropBox,
   surfaceLabel = '',
   fallback = null,
 }) {
@@ -672,13 +648,16 @@ export default function Interactive3DPaintingViewer({
     const onContextLost = (event) => { event.preventDefault(); if (!cancelled) setStatus('error'); };
     canvas.addEventListener('webglcontextlost', onContextLost);
 
-    loadImage(image).then((photo) => {
+    loadImage(image).then(async (photo) => {
       if (cancelled) return;
-      const fit = fitArtwork(widthIn, heightIn, photo.naturalWidth / photo.naturalHeight);
+      const detected = cropBox || await legacyBox(image, photo, widthIn, heightIn);
+      if (cancelled) return;
+      const area = paintingWindow(photo, detected, widthIn, heightIn);
+      const fit = fitArtwork(widthIn, heightIn, photo.naturalWidth * area.w / (photo.naturalHeight * area.h));
       const scene = buildScene({ presentation, fit, depthIn, matIn, mouldingIn });
       host.replaceChildren(canvas);
       resize();
-      renderer = createRenderer(canvas, photo, fit, scene, presentation === 'paper');
+      renderer = createRenderer(canvas, photo, fit, scene, presentation === 'paper', area);
       observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(resize);
       observer?.observe(host);
       wakeRef.current = wake;
@@ -701,7 +680,7 @@ export default function Interactive3DPaintingViewer({
       renderer?.dispose();
       canvas.remove();
     };
-  }, [image, widthIn, heightIn, presentation, depthIn, matIn, mouldingIn]);
+  }, [image, cropBox, widthIn, heightIn, presentation, depthIn, matIn, mouldingIn]);
 
   const changeZoom = useCallback((next) => {
     const value = clamp(next, MIN_ZOOM, MAX_ZOOM);

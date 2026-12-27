@@ -1,16 +1,17 @@
 'use client';
 
+import { paintingWindow, legacyBox } from '@/lib/painting-window';
 import { useCallback, useRef, useState } from 'react';
 
 /**
- * The painting as an object: the whole photograph, uncropped, with real edge
+ * The painting as an object, with a reversible display window and real edge
  * depth and a cast shadow. No mat, border or frame is drawn around it.
  *
  * fit="box"     fills a parent that has its own width and height.
  * fit="height"  takes the parent's width, up to `maxHeight`.
  */
 export default function CleanPaintingImage({
-  src,
+  src, cropBox, widthIn, heightIn,
   alt = 'Original painting',
   className = '',
   imageClassName = '',
@@ -24,12 +25,19 @@ export default function CleanPaintingImage({
   interactive = false,
   loading = 'lazy',
 }) {
-  const [ratio, setRatio] = useState(0);
+  const [natural, setNatural] = useState(null);
+  const area = natural?.src === src ? paintingWindow(natural, cropBox || natural.detected, widthIn, heightIn) : null;
+  const ratio = area ? natural.naturalWidth * area.w / (natural.naturalHeight * area.h) : 0;
   const pieceRef = useRef(null);
 
   const measure = useCallback((image) => {
-    if (image?.naturalWidth) setRatio(image.naturalWidth / image.naturalHeight);
-  }, []);
+    if (!image?.naturalWidth) return;
+    const size = { src, naturalWidth: image.naturalWidth, naturalHeight: image.naturalHeight };
+    setNatural(size);
+    if (!cropBox) legacyBox(src, image, widthIn, heightIn).then(detected => {
+      if (detected) setNatural(current => current === size ? { ...size, detected } : current);
+    });
+  }, [src, cropBox, widthIn, heightIn]);
 
   if (!src) return null;
 
@@ -68,8 +76,9 @@ export default function CleanPaintingImage({
         }}
       >
         <span className="hung-shadow" aria-hidden="true" />
+        <span className="absolute inset-0 overflow-hidden">
         <img
-          ref={measure}
+          style={area ? { width: 100 / area.w + '%', height: 100 / area.h + '%', left: -100 * area.x / area.w + '%', top: -100 * area.y / area.h + '%' } : undefined}
           src={src}
           alt={alt}
           loading={loading}
@@ -79,6 +88,7 @@ export default function CleanPaintingImage({
           onError={onError}
           className={`hung-face ${imageClassName}`}
         />
+        </span>
         {['left', 'right', 'top', 'bottom'].map((side) => <span key={side} className={`hung-side hung-side--${side}`} aria-hidden="true"><i /></span>)}
       </div>
     </div>

@@ -50,14 +50,16 @@ export default function ArtworkPresentationPreview({ image, title, dimensions, m
   if (!image) return null;
   const size = readDimensions(dimensions);
   const formats = { unframed: 'only_print', framed: 'print_1_frame', margin_2_frame_1: 'margin_2_frame', photograph: 'only_print' };
-  // A Host-supplied frame is shown as its own photograph, never drawn around the painting.
+  // Keep the studio sample alongside the physical frame simulation.
   const separateFrame = Boolean(frameFinish?.image_url);
-  const surface = resolveSurface({ mode: separateFrame || /^(frame_|margin_)/.test(mode) ? 'unframed' : mode, medium, deliveryFormat });
+  const surface = resolveSurface({ mode, medium, deliveryFormat });
   const piece = surface.presentation === 'paper' ? 'paper' : (surface.depthIn ?? 1.5) < 1 ? 'board' : 'canvas';
   const renderStudio = isOriginalPainting
     ? (fallback) => (
       <Interactive3DPaintingViewer
         image={image}
+        cropBox={cleanCropBox}
+        frameFinish={frameFinish}
         title={title}
         widthIn={size.width || null}
         heightIn={size.height || null}
