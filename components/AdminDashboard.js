@@ -1,7 +1,7 @@
 "use client";
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { ArrowLeft, CheckCircle2, Download, RefreshCw, ShieldCheck, Trash2, UserRound, Wallet, XCircle, FileText, Plus, Printer, X, Sparkles } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, Download, RefreshCw, ShieldCheck, Trash2, UserRound, Wallet, XCircle, FileText, Plus, Printer, X } from 'lucide-react';
 import OwnerCommerceSettings from '@/components/OwnerCommerceSettings';
 import { ArtisteLogoMark } from '@/components/ArtisteLogo';
 import GaneshPartnerSettings from '@/components/GaneshPartnerSettings';
@@ -186,8 +186,6 @@ export default function AdminDashboard() {
   const [creativeEntryFilter, setCreativeEntryFilter] = useState('all');
   const [creativeEntriesLoading, setCreativeEntriesLoading] = useState(false);
   const [coaPreviewBusy, setCoaPreviewBusy] = useState(false);
-  const [cropIsolationBusy, setCropIsolationBusy] = useState(false);
-  const cropIsolationLockRef = useRef(false);
   const [accountingLedgers, setAccountingLedgers] = useState([]);
   const [accountingEntries, setAccountingEntries] = useState([]);
   const [payoutModalRow, setPayoutModalRow] = useState(null);
@@ -212,62 +210,6 @@ export default function AdminDashboard() {
     if (!res.ok) throw new Error(data.error || 'Request failed.');
     return data;
   }, []);
-
-  async function isolateExistingPaintingBackgrounds() {
-    if (cropIsolationLockRef.current || cropIsolationBusy) return;
-
-    const pending = originalPaintings.filter((painting) => !painting.clean_crop_box);
-    if (!pending.length) {
-      setNotice('All original paintings already have saved AI crop coordinates.');
-      setError('');
-      return;
-    }
-
-    cropIsolationLockRef.current = true;
-    setCropIsolationBusy(true);
-    setError('');
-    setNotice('');
-
-    let completed = 0;
-    let failed = 0;
-    let firstError = '';
-    const batchSize = 1;
-
-    try {
-      for (let index = 0; index < pending.length; index += batchSize) {
-        const chunk = pending.slice(index, index + batchSize);
-
-        await Promise.all(chunk.map(async (painting) => {
-          try {
-            await request('/api/paintings/detect-artwork-box', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ paintingId: painting.id }),
-            });
-            completed += 1;
-          } catch (isolationError) {
-            failed += 1;
-            if (!firstError) firstError = isolationError?.message || 'Unknown error';
-            console.warn(`AI isolation failed for painting ${painting.id}:`, isolationError?.message || isolationError);
-          }
-        }));
-
-        setNotice(`Isolating paintings… ${completed + failed} / ${pending.length} (${completed} saved)`);
-                if (index + batchSize < pending.length) {
-          await new Promise((resolve) => window.setTimeout(resolve, 4500));
-        }
-
-      }
-    } catch (isolationRunError) {
-      failed += Math.max(0, pending.length - completed - failed);
-      if (!firstError) firstError = isolationRunError?.message || 'Unknown error';
-    } finally {
-      cropIsolationLockRef.current = false;
-      setCropIsolationBusy(false);
-      setNotice(`AI artwork isolation finished: ${completed} saved, ${failed} failed, across ${pending.length} existing painting(s).${firstError ? ` Reason: ${firstError}` : ''}`);
-      setRefreshVersion((version) => version + 1);
-    }
-  }
 
   function sendPackerWhatsApp(order) {
     if (!order?.id) return;
@@ -1006,10 +948,6 @@ export default function AdminDashboard() {
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="pill">{listedOriginalPaintings.length} listed · {soldOriginalPaintings.length} sold</span>
-                  <button type="button" onClick={isolateExistingPaintingBackgrounds} disabled={cropIsolationBusy || !originalPaintings.some((painting) => !painting.clean_crop_box)} className="action-btn inline-flex items-center gap-2 disabled:opacity-50">
-                    {cropIsolationBusy ? <RefreshCw size={13} className="animate-spin"/> : <Sparkles size={13}/>}
-                    {cropIsolationBusy ? 'Isolating paintings…' : 'AI Isolate Existing Painting Backgrounds'}
-                  </button>
                 </div>
               </div>
               <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">

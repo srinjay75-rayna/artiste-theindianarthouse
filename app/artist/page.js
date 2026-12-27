@@ -369,6 +369,185 @@ async function readPhotoDimensions(file) {
   }
 }
 
+
+function artworkEdgeLine(imageData, width, height, edge, offset, sampleCount = 64) {
+  const horizontal = edge === 'top' || edge === 'bottom';
+  const lineLength = horizontal ? width : height;
+  const pixels = imageData.data;
+  const samples = [];
+
+  for (let index = 0; index < sampleCount; index += 1) {
+    const along = Math.min(lineLength - 1, Math.max(0, Math.round(((index + 0.5) / sampleCount) * lineLength)));
+    let x;
+    let y;
+    if (edge === 'top') { x = along; y = offset; }
+    else if (edge === 'bottom') { x = along; y = height - 1 - offset; }
+    else if (edge === 'left') { x = offset; y = along; }
+    else { x = width - 1 - offset; y = along; }
+    const pixel = (y * width + x) * 4;
+    samples.push([pixels[pixel], pixels[pixel + 1], pixels[pixel + 2]]);
+  }
+  return samples;
+}
+
+function isConsistentArtworkBorderLine(samples) {
+  if (!samples.length) return false;
+  const average = [0, 1, 2].map((channel) => samples.reduce((sum, sample) => sum + sample[channel], 0) / samples.length);
+  const consistent = samples.filter((sample) => Math.max(
+    Math.abs(sample[0] - average[0]),
+    Math.abs(sample[1] - average[1]),
+    Math.abs(sample[2] - average[2])
+  ) <= 26).length;
+  return consistent / samples.length >= 0.9;
+}
+
+function measureUniformEdgeBorder(imageData, width, height, edge) {
+  const horizontal = edge === 'top' || edge === 'bottom';
+  const edgeLength = horizontal ? height : width;
+  const baseline = artworkEdgeLine(imageData, width, height, edge, 0);
+  if (!isConsistentArtworkBorderLine(baseline)) return 0;
+
+  const maxScan = Math.floor(edgeLength * 0.18);
+  if (maxScan < 4) return 0;
+  let matchingDepth = 0;
+  for (let offset = 1; offset <= maxScan; offset += 1) {
+    const current = artworkEdgeLine(imageData, width, height, edge, offset);
+    let matches = 0;
+    for (let index = 0; index < baseline.length; index += 1) {
+      const reference = baseline[index];
+      const candidate = current[index];
+      if (
+        Math.abs(reference[0] - candidate[0]) <= 28 &&
+        Math.abs(reference[1] - candidate[1]) <= 28 &&
+        Math.abs(reference[2] - candidate[2]) <= 28
+      ) matches += 1;
+    }
+    if (matches / baseline.length < 0.92) break;
+    matchingDepth = offset;
+  }
+
+  const minimumBorder = Math.max(4, Math.round(edgeLength * 0.015));
+  // A uniform band that reaches the search limit is ambiguous: it may be
+  // part of the artwork itself, so retain the full photo rather than guess.
+  if (matchingDepth < minimumBorder || matchingDepth >= maxScan) return 0;
+  return matchingDepth;
+}
+
+async function detectAndCreateLocalArtworkTrim(file) {
+  if (!file || typeof createImageBitmap !== 'function' || typeof document === 'undefined') {
+    return { status: 'unavailable', message: 'This browser could not analyse the image locally. The full photo will be kept.' };
+  }
+
+  let bitmap;
+  try {
+    bitmap = await createImageBitmap(file);
+    const sourceWidth = bitmap.width;
+    const sourceHeight = bitmap.height;
+    if (sourceWidth < 160 || sourceHeight < 160) {
+      return { status: 'complete', message: 'The photo is too small for a reliable border check. The full photo will be kept.' };
+    }
+
+    // Border analysis is sampled for speed. An accepted crop is exported from
+    // the original decoded bitmap at its exact pixel dimensions, without resizing.
+    const sampleScale = Math.min(1, 384 / Math.max(sourceWidth, sourceHeight));
+    const sampleWidth = Math.max(32, Math.round(sourceWidth * sampleScale));
+    const sampleHeight = Math.max(32, Math.round(sourceHeight * sampleScale));
+    const sampleCanvas = document.createElement('canvas');
+    sampleCanvas.width = sampleWidth;
+    sampleCanvas.height = sampleHeight;
+    const sampleContext = sampleCanvas.getContext('2d', { willReadFrequently: true });
+    if (!sampleContext) {
+      return { status: 'unavailable', message: 'The browser could not create a local image preview. The full photo will be kept.' };
+    }
+    sampleContext.drawImage(bitmap, 0, 0, sampleWidth, sampleHeight);
+    const imageData = sampleContext.getImageData(0, 0, sampleWidth, sampleHeight);
+
+    const top = measureUniformEdgeBorder(imageData, sampleWidth, sampleHeight, 'top');
+    const right = measureUniformEdgeBorder(imageData, sampleWidth, sampleHeight, 'right');
+    const bottom = measureUniformEdgeBorder(imageData, sampleWidth, sampleHeight, 'bottom');
+    const left = measureUniformEdgeBorder(imageData, sampleWidth, sampleHeight, 'left');
+
+    const scaleX = sourceWidth / sampleWidth;
+    const scaleY = sourceHeight / sampleHeight;
+    const cropX = Math.max(0, Math.min(sourceWidth - 1, Math.round(left * scaleX)));
+    const cropY = Math.max(0, Math.min(sourceHeight - 1, Math.round(top * scaleY)));
+    const cropRight = Math.max(cropX + 1, Math.min(sourceWidth, sourceWidth - Math.round(right * scaleX)));
+    const cropBottom = Math.max(cropY + 1, Math.min(sourceHeight, sourceHeight - Math.round(bottom * scaleY)));
+    const cropWidth = cropRight - cropX;
+    const cropHeight = cropBottom - cropY;
+    const hasBorder = top > 0 || right > 0 || bottom > 0 || left > 0;
+
+    if (
+      !hasBorder ||
+      cropWidth < sourceWidth * 0.65 ||
+      cropHeight < sourceHeight * 0.65 ||
+      cropWidth * cropHeight < sourceWidth * sourceHeight * 0.6
+    ) {
+      return {
+        status: 'complete',
+        message: 'No clear, uniform outer border was detected. The full photo will be kept.',
+        sourceWidth,
+        sourceHeight,
+      };
+    }
+
+    const outputCanvas = document.createElement('canvas');
+    outputCanvas.width = cropWidth;
+    outputCanvas.height = cropHeight;
+    const outputContext = outputCanvas.getContext('2d');
+    if (!outputContext) {
+      return { status: 'unavailable', message: 'The browser could not prepare a full-resolution crop. The full photo will be kept.' };
+    }
+    outputContext.imageSmoothingEnabled = false;
+    outputContext.drawImage(bitmap, cropX, cropY, cropWidth, cropHeight, 0, 0, cropWidth, cropHeight);
+
+    const outputType = ['image/jpeg', 'image/png', 'image/webp'].includes(file.type) ? file.type : 'image/jpeg';
+    const quality = outputType === 'image/jpeg' || outputType === 'image/webp' ? 1 : undefined;
+    const blob = await new Promise((resolve) => outputCanvas.toBlob(resolve, outputType, quality));
+    outputCanvas.width = 0;
+    outputCanvas.height = 0;
+    if (!blob || blob.size > 50 * 1024 * 1024) {
+      return { status: 'unavailable', message: 'A full-resolution local crop could not be prepared within the upload limit. The full photo will be kept.' };
+    }
+
+    const encodedType = ['image/jpeg', 'image/png', 'image/webp'].includes(blob.type) ? blob.type : outputType;
+    const extension = encodedType === 'image/png' ? 'png' : encodedType === 'image/webp' ? 'webp' : 'jpg';
+    const baseName = String(file.name || 'artwork').replace(/\.[^.]+$/, '') || 'artwork';
+    const trimmedFile = new File([blob], `${baseName}-auto-trim.${extension}`, {
+      type: encodedType,
+      lastModified: file.lastModified || Date.now(),
+    });
+    const removed = {
+      top: Math.round((cropY / sourceHeight) * 1000) / 10,
+      right: Math.round(((sourceWidth - cropRight) / sourceWidth) * 1000) / 10,
+      bottom: Math.round(((sourceHeight - cropBottom) / sourceHeight) * 1000) / 10,
+      left: Math.round((cropX / sourceWidth) * 1000) / 10,
+    };
+    const summary = [
+      removed.top > 0 ? `top ${removed.top}%` : '',
+      removed.right > 0 ? `right ${removed.right}%` : '',
+      removed.bottom > 0 ? `bottom ${removed.bottom}%` : '',
+      removed.left > 0 ? `left ${removed.left}%` : '',
+    ].filter(Boolean).join(' · ');
+
+    return {
+      status: 'complete',
+      trimmedFile,
+      sourceWidth,
+      sourceHeight,
+      croppedWidth: cropWidth,
+      croppedHeight: cropHeight,
+      summary,
+      message: `Detected a consistent outer border: ${summary}. The trimmed preview uses the original crop pixels without resizing.`,
+    };
+  } catch (error) {
+    console.warn('[Artist Portal] Local artwork border check was skipped:', error?.message || error);
+    return { status: 'unavailable', message: 'The browser could not complete the local border check. The full photo will be kept.' };
+  } finally {
+    bitmap?.close?.();
+  }
+}
+
 export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
   const router = useRouter();
   const isEmbeddedArtOAdda = embeddedOrganization === 'Art O Adda';
@@ -429,6 +608,10 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
 
   const [form, setForm] = useState(artworkBlank);
   const [photos, setPhotos] = useState([]);
+  const [paintingTrimMode, setPaintingTrimMode] = useState('auto');
+  const [paintingTrimInfo, setPaintingTrimInfo] = useState(null);
+  const paintingTrimTaskRef = useRef(0);
+  const paintingPreviewUrlsRef = useRef([]);
   const [editingPaintingId, setEditingPaintingId] = useState(null);
   const [savingPaintingId, setSavingPaintingId] = useState(null);
   const [actionFeedback, setActionFeedback] = useState({});
@@ -444,6 +627,54 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
   const [busy, setBusy] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(null);
   const [ifscBusy, setIfscBusy] = useState(false);
+
+  function revokePaintingPreviewUrls() {
+    paintingPreviewUrlsRef.current.forEach((url) => URL.revokeObjectURL(url));
+    paintingPreviewUrlsRef.current = [];
+  }
+
+  useEffect(() => () => {
+    paintingTrimTaskRef.current += 1;
+    paintingPreviewUrlsRef.current.forEach((url) => URL.revokeObjectURL(url));
+    paintingPreviewUrlsRef.current = [];
+  }, []);
+
+  async function handleOriginalPaintingFilesSelected(event) {
+    const selected = Array.from(event.target.files || []).slice(0, 5);
+    const taskId = paintingTrimTaskRef.current + 1;
+    paintingTrimTaskRef.current = taskId;
+    revokePaintingPreviewUrls();
+    setPhotos(selected);
+    setPaintingTrimMode('auto');
+
+    const masterFile = selected[0];
+    if (!masterFile) {
+      setPaintingTrimInfo(null);
+      return;
+    }
+
+    const rawPreviewUrl = URL.createObjectURL(masterFile);
+    paintingPreviewUrlsRef.current.push(rawPreviewUrl);
+    setPaintingTrimInfo({
+      taskId,
+      status: 'checking',
+      sourceFile: masterFile,
+      rawPreviewUrl,
+      trimmedPreviewUrl: '',
+      trimmedFile: null,
+      message: 'Checking the photo locally for a uniform studio or wall border…',
+    });
+
+    const result = await detectAndCreateLocalArtworkTrim(masterFile);
+    if (paintingTrimTaskRef.current !== taskId) return;
+
+    let trimmedPreviewUrl = '';
+    if (result.trimmedFile) {
+      trimmedPreviewUrl = URL.createObjectURL(result.trimmedFile);
+      paintingPreviewUrlsRef.current.push(trimmedPreviewUrl);
+    }
+    setPaintingTrimInfo({ ...result, taskId, sourceFile: masterFile, rawPreviewUrl, trimmedPreviewUrl });
+  }
 
   const [editingDetails, setEditingDetails] = useState(false);
   const [editingPayout, setEditingPayout] = useState(false);
@@ -1229,6 +1460,10 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
       setActionResult('publish', 'error', photographerStudio ? 'Choose exactly 1 master photograph for Fine-Art Photography.' : 'Choose one master photo and up to four additional views for Original Painting.');
       return;
     }
+    if (!photographerStudio && paintingTrimInfo?.sourceFile === photos[0] && paintingTrimInfo.status === 'checking') {
+      setActionResult('publish', 'error', 'The local artwork border preview is still being prepared. Please review it before publishing.');
+      return;
+    }
     if (photos.some((file) => file.size > 50 * 1024 * 1024)) {
       setActionResult('publish', 'error', 'Each original artwork photo must be 50 MB or smaller.');
       return;
@@ -1244,7 +1479,13 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
     setUploadProgress({ percent: 0, label: 'Preparing artwork uploads…' });
     try {
       if (!artist?.id) throw new Error('Your Artist profile could not be verified. Refresh the portal and try again.');
-      const uploads = await uploadArtworkFiles(photos, (progress) => {
+      const photosForUpload = !photographerStudio &&
+        paintingTrimMode === 'auto' &&
+        paintingTrimInfo?.sourceFile === photos[0] &&
+        paintingTrimInfo?.trimmedFile
+        ? [paintingTrimInfo.trimmedFile, ...photos.slice(1)]
+        : photos;
+      const uploads = await uploadArtworkFiles(photosForUpload, (progress) => {
         setUploadProgress({ percent: Math.max(0, Math.min(100, Number(progress.percent || 0))), label: progress.label || 'Uploading artwork…' });
       });
       const payload = {
@@ -1305,6 +1546,10 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
       setActionResult('publish', 'success', result.message || 'Artwork published successfully.');
       setForm({ ...artworkBlank, category: photographerStudio ? 'Photography' : 'Painting' });
       setPhotos([]);
+      paintingTrimTaskRef.current += 1;
+      revokePaintingPreviewUrls();
+      setPaintingTrimInfo(null);
+      setPaintingTrimMode('auto');
       const photoInput = document.getElementById('artist-painting-photo');
       if (photoInput) photoInput.value = '';
       await loadArtistStudio(false);
@@ -1979,7 +2224,7 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
                           accept="image/jpeg,image/png,image/webp,image/avif,image/tiff"
                           multiple
                           required
-                          onChange={(e) => setPhotos(Array.from(e.target.files || []).slice(0, 5))}
+                          onChange={handleOriginalPaintingFilesSelected}
                           className="mt-2 block w-full text-xs"
                         />
 
@@ -1988,6 +2233,45 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
                           {'One master photo is required; up to four additional views are optional. One photo is enough · maximum five photos total · up to 50 MB each. A lightweight gallery preview is generated automatically.'}
                         </small>
                       </label>
+
+                      {paintingTrimInfo && (
+                        <section className="rounded-2xl border border-[#D5C5AA] bg-[#F9F4EA] p-4">
+                          <div className="flex flex-wrap items-center justify-between gap-3">
+                            <div>
+                              <p className="eyebrow">Museum presentation preview</p>
+                              <p className="mt-1 text-xs text-muted">Your first photo is checked locally in this browser. No Gemini or external image API is used.</p>
+                            </div>
+                            <div className="inline-flex flex-wrap rounded-full border border-[#D5C5AA] bg-white p-1" role="group" aria-label="Artwork border presentation">
+                              <button type="button" onClick={() => setPaintingTrimMode('full')} aria-pressed={paintingTrimMode === 'full'} className={`rounded-full px-3 py-2 text-[10px] font-bold uppercase tracking-wider transition ${paintingTrimMode === 'full' ? 'bg-[#2F4239] text-[#F7F1E3]' : 'text-[#51483F] hover:bg-[#F5EFE5]'}`}>
+                                Keep Full Photo
+                              </button>
+                              <button type="button" onClick={() => setPaintingTrimMode('auto')} aria-pressed={paintingTrimMode === 'auto'} className={`rounded-full px-3 py-2 text-[10px] font-bold uppercase tracking-wider transition ${paintingTrimMode === 'auto' ? 'bg-[#2F4239] text-[#F7F1E3]' : 'text-[#51483F] hover:bg-[#F5EFE5]'}`}>
+                                Auto-Trim Border
+                              </button>
+                            </div>
+                          </div>
+                          <div className="mt-4 flex justify-center rounded-xl bg-[#EDE6D8] p-4 sm:p-5">
+                            <div className="w-full border border-[#CBBDA7] bg-[#FCFAF4] p-2 shadow-[0_8px_22px_rgba(49,39,27,.16)]">
+                              <img
+                                src={paintingTrimMode === 'auto' && paintingTrimInfo.trimmedPreviewUrl ? paintingTrimInfo.trimmedPreviewUrl : paintingTrimInfo.rawPreviewUrl}
+                                alt="Selected original painting presentation preview"
+                                draggable={false}
+                                onContextMenu={(previewEvent) => previewEvent.preventDefault()}
+                                className="mx-auto block h-auto w-full select-none object-contain"
+                                style={{ width: '100%', height: 'auto', objectFit: 'contain', userSelect: 'none', WebkitUserDrag: 'none' }}
+                              />
+                            </div>
+                          </div>
+                          <p className="mt-3 text-xs leading-5 text-[#51483F]" role="status" aria-live="polite">
+                            {paintingTrimInfo.message || (paintingTrimInfo.status === 'checking' ? 'Checking locally…' : 'Full photo retained.')}
+                          </p>
+                          {paintingTrimInfo.trimmedFile && paintingTrimMode === 'auto' && (
+                            <p className="mt-1 text-[10px] text-muted">
+                              Full-resolution crop: {paintingTrimInfo.croppedWidth} × {paintingTrimInfo.croppedHeight} px from {paintingTrimInfo.sourceWidth} × {paintingTrimInfo.sourceHeight} px. No image resizing is applied.
+                            </p>
+                          )}
+                        </section>
+                      )}
 
                       {[
                         ['title', 'Title'],
@@ -2332,14 +2616,16 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
                       {uploadProgress && <div className="rounded-xl border border-[#D5C5AA] bg-white p-3" role="status" aria-live="polite"><div className="flex items-center justify-between gap-3 text-xs"><span>{uploadProgress.label}</span><b className="tabular-nums">{uploadProgress.percent}%</b></div><div className="mt-2 h-2 overflow-hidden rounded-full bg-[#eee5d9]"><div className="h-full rounded-full bg-[#C69249] transition-[width] duration-200" style={{ width: `${uploadProgress.percent}%` }}/></div></div>}
 
                       <button
-                        disabled={busy || isSuspended}
+                        disabled={busy || isSuspended || (!photographerStudio && paintingTrimInfo?.status === 'checking')}
                         className="btn-primary inline-flex items-center justify-center gap-2"
                       >
                         {busy
                           ? <><span className="inline-spinner"/> PUBLISHING ARTWORK...</>
                           : isSuspended
                             ? 'Studio suspended'
-                            : <>Publish Artwork <ArrowUpRight size={15}/></>}
+                            : paintingTrimInfo?.status === 'checking'
+                              ? 'Checking artwork border…'
+                              : <>Publish Artwork <ArrowUpRight size={15}/></>}
                       </button>
                       <InlineActionFeedback feedback={actionFeedback.publish}/>
 
