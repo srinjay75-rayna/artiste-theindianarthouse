@@ -74,6 +74,18 @@ try {
   const firstBannerPosition = await banner.evaluate(el=>getComputedStyle(el).transform);
   await page.waitForTimeout(300);
   assert.notEqual(await banner.evaluate(el=>getComputedStyle(el).transform),firstBannerPosition);
+  const petal = page.locator('.artiste-page-motion span').first();
+  const petalPosition = await petal.evaluate(el=>getComputedStyle(el).transform);
+  await page.waitForTimeout(240);
+  assert.notEqual(await petal.evaluate(el=>getComputedStyle(el).transform),petalPosition);
+  await page.evaluate(()=>window.dispatchEvent(new Event('artiste:mentor-sign-in')));
+  const elephant = page.getByRole('button',{name:'Wave to your elephant host'});
+  await page.getByText('Hello, Pranab Roy!',{exact:true}).waitFor();
+  await page.getByRole('button',{name:'Close welcome'}).click();
+  await elephant.click();
+  await page.getByText('Hello, Pranab Roy!',{exact:true}).waitFor();
+  await page.evaluate(()=>window.dispatchEvent(new Event('artiste:mentor-sign-out')));
+  await elephant.waitFor({state:'detached'});
   await page.setViewportSize({width:1280,height:850});
   const frameAnimation = () => page.locator('.hero-frame').evaluate(el => getComputedStyle(el).animationName);
   assert.equal(await frameAnimation(),'frame-sway');

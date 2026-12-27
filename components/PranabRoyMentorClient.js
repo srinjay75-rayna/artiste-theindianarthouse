@@ -251,6 +251,7 @@ export default function PranabRoyMentorClient() {
       setMentorContactEditing(false);
       setIfscVerified(false);
       setNotice('You have been logged out.');
+      window.dispatchEvent(new Event('artiste:mentor-sign-out'));
     } finally {
       setBusyKey('');
     }
