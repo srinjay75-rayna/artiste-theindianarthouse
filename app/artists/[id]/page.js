@@ -169,7 +169,7 @@ export default async function ArtistCollectionPage({ params }) {
   artist.avatar_url = await resolveArtistProfilePhotoUrl(supabase, artist);
   artist.bio = cleanPublicArtworkCopy(artist.bio);
 
-  const fullColumns = 'id,title,medium,dimensions,artwork_width_in,artwork_height_in,price,weight_kg,length_cm,breadth_cm,height_cm,image_url,is_sold,artist_id,artist_name,avatar_url,is_approved,category,stock_quantity,edition_details,print_details,gallery_images,framed_status,certificate_id,description,delivery_format,delivery_format_other,created_at';
+  const fullColumns = 'id,title,medium,dimensions,artwork_width_in,artwork_height_in,price,weight_kg,length_cm,breadth_cm,height_cm,image_url,is_sold,artist_id,artist_name,avatar_url,is_approved,category,stock_quantity,edition_details,print_details,gallery_images,framed_status,certificate_id,description,delivery_format,delivery_format_other,clean_crop_box,created_at';
   const legacyColumns = 'id,title,medium,dimensions,price,image_url,is_sold,artist_id,artist_name,avatar_url,is_approved,created_at';
 
   // Retry with the core legacy projection if an older database has not yet
@@ -189,7 +189,7 @@ export default async function ArtistCollectionPage({ params }) {
 
     const combinedError = byArtistId.error || byArtistName.error;
 
-    if (combinedError && /stock_quantity|edition_details|print_details|gallery_images|framed_status|certificate_id|description|category|weight_kg|length_cm|breadth_cm|height_cm|delivery_format|delivery_format_other|schema cache|does not exist/i.test(combinedError.message || '')) {
+    if (combinedError && /stock_quantity|edition_details|print_details|gallery_images|framed_status|certificate_id|description|category|weight_kg|length_cm|breadth_cm|height_cm|delivery_format|delivery_format_other|clean_crop_box|schema cache|does not exist/i.test(combinedError.message || '')) {
       [byArtistId, byArtistName] = await queryWorks(legacyColumns);
     }
 

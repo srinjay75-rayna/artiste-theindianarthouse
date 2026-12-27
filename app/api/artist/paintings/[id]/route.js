@@ -379,6 +379,8 @@ export async function PATCH(request, { params }) {
       if (artist.creator_role === 'Photographer' && update.gallery_images.length !== 1) return NextResponse.json({ error: 'A Fine-Art Photography listing must keep exactly one master photograph.' }, { status: 400 });
       if (update.gallery_images.length > limit) return NextResponse.json({ error: artist.creator_role === 'Photographer' ? 'A Fine-Art Photography listing must contain exactly one master photograph.' : 'An Original Painting may keep one master photo and up to four optional supporting views.' }, { status: 400 });
       update.image_url = update.gallery_images[0];
+      if (artist.creator_role !== 'Photographer' && existing.image_url !== update.image_url) update.clean_crop_box = body.approved_crop === true
+        ? {version:2,manual:true,xmin:0,ymin:0,xmax:1000,ymax:1000} : null;
     }
     if (artist.creator_role !== 'Photographer') {
       if (nextFramedStatus === 'Framed') {
@@ -392,7 +394,7 @@ export async function PATCH(request, { params }) {
     if (!Object.keys(update).length) return NextResponse.json({ error: 'No changes supplied.' }, { status: 400 });
     const { data, error } = await supabase.from('paintings').update(update).eq('id', id).eq('artist_id', artist.id).select('*').single();
     if (error) throw error;
-    if (artist.creator_role !== 'Photographer' && String(data.image_url || '') !== String(existing.image_url || '')) {
+    if (artist.creator_role !== 'Photographer' && !data.clean_crop_box?.manual && String(data.image_url || '') !== String(existing.image_url || '')) {
       after(async () => {
         try { await detectAndSaveCleanCropBox(supabase, data.id, data.image_url); }
         catch (cropError) { console.error(`Automatic raw-painting isolation failed for ${data.id}:`, cropError?.message || cropError); }

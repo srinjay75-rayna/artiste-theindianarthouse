@@ -1,5 +1,6 @@
 'use client';
 
+import { useState } from 'react';
 import CleanPaintingImage from '@/components/CleanPaintingImage';
 
 const FIGURE = 66; // inches: a person 5 ft 6 in tall
@@ -7,6 +8,8 @@ const SOFA = { width: 84, height: 33 };
 
 /** The painting on a wall with a sofa and a person, all drawn to one scale. */
 export default function TrueScaleRoom({ mood, cropBox, image, title, widthIn, heightIn, surface = 'canvas' }) {
+  const [wide,setWide] = useState(false);
+  const zoom = mood === 'scale' || wide ? 1 : Math.max(1,Math.min(3.2,48/Math.max(widthIn,heightIn)));
   const roomHeight = Math.max(100, heightIn + 50);
   const roomWidth = Math.max(132, widthIn + 70);
   const across = (inches) => `${(inches / roomWidth) * 100}%`;
@@ -18,6 +21,9 @@ export default function TrueScaleRoom({ mood, cropBox, image, title, widthIn, he
 
   return (
     <figure className="m-0">
+      {mood !== 'scale' && <button type="button" className="mb-2 rounded-full border border-[#B88746] px-3 py-2 text-xs" onClick={()=>setWide(!wide)}>{wide ? 'Closer view' : 'Whole room'}</button>}
+      <div className="relative overflow-hidden rounded-2xl" style={{aspectRatio:roomWidth/(roomHeight+floor)}}>
+      <div className="absolute" style={{width:zoom*100+'%',left:(1-zoom)*centre/roomWidth*100+'%',bottom:(1-zoom)*(paintingBottom+heightIn/2+floor)/(roomHeight+floor)*100+'%'}}>
       <div className="scale-room" data-mood={mood} style={{ aspectRatio: `${roomWidth} / ${roomHeight + floor}` }} role="img" aria-label={`${title} shown to scale: ${widthIn} by ${heightIn} inches, beside a 7 foot sofa and a person 5 feet 6 inches tall`}>
         <div className="scale-floor" style={{ height: `${(floor / (roomHeight + floor)) * 100}%` }} />
         <div className="absolute inset-x-0 top-0" style={{ bottom: `${(floor / (roomHeight + floor)) * 100}%` }}>
@@ -35,6 +41,7 @@ export default function TrueScaleRoom({ mood, cropBox, image, title, widthIn, he
           </svg>
         </div>
       </div>
+      </div></div>
       <figcaption className="mt-2 text-[13px] leading-5 text-[#5C5A50]">{title} at its real size, <b className="font-semibold text-[#18221D]">{widthIn} × {heightIn} in</b> ({feet(widthIn)} × {feet(heightIn)}), beside a 7 ft sofa and a person 5 ft 6 in tall.</figcaption>
     </figure>
   );

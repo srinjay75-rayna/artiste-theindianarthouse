@@ -25,6 +25,8 @@ import EmailOtpAuth from '@/components/EmailOtpAuth';
 import IndianAddressForm from '@/components/IndianAddressForm';
 import FoundingArtistApplication from '@/components/FoundingArtistApplication';
 import ImageCropperModal from '@/components/ImageCropperModal';
+import {commissionTerms, splitSale} from '@/lib/commission';
+import CleanPaintingImage from '@/components/CleanPaintingImage';
 import PerspectiveArtworkCropper from '@/components/PerspectiveArtworkCropper';
 import SegmentedToggle from '@/components/SegmentedToggle';
 import StudioStepRail from '@/components/StudioStepRail';
@@ -330,6 +332,7 @@ const artworkBlank = {
   framed_price: '',
 };
 
+const approvedCrop = {version:2,manual:true,xmin:0,ymin:0,xmax:1000,ymax:1000};
 const payoutBlank = {
   account_holder_name: '',
   bank_account_number: '',
@@ -690,20 +693,22 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
      Rendered only inside the authenticated Creator Studio.
   ========================================== */
 
-  const configuredCommission = Number(artist?.commission_rate ?? NaN);
-  const artistCommissionRate = isArtOAdda ? 0.30 : photographerStudio ? 0.25
-    : configuredCommission >= 0 && configuredCommission <= 1 ? configuredCommission : (artist?.is_founding_artist ? 0.20 : 0.25);
+  const saleCreator = {creator_role:photographerStudio ? 'Photographer' : 'Painter',
+    organization_name:isArtOAdda ? 'Art O Adda' : '', is_founding_artist:artist?.is_founding_artist};
+  const {rate:artistCommissionRate,founder} = commissionTerms(saleCreator);
+  const tierLabel = photographerStudio ? 'Photographer 75% / Artiste 25%' : isArtOAdda
+    ? 'Art O Adda 70% artist / 15% mentor / 15% Artiste'
+    : founder ? 'Founding painter 80% / Artiste 20%' : 'Painter 75% / Artiste 25%';
   const artistShareRate = 1 - artistCommissionRate;
   const previewArtworkPrice = Math.max(0, Number(form.presentation_mode === 'both' ? form.unframed_price : form.price) || 0);
   const previewSelfPackingCost = form.packing_mode === 'self' ? Math.max(0, Number(form.self_packing_cost) || 0) : 0;
-  const previewArtistShare = Math.round(previewArtworkPrice * artistShareRate * 100) / 100;
-  const previewPlatformShare = Math.round(previewArtworkPrice * artistCommissionRate * 100) / 100;
-  const previewArtistTotal = previewArtistShare + previewSelfPackingCost;
+  const previewSplit = splitSale(saleCreator,previewArtworkPrice,previewSelfPackingCost);
+  const previewPlatformShare = previewSplit.platform_fee;
+  const previewArtistTotal = previewSplit.artist_payout;
   const editSelectedPresentation = paintingEditForm.presentation_options?.options?.find((option) => option.key === paintingEditForm.presentation_options?.default_key) || paintingEditForm.presentation_options?.options?.[0];
   const editArtworkPrice = Math.max(0, Number(editSelectedPresentation?.price ?? paintingEditForm.price) || 0);
   const editSelfPackingCost = paintingEditForm.packing_mode === 'self' ? Math.max(0, Number(paintingEditForm.self_packing_cost) || 0) : 0;
-  const editArtistPayout = Math.round((editArtworkPrice * artistShareRate + editSelfPackingCost) * 100) / 100;
-  const editPlatformPayout = Math.round(editArtworkPrice * artistCommissionRate * 100) / 100;
+  const {artist_payout:editArtistPayout,platform_fee:editPlatformPayout,organization_fee:editMentorShare} = splitSale(saleCreator,editArtworkPrice,editSelfPackingCost);
 
   /* ==========================================
      UNIFIED AUTHENTICATED API HELPER
@@ -1426,12 +1431,13 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
       }
       const uploads = await uploadArtworkFiles(filesToUpload, (progress) => {
         setUploadProgress({ percent: Math.max(0, Math.min(100, Number(progress.percent || 0))), label: progress.label || 'Uploading artwork…' });
-      }, { sharpPreviews: !photographerStudio });
+      }, { sharpPreviews: !photographerStudio, originalMaster: paintingUploadCrop ? paintingOriginalPhoto : null });
       const payload = {
         ...form,
         artist_id: artist.id,
         category: photographerStudio ? 'Photography' : 'Painting',
         files: uploads,
+        ...(!photographerStudio && paintingUploadCrop ? { approved_crop:true } : {}),
         video_urls: String(form.video_urls || '').split(/[\n,]+/).map((url) => url.trim()).filter(Boolean),
         ...(isArtOAdda ? { organization_name: ART_O_ADDA_NAME } : {}),
       };
@@ -1683,7 +1689,7 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
           const reorderResult = await api(`/api/artist/paintings/${painting.id}`, {
             method: 'PATCH',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ gallery_images: orderedGallery }),
+            body: JSON.stringify({ gallery_images: orderedGallery, approved_crop:true }),
           });
           serverSavedPainting = reorderResult.painting || serverSavedPainting;
         }
@@ -2115,7 +2121,7 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
                       <Palette size={13} />
 
                       Artist Studio •{' '}
-                      {artist?.creator_role === 'Photographer' ? 'FOUNDING PHOTOGRAPHER' : (artist?.is_founding_artist ? 'Founding Artist · 80% Artist Share' : 'Artist · 75% Artist Share')}
+                      {tierLabel}
                     </p>
 
                     <h2 className="mt-2 font-display text-3xl">
@@ -2140,7 +2146,7 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
                       <form onSubmit={uploadArtwork} className="mt-5 grid gap-4">
                         <div className="rounded-2xl border border-[#D5C5AA] bg-white/70 p-4">
                           <p className="eyebrow">Fine-Art Photography · Simple listing</p>
-                          <p className="mt-1 text-xs leading-5 text-muted">Choose your professional experience band, then enter only your desired Grade I Artist Fee. Artiste™ applies the appropriate edition-tier calculation automatically.</p>
+                          <p className="mt-1 text-xs leading-5 text-muted">Choose your professional experience band, then enter your Grade I pricing base. Artiste™ applies the appropriate edition-tier calculation automatically.</p>
                         </div>
                         <label className="label">Professional Photography Experience
                           <select className="field mt-1" value={artist?.experience_years_15_plus ? 'true' : 'false'} disabled={experienceSaving || isSuspended} onChange={(event) => updatePhotographerExperience(event.target.value)}>
@@ -2184,12 +2190,12 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
                           <input className="field mt-1" type="text" required inputMode="decimal" pattern="\d+(?:\.\d+)?:\d+(?:\.\d+)?" value={form.photo_aspect_ratio || ''} onChange={(event) => setForm((current) => ({ ...current, photo_aspect_ratio: event.target.value.replace(/\s/g, '') }))} placeholder="Auto-detected · e.g. 2:3, 3:2, 4:3 or 1:1" />
                           <small className="mt-1 block text-muted">Detected automatically from the uploaded photograph’s original pixel dimensions. Please confirm the ratio shown. If your browser cannot read a TIFF, enter the ratio manually. This helps collectors choose a print size that preserves the photograph’s natural proportions.</small>
                         </label>
-                        <EarningsEstimate photo />
-                        <label className="label">Your Desired Artist Fee for Grade I (Edition of 30 · All Sizes) in ₹
+                        <EarningsEstimate creator={saleCreator} />
+                        <label className="label">Grade I pricing base (Edition of 30 · All Sizes) in ₹
                           <input className="field mt-1" type="number" min="1000" max={1500} step="1" required value={form.artist_fee_grade_1} onChange={(e) => { const typed = e.target.value; const safeValue = typed !== '' && Number(typed) > 1500 ? '1500' : typed; setForm((current) => ({ ...current, artist_fee_grade_1: safeValue })); }} placeholder="₹1,000 minimum" />
                           <small className="mt-1 block text-muted">Default ₹1,000 · Maximum ₹1,500 across all experience bands</small>
                         </label>
-                        <div className="rounded-xl border border-[#D5C5AA] bg-white/70 p-4"><p className="eyebrow">Automatic private artist-fee schedule</p><div className="mt-2 grid grid-cols-2 gap-2 text-xs sm:grid-cols-4">{[['Grade I',1],['Grade II',2],['Grade III',3],['Grade IV',5]].map(([label,multiple]) => <div key={label} className="rounded-lg bg-[#F5EFE5] p-2"><span className="block text-muted">{label} · {multiple}×</span><b>{money(Math.round((Math.round(Number(form.artist_fee_grade_1 || 1000) / 10) * 10) * multiple))}</b></div>)}</div><p className="mt-2 text-[10px] text-muted">Grade I size step-up: {['8×12 / A4','12×18 / 15×15','16×24 / 20×20','20×30 / 24×24','24×36 / 30×30','30×40 / 36×36','36×48 / 40×40'].map((label, index) => `${label}: ${money(Math.round((Number(form.artist_fee_grade_1 || 1000) * [1,1.05,1.11,1.16,1.22,1.28,1.35][index]) / 10) * 10)}`).join(' · ')}</p><p className="mt-2 text-xs font-semibold text-[#2F4239]">Total 65-Edition Sell-Out Royalty Potential (Grades I–IV): {money([0,6].map((sizeIndex) => { const base = Math.round((Number(form.artist_fee_grade_1 || 1000) * [1,1.05,1.11,1.16,1.22,1.28,1.35][sizeIndex]) / 10) * 10; return base * 125; })[0])} – {money([0,6].map((sizeIndex) => { const base = Math.round((Number(form.artist_fee_grade_1 || 1000) * [1,1.05,1.11,1.16,1.22,1.28,1.35][sizeIndex]) / 10) * 10; return base * 125; })[1])}</p><p className="mt-1 text-[10px] text-muted">Range assumes all 65 available editions sell at the smallest or largest listed size. Grade II Canvas uses the Grade II 2× fee tier.</p></div>
+                        <p className="text-xs text-muted">The Grade I base sets edition pricing. Your payout is 75% of the final edition price excluding packing.</p>
                         {uploadProgress && <div className="rounded-xl border border-[#D5C5AA] bg-white p-3" role="status" aria-live="polite"><div className="flex items-center justify-between gap-3 text-xs"><span>{uploadProgress.label}</span><b className="tabular-nums">{uploadProgress.percent}%</b></div><div className="mt-2 h-2 overflow-hidden rounded-full bg-[#eee5d9]"><div className="h-full rounded-full bg-[#C69249] transition-[width] duration-200" style={{ width: `${uploadProgress.percent}%` }}/></div></div>}
                         <button disabled={busy || isSuspended} aria-busy={busy} className="btn-primary inline-flex items-center justify-center gap-2">{busy ? <><span className="inline-spinner"/> PUBLISHING ARTWORK...</> : isSuspended ? 'Studio suspended' : <>Publish Photography <ArrowUpRight size={15}/></>}</button>
                         <InlineActionFeedback feedback={actionFeedback.publish}/>
@@ -2203,8 +2209,17 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
                       <StudioStepRail steps={listingSteps} />
 
                       <div id="listing-photo" className="step-anchor" aria-hidden="true" />
-                      <label className="label">
+                      <label className={photographerStudio ? 'label' : 'label upload-drop'}
+                        onDragOver={photographerStudio ? undefined : event=>event.preventDefault()}
+                        onDrop={photographerStudio ? undefined : event=>{
+                          event.preventDefault();
+                          const input = event.currentTarget.querySelector('input');
+                          if (!event.dataTransfer.files.length) return;
+                          input.files = event.dataTransfer.files;
+                          handleOriginalPaintingFilesSelected({target:input});
+                        }}>
                         Artwork master files
+                        {!photographerStudio && <span className="block text-xs font-normal">Drop images here or choose files. Put the full artwork first.</span>}
 
                         <input
                           id="artist-painting-photo"
@@ -2265,6 +2280,9 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
                               <div className="mt-4">
                                 <Interactive3DPaintingViewer
                                   image={paintingUploadCrop?.previewUrl || paintingOriginalPreviewUrl}
+                                  cropBox={paintingUploadCrop ? approvedCrop : null}
+                                  fallback={<CleanPaintingImage cropBox={paintingUploadCrop ? approvedCrop : null}
+                                    src={paintingUploadCrop?.previewUrl || paintingOriginalPreviewUrl} className="hung--flat" maxHeight="62vh"/>}
                                   title={form.title || 'Your painting'}
                                   widthIn={paintingUploadCrop ? Number(form.artwork_width_in) || null : null}
                                   heightIn={paintingUploadCrop ? Number(form.artwork_height_in) || null : null}
@@ -2272,6 +2290,15 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
                                   depthIn={/board|panel/i.test(form.delivery_format) ? 0.3 : 1.5}
                                 />
                               </div>
+                              <details className="mt-3 text-xs text-[#51483F]">
+                                <summary className="cursor-pointer font-semibold">Inspect full-resolution preview</summary>
+                                <div className="mt-3 max-h-[64dvh] overflow-auto overscroll-contain rounded-xl bg-[#ece2d0]" tabIndex={0} aria-label="Scroll to inspect the full-resolution image">
+                                  <img className="block h-auto max-w-none" loading="lazy" draggable={false}
+                                    src={paintingUploadCrop?.previewUrl || paintingOriginalPreviewUrl}
+                                    alt={form.title || 'Your painting at original resolution'}/>
+                                </div>
+                                <p className="mt-2">Scroll to inspect details before publishing. The private master keeps the original file.</p>
+                              </details>
                               <p className="mt-3 text-xs leading-5 text-[#51483F]" role="status" aria-live="polite">
                                 {paintingUploadCrop
                                   ? `Ready. This is how collectors will see it. Saved at ${paintingUploadCrop.width.toLocaleString('en-IN')} × ${paintingUploadCrop.height.toLocaleString('en-IN')} px.${paintingUploadCrop.ratioMatches === false ? ' The photo’s shape does not match the size you entered, so please check the width and height.' : ''}`
@@ -2348,7 +2375,7 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
                       </label>
 
                       {/* LISTING PRICE */}
-                      <EarningsEstimate photo={photographerStudio} collective={isArtOAdda} price={previewArtworkPrice} framed={form.presentation_mode === 'both' ? form.framed_price : 0} />
+                      <EarningsEstimate creator={saleCreator} packing={previewSelfPackingCost} price={previewArtworkPrice} framed={form.presentation_mode === 'both' ? form.framed_price : 0} />
                       <div id="listing-price" className="step-anchor" aria-hidden="true" />
 
                       {form.presentation_mode !== 'both' && <label className="label">
@@ -2379,10 +2406,10 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
                         <small className="mt-1 block text-muted">This amount is added to the public MRP. It is paid entirely to you and is excluded from the artwork commission split.</small>
                       </label>
                       <section className="overflow-hidden rounded-2xl border border-[#B88746]/70 bg-[#F7F2E7] p-4 shadow-[0_8px_24px_rgba(77,59,35,0.07)]">
-                        <p className="border-b border-[#B88746]/45 pb-3 text-xs leading-6 text-[#51483F]">Your artwork selling price (excluding packing cost) is split <b>{isArtOAdda ? 'ARTIST SHARE 70% · PLATFORM & COLLECTIVE SHARE 30%' : `${Math.round(artistShareRate * 100)}% Artist / ${Math.round(artistCommissionRate * 100)}% Platform`}</b>{!isArtOAdda ? ` (${artist?.is_founding_artist ? 'Founding Artist' : 'Standard Artist'})` : ''}. Any self-packing cost entered above is added separately and 100% recovered by you.</p>
+                        <p className="border-b border-[#B88746]/45 pb-3 text-xs leading-6 text-[#51483F]">Your artwork selling price (excluding packing cost) is split <b>{isArtOAdda ? '70% Artist / 15% Mentor Sri Pranab Roy / 15% Artiste' : `${Math.round(artistShareRate * 100)}% Artist / ${Math.round(artistCommissionRate * 100)}% Platform`}</b>{!isArtOAdda ? ` (${artist?.is_founding_artist ? 'Founding Artist' : 'Standard Artist'})` : ''}. Any self-packing cost entered above is added separately and 100% recovered by you.</p>
                         <div className="mt-3 grid gap-2 sm:grid-cols-3">
                           <div className="rounded-xl border border-[#2F4239] bg-[#2F4239] p-3 text-[#F7F2E7]"><span className="block text-[9px] font-bold uppercase tracking-[.14em] text-[#E6D4B2]">Artist share</span><b className="mt-1 block font-display text-2xl">{money(previewArtistTotal)}</b><small className="mt-1 block text-[10px] leading-4 text-[#E5E7DF]">Includes 100% self-packing recovery</small></div>
-                          <div className="rounded-xl border border-[#D6C6A9] bg-white/75 p-3"><span className="block text-[9px] font-bold uppercase tracking-[.14em] text-[#78684F]">{isArtOAdda ? 'Platform & collective share' : 'Platform commission'}</span><b className="mt-1 block font-display text-xl text-[#3E463F]">{money(previewPlatformShare)}</b><small className="mt-1 block text-[10px] leading-4 text-muted">Artwork selling price only</small></div>
+                          <div className="rounded-xl border border-[#D6C6A9] bg-white/75 p-3"><span className="block text-[9px] font-bold uppercase tracking-[.14em] text-[#78684F]">Platform commission</span><b className="mt-1 block font-display text-xl text-[#3E463F]">{money(previewPlatformShare)}</b>{isArtOAdda && <p>Mentor Sri Pranab Roy {money(previewSplit.organization_fee)}</p>}<small className="mt-1 block text-[10px] leading-4 text-muted">Artwork selling price only</small></div>
                           <div className="rounded-xl border border-[#D6C6A9] bg-white/75 p-3"><span className="block text-[9px] font-bold uppercase tracking-[.14em] text-[#78684F]">Collector total</span><b className="mt-1 block font-display text-xl text-[#3E463F]">{money(previewArtworkPrice + previewSelfPackingCost)}</b><small className="mt-1 block text-[10px] leading-4 text-muted">Before courier charges</small></div>
                         </div>
                       </section>
@@ -2692,7 +2719,7 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
                         <Wallet size={13} />
 
                         Sales &amp; Payouts •{' '}
-                        {artist?.creator_role === 'Photographer' ? 'Photographer edition fees' : (artist?.is_founding_artist ? 'Founding Artist · 80% Artist Share' : 'Artist · 75% Artist Share')}
+                        {tierLabel}
                       </p>
 
                       <h2
@@ -2723,11 +2750,14 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
 
                             <div className="w-24 shrink-0">
 
-                              <img
+                              {!photographerStudio && (!selectedStudioImages[painting.id] || selectedStudioImages[painting.id] === painting.image_url) ?
+                                <CleanPaintingImage fit="box" className="hung--flat !h-24 rounded-xl bg-[#E9E0D2]" src={painting.image_url}
+                                  alt={painting.title} cropBox={painting.clean_crop_box} widthIn={painting.artwork_width_in} heightIn={painting.artwork_height_in}/>
+                                : <img
                                 src={selectedStudioImages[painting.id] || painting.image_url}
                                 alt={painting.title}
                                 className="h-24 w-24 rounded-xl bg-[#E9E0D2] object-contain p-1"
-                              />
+                              />}
 
                               <div className="mt-1 flex gap-1 overflow-x-auto">
                                 {(Array.isArray(painting.gallery_images) && painting.gallery_images.length
@@ -3167,8 +3197,8 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
                                       </label>
                                     )}
                                     {artist?.creator_role !== 'Photographer' && <section className="overflow-hidden rounded-xl border border-[#B88746]/70 bg-[#F7F2E7] p-3 shadow-sm sm:col-span-2">
-                                      <p className="border-b border-[#B88746]/45 pb-2 text-xs leading-5 text-[#51483F]">Your artwork selling price (excluding packing cost) is split <b>{isArtOAdda ? 'ARTIST SHARE 70% · PLATFORM & COLLECTIVE SHARE 30%' : `${Math.round(artistShareRate * 100)}% Artist / ${Math.round(artistCommissionRate * 100)}% Platform`}</b>{!isArtOAdda ? ` (${artist?.is_founding_artist ? 'Founding Artist' : 'Standard Artist'})` : ''}. Any self-packing cost entered above is added separately and 100% recovered by you.</p>
-                                      <div className="mt-2 grid grid-cols-3 gap-2 text-xs"><div className="rounded-lg bg-[#2F4239] p-2 text-[#F7F2E7]"><span className="block text-[9px] font-bold uppercase tracking-wider text-[#E6D4B2]">Artist share</span><b className="mt-1 block">{money(editArtistPayout)}</b></div><div className="rounded-lg border border-[#D6C6A9] bg-white/75 p-2"><span className="block text-[9px] font-bold uppercase tracking-wider text-[#78684F]">{isArtOAdda ? 'Platform & collective share' : 'Platform commission'}</span><b className="mt-1 block text-[#3E463F]">{money(editPlatformPayout)}</b></div><div className="rounded-lg border border-[#D6C6A9] bg-white/75 p-2"><span className="block text-[9px] font-bold uppercase tracking-wider text-[#78684F]">Collector total</span><b className="mt-1 block text-[#3E463F]">{money(editArtworkPrice + editSelfPackingCost)}</b></div></div>
+                                      <p className="border-b border-[#B88746]/45 pb-2 text-xs leading-5 text-[#51483F]">Your artwork selling price (excluding packing cost) is split <b>{isArtOAdda ? '70% Artist / 15% Mentor Sri Pranab Roy / 15% Artiste' : `${Math.round(artistShareRate * 100)}% Artist / ${Math.round(artistCommissionRate * 100)}% Platform`}</b>{!isArtOAdda ? ` (${artist?.is_founding_artist ? 'Founding Artist' : 'Standard Artist'})` : ''}. Any self-packing cost entered above is added separately and 100% recovered by you.</p>
+                                      <div className="mt-2 grid grid-cols-3 gap-2 text-xs"><div className="rounded-lg bg-[#2F4239] p-2 text-[#F7F2E7]"><span className="block text-[9px] font-bold uppercase tracking-wider text-[#E6D4B2]">Artist share</span><b className="mt-1 block">{money(editArtistPayout)}</b></div><div className="rounded-lg border border-[#D6C6A9] bg-white/75 p-2"><span className="block text-[9px] font-bold uppercase tracking-wider text-[#78684F]">Platform commission</span><b className="mt-1 block text-[#3E463F]">{money(editPlatformPayout)}</b>{isArtOAdda && <p>Mentor {money(editMentorShare)}</p>}</div><div className="rounded-lg border border-[#D6C6A9] bg-white/75 p-2"><span className="block text-[9px] font-bold uppercase tracking-wider text-[#78684F]">Collector total</span><b className="mt-1 block text-[#3E463F]">{money(editArtworkPrice + editSelfPackingCost)}</b></div></div>
                                     </section>}
 
                                   </div>
@@ -3899,16 +3929,17 @@ export default function ArtistPage() {
   return <ArtistStudioWorkspace />;
 }
 
-function EarningsEstimate({ photo, collective, price, framed }) {
-  const [production, setProduction] = useState('');
+function EarningsEstimate({ creator, price, framed, packing = 0 }) {
+  const [photoPacking, setPhotoPacking] = useState('');
   const [retail, setRetail] = useState('');
-  const percent = photo ? 75 : collective ? 70 : 80;
-  const net = amount => money(Math.max(0, Number(amount) - (photo ? Number(production) || 0 : 0)) * percent / 100);
+  const {photo,rate} = commissionTerms(creator);
+  const net = amount => money(splitSale(creator,amount,packing).artist_payout);
+  const base = photo ? Math.max(0,Number(retail)-Math.max(0,Number(photoPacking))) : price;
   return <section className="rounded-2xl bg-[#273e35] p-5 text-sm text-[#faf4e7]">
-    <h3 className="font-display text-xl">Estimated net earnings ? {percent}%</h3>
-    {photo && <label className="block my-3">Example selling price (?)<input type="number" min="0" step="0.01" className="field mt-2 text-ink" value={retail} onChange={e => setRetail(e.target.value)} /></label>}
-    {photo && <label>Print production cost (?)<input className="field mt-2 text-ink" type="number" min="0" step="0.01" value={production} onChange={event => setProduction(event.target.value)} /></label>}
-    <output className="my-2 block text-xl">{net(photo ? retail : price)}{Number(framed) > 0 && ' ? Framed ' + net(framed)}</output>
-    <p className="text-xs">Illustration at the standard share, excluding packing. {photo ? 'Actual edition fees depend on the selected grade and studio agreement.' : 'Your account rate and settlement breakdown appear below.'}</p>
+    <h3 className="font-display text-xl">Estimated payout at {100-Math.round(rate*100)}%</h3>
+    {photo && <label className="block my-3">Edition price including packing (INR)<input type="number" min="0" step="0.01" className="field mt-2 text-ink" value={retail} onChange={e => setRetail(e.target.value)} /></label>}
+    {photo && <label>Packing included in price (INR)<input className="field mt-2 text-ink" type="number" min="0" step="0.01" value={photoPacking} onChange={event => setPhotoPacking(event.target.value)} /></label>}
+    <output className="my-2 block text-xl">{net(base)}{Number(framed)>0 && ' / Framed '+net(framed)}</output>
+    <p className="text-xs">{photo ? 'Packing is excluded. Printing and framing are covered by Artiste.' : 'Includes your full self-packing cost. The percentage applies only to the artwork price.'}</p>
   </section>;
 }

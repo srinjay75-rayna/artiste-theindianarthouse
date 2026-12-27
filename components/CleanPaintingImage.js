@@ -1,7 +1,7 @@
 'use client';
 
 import { paintingWindow, legacyBox } from '@/lib/painting-window';
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 /**
  * The painting as an object, with a reversible display window and real edge
@@ -26,19 +26,33 @@ export default function CleanPaintingImage({
   loading = 'lazy',
 }) {
   const [natural, setNatural] = useState(null);
-  const area = natural?.src === src ? paintingWindow(natural, cropBox || natural.detected, widthIn, heightIn) : null;
-  const ratio = area ? natural.naturalWidth * area.w / (natural.naturalHeight * area.h) : 0;
+  const area = useMemo(() => natural?.src === src ? paintingWindow(natural, natural.detected || cropBox, widthIn, heightIn) : null, [natural,src,cropBox,widthIn,heightIn]);
+  const ratio = area ? area.ratio || natural.naturalWidth * area.w / (natural.naturalHeight * area.h) : 0;
   const pieceRef = useRef(null);
 
   const measure = useCallback((image) => {
     if (!image?.naturalWidth) return;
     const size = { src, naturalWidth: image.naturalWidth, naturalHeight: image.naturalHeight };
     setNatural(size);
-    if (!cropBox) legacyBox(src, image, widthIn, heightIn).then(detected => {
+    if (!cropBox?.version) legacyBox(src, image, widthIn, heightIn).then(detected => {
       if (detected) setNatural(current => current === size ? { ...size, detected } : current);
     });
   }, [src, cropBox, widthIn, heightIn]);
 
+  const faceRef = useRef(null);
+  useLayoutEffect(() => {
+    const face = faceRef.current;
+    if (!face || !area?.matrix) return;
+    const [a,b,g,c,d,h,e,f] = area.matrix;
+    const inverse = new DOMMatrix([a,b,0,g,c,d,0,h,0,0,1,0,e,f,0,1]).inverse();
+    const observer = new ResizeObserver(([entry]) => {
+      const {width, height} = entry.contentRect;
+      if (width && height) face.style.transform = new DOMMatrix().scale(width,height)
+        .multiply(inverse).scale(1/width,1/height).toString();
+    });
+    observer.observe(face.parentElement);
+    return () => { observer.disconnect(); face.style.transform = ''; };
+  }, [area]);
   if (!src) return null;
 
   const follow = interactive ? (event) => {
@@ -78,7 +92,8 @@ export default function CleanPaintingImage({
         <span className="hung-shadow" aria-hidden="true" />
         <span className="absolute inset-0 overflow-hidden">
         <img
-          style={area ? { width: 100 / area.w + '%', height: 100 / area.h + '%', left: -100 * area.x / area.w + '%', top: -100 * area.y / area.h + '%' } : undefined}
+          ref={faceRef}
+          style={area?.matrix ? {transformOrigin:'0 0'} : area ? { width: 100 / area.w + '%', height: 100 / area.h + '%', left: -100 * area.x / area.w + '%', top: -100 * area.y / area.h + '%' } : undefined}
           src={src}
           alt={alt}
           loading={loading}
@@ -89,7 +104,7 @@ export default function CleanPaintingImage({
           className={`hung-face ${imageClassName}`}
         />
         </span>
-        {['left', 'right', 'top', 'bottom'].map((side) => <span key={side} className={`hung-side hung-side--${side}`} aria-hidden="true"><i /></span>)}
+        {!area?.matrix && ['left', 'right', 'top', 'bottom'].map((side) => <span key={side} className={`hung-side hung-side--${side}`} aria-hidden="true"><i /></span>)}
       </div>
     </div>
   );

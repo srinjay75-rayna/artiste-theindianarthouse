@@ -545,9 +545,16 @@ export default function PerspectiveArtworkCropper({
     </>
   );
 
+  useEffect(() => {
+    if (inline || busy) return;
+    const dismiss = event => { if (event.key === 'Escape') onCancel?.(); };
+    window.addEventListener('keydown',dismiss,true);
+    return () => window.removeEventListener('keydown',dismiss,true);
+  }, [inline,busy,onCancel]);
+
   if (inline) {
     return (
-      <section className="w-full min-w-0 overflow-hidden rounded-2xl border border-[#B88746]/60 bg-[#F7F1E6] shadow-sm" aria-labelledby="perspective-cropper-title">
+      <section className="w-full min-w-0 overflow-hidden rounded-2xl border border-[#B88746]/60 bg-[#F7F1E6] shadow-sm" aria-labelledby="perspective-cropper-title" onClick={event=>{if (!busy && event.target===event.currentTarget) onCancel?.();}}>
         {editorContent}
       </section>
     );

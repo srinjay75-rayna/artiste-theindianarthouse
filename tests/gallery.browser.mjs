@@ -9,13 +9,20 @@ import { readFile } from 'node:fs/promises';
 const artist = { id: 'a', artist_name: 'Test painter', creator_role: 'Painter', is_approved: true };
 const painting = { id: 'p', artist_id: 'a', artist_name: artist.artist_name, title: 'Fixture Painting', category: 'Painting',
   medium: 'Oil on canvas', artwork_width_in: 24, artwork_height_in: 12, price: 10000, is_approved: true,
-  image_url: 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="240" height="120"><rect width="240" height="120" fill="blue"/></svg>') };
+  image_url: 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="320" height="200"><rect width="320" height="200" fill="white"/><rect x="32" y="32" width="256" height="136" fill="black"/><rect x="40" y="40" width="240" height="120" fill="blue"/></svg>') };
+const photographer={...artist,id:'b',creator_role:'Photographer',artist_name:'Test photographer'};
+const photograph={...painting,id:'f0000000-1111-2222-3333-444444444444',artist_id:'b',artist_name:photographer.artist_name,
+  title:'Fixture photograph',category:'Photography',medium:'Photography',stock_quantity:65,photo_aspect_ratio:'3:2'};
 const api = createServer((req,res) => {
   const path = req.url.split('?')[0].split('/').pop();
-  const fixtures = { paintings: [painting], artists: [artist], consume_api_rate_limit: {allowed:true}, orders: [{status:'Paid'}],
+  const fixtures = { paintings: [painting,photograph], artists: [artist,photographer],
+    photography_editions:[30,20,10,5].map((edition_limit,i)=>({painting_id:photograph.id,grade:i+1,edition_limit,sold_count:0})), consume_api_rate_limit: {allowed:true}, orders: [{status:'Paid'}],
     certificates: [{issued_at:'2026-01-01',order_id:'internal',artwork_title:painting.title,artist_name:artist.artist_name,edition_total:1}] };
   res.setHeader('Content-Type','application/json');
-  res.end(JSON.stringify(fixtures[path] || []));
+  let rows=fixtures[path] || [];
+  const id=new URL(req.url,'http://localhost').searchParams.get('id');
+  if (['paintings','artists'].includes(path) && id?.startsWith('eq.') && Array.isArray(rows)) rows=rows.filter(row=>row.id===id.slice(3));
+  res.end(JSON.stringify(rows));
 });
 api.listen(0,'127.0.0.1');
 await once(api,'listening');
@@ -27,7 +34,7 @@ const server = spawn(process.execPath,['node_modules/next/dist/bin/next','start'
 let browser;
 try {
   browser = await chromium.launch({channel:'chrome',headless:true,args:['--enable-unsafe-swiftshader']});
-  const page = await browser.newPage();
+  const page = await browser.newPage({deviceScaleFactor:2.5});
   const errors = [];
   page.on('pageerror',e => errors.push(e.message));
   page.on('console',msg => { if(msg.text().includes('3D Painting')) console.log(msg.text()); });
@@ -58,12 +65,23 @@ try {
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth+1), 'overflow '+width);
   }
   await page.goto(host+'/collection?tab=paintings');
+  await page.waitForFunction(()=>document.querySelector('.art-card--painting .hung-face')?.style.transform.startsWith('matrix'));
   await page.locator('.art-card-media button').first().click();
   await page.getByText('Preview gold-sealed certificate').click();
   await page.locator('.seal-preview').waitFor();
   await page.locator('.modal-backdrop canvas').first().waitFor();
   const studio = page.locator('.modal-backdrop [data-studio3d="ready"]');
   await studio.waitFor();
+  await page.waitForFunction(()=>{const c=document.querySelector('[data-studio3d] canvas');return c?.width===Math.round(c?.parentElement.clientWidth*2.5);});
+  await page.getByText('Expand Full Stage').click();
+  await page.locator('[data-stage-expanded]').waitFor();
+  await page.keyboard.press('Escape');
+  await page.locator('[data-stage-expanded]').waitFor({state:'detached'});
+  await page.getByLabel('Add a slim profile',{exact:false}).check();
+  await page.getByText('Matte black',{exact:true}).click();
+  await studio.waitFor();
+  for(let i=0;i<4;i++) await page.getByLabel('Zoom in',{exact:true}).click();
+  await page.getByText('1.6\u00d7',{exact:true}).waitFor();
   await studio.press('ArrowRight');
   await studio.press('Home');
   await page.getByText('True Size',{exact:true}).click();
@@ -73,6 +91,29 @@ try {
   await page.setViewportSize({width:390,height:844});
   await page.getByText(/View on Your Wall/).first().click();
   await page.getByText('Upload Wall Photo',{exact:true}).waitFor();
+  await page.keyboard.press('Escape');
+  await page.locator('[data-wall-preview]').waitFor({state:'detached'});
+  await page.locator('.modal-backdrop .cursor-zoom-in').first().click();
+  await page.getByLabel('Close full-screen artwork').waitFor();
+  await page.keyboard.press('Escape');
+  await page.getByLabel('Close full-screen artwork').waitFor({state:'detached'});
+  await page.getByLabel('Close details').waitFor();
+  await page.mouse.click(2,2);
+  await page.getByLabel('Close details').waitFor({state:'detached'});
+  await page.goto(host+'/collection?tab=photography');
+  await page.locator('.art-card--photography .art-card-media button').first().click();
+  await page.getByText('Build Your Photography Edition').waitFor();
+  const pricing=await page.request.get(host+'/api/photography/prices?paintingId='+photograph.id);
+  assert.equal(pricing.status(),200);
+  const editions=await page.request.get(host+'/api/photography/editions?paintingId='+photograph.id);
+  assert.equal(editions.status(),200);
+  assert.deepEqual((await editions.json()).editions.slice(0,4).map(row=>row.edition_limit),[30,20,10,5]);
+  await page.getByText(/View on Your Wall/).first().click();
+  await page.locator('[data-wall-preview]').waitFor();
+  await page.mouse.click(2,2);
+  await page.locator('[data-wall-preview]').waitFor({state:'detached'});
+  await page.keyboard.press('Escape');
+  await page.locator('.modal-backdrop').waitFor({state:'detached'});
   const source = await readFile('lib/artwork-straighten.js','utf8');
   await page.evaluate(async code => {
     const mod = await import(URL.createObjectURL(new Blob([code], {type:'text/javascript'})));

@@ -12,7 +12,7 @@ import SegmentedToggle from '@/components/SegmentedToggle';
  *
  * Artwork integrity: facing the viewer straight on, the artwork face is drawn
  * with a lighting multiplier of exactly 1.0, so the uploaded pixels are shown
- * unaltered. Relief, varnish and glass light appear only as the piece turns.
+ * unaltered. Lighting is confined to the physical support and frame.
  */
 
 const DEG = Math.PI / 180;
@@ -27,9 +27,9 @@ const LIGHT = normalize([-0.42, 0.56, 0.72]);
 const MATERIAL = { ART: 0, WRAP: 1, BOARD: 2, SHEET_EDGE: 3, MAT: 4, BEVEL: 5, FRAME: 6, GAP: 7, PLAIN: 8 };
 
 const FRAME_FINISHES = {
-  walnut: { label: 'Walnut', kind: 0, color: [0.36, 0.225, 0.135] },
-  brass: { label: 'Brass', kind: 1, color: [0.73, 0.57, 0.31] },
-  ebony: { label: 'Ebony', kind: 2, color: [0.085, 0.078, 0.074] },
+  walnut: { label: 'Natural wood', kind: 0, color: [0.36, 0.225, 0.135] },
+  brass: { label: 'Brushed brass', kind: 1, color: [0.73, 0.57, 0.31] },
+  ebony: { label: 'Matte black', kind: 2, color: [0.085, 0.078, 0.074] },
 };
 
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
@@ -138,7 +138,7 @@ function buildScene({ presentation, fit, depthIn, matIn, mouldingIn }) {
   const longest = Math.max(fit.width, fit.height);
 
   if (presentation === 'paper') {
-    const margin = clamp(longest * 0.13, 0.9, 4);
+    const margin = clamp(longest * 0.018, 0.12, 0.48);
     const lift = clamp(longest * 0.028, 0.25, 0.8);
     const boardW = halfW + margin;
     const boardH = halfH + margin;
@@ -170,13 +170,10 @@ function buildScene({ presentation, fit, depthIn, matIn, mouldingIn }) {
       edgeW += matEdge;
       edgeH += matEdge;
     }
-    // Moulding cross-section: [distance outward, height]. Lip, cove, crown, outer edge.
+    // Moulding cross-section: [distance outward, height]. Flat face with a narrow bevel.
     const lip = surface + 0.28;
-    const crown = surface + 0.62 + moulding * 0.22;
     const profile = [
-      [0, surface], [0, lip], [0.05, lip + 0.05], [0.14, lip + 0.05], [0.2, lip - 0.02],
-      [0.34, lip + (crown - lip) * 0.45], [0.52, lip + (crown - lip) * 0.86], [0.7, crown],
-      [0.86, crown - 0.03], [0.96, crown - 0.13], [1, crown - 0.3], [1, -0.55],
+      [0, surface], [0, lip], [.06, lip+.03], [.94, lip+.03], [1, lip], [1, -.55],
     ].map(([across, z]) => [across * moulding, z]);
     const segmentNormal = (from, to) => normalize([-(to[1] - from[1]), to[0] - from[0]]);
     const segments = profile.slice(1).map((point, index) => segmentNormal(profile[index], point));
@@ -190,7 +187,7 @@ function buildScene({ presentation, fit, depthIn, matIn, mouldingIn }) {
       mesh.ring(
         [edgeW + fromOut, edgeH + fromOut, fromZ], [edgeW + toOut, edgeH + toOut, toZ],
         smooth(segments[index - 1]), smooth(segments[index + 1]),
-        [fromOut + (index === 0 ? -0.2 : 0), toOut + Math.max(0, crown - 0.3 - toZ)], MATERIAL.FRAME,
+        [fromOut + (index === 0 ? -0.2 : 0), toOut + Math.max(0, lip - toZ)], MATERIAL.FRAME,
       );
     }
     return {
@@ -199,7 +196,7 @@ function buildScene({ presentation, fit, depthIn, matIn, mouldingIn }) {
       back: -0.55,
       sheetLift: 0,
       matEdge: [edgeW, edgeH],
-      glass: [edgeW, edgeH, lip - 0.06],
+      glass: null,
     };
   }
 
@@ -238,14 +235,15 @@ const OBJECT_VERTEX = `
 `;
 
 const OBJECT_FRAGMENT = `${COMMON}
-  uniform vec4 uWindow; uniform sampler2D uArtwork; uniform vec2 uImageHalf; uniform vec2 uFaceHalf; uniform vec2 uMatEdge;
+  uniform mat3 uWindow; uniform sampler2D uArtwork; uniform vec2 uImageHalf; uniform vec2 uFaceHalf; uniform vec2 uMatEdge;
   uniform vec3 uFrameColor; uniform float uFrameKind; uniform float uTilt; uniform float uThreads; uniform float uIsPaper;
   uniform vec3 uLocalLight; uniform float uSheetLift; uniform float uCamera; uniform float uBack;
   varying vec3 vNormal; varying vec3 vWorld; varying vec3 vLocal; varying vec2 vUv; varying float vMaterial;
 
   vec3 artworkAt(vec2 inches) {
     vec2 uv = vec2(0.5) + vec2(inches.x, -inches.y) / (2.0 * uImageHalf);
-    vec4 pixel = texture2D(uArtwork, uWindow.xy + uWindow.zw * clamp(uv, 0.0, 1.0));
+    vec3 source = uWindow * vec3(clamp(uv, 0.0, 1.0), 1.0);
+    vec4 pixel = texture2D(uArtwork, source.xy / source.z);
     vec3 primed = vec3(0.957, 0.941, 0.906);
     vec2 inside = step(vec2(-0.006), uv) * step(uv, vec2(1.006));
     return mix(primed, pixel.rgb, pixel.a * inside.x * inside.y);
@@ -387,7 +385,7 @@ function createProgram(gl, vertexSource, fragmentSource) {
 /** Creates the renderer. Throws when WebGL is unavailable. */
 function createRenderer(canvas, image, fit, scene, isPaper, area) {
   const options = { alpha: false, antialias: true, depth: true, stencil: false, powerPreference: 'low-power' };
-  // WebGL 2 allows mip-maps for any photo size, so detail stays clean when small.
+  // Use the native texture without generating lower-resolution mip levels.
   const gl2 = canvas.getContext('webgl2', options);
   const gl = gl2 || canvas.getContext('webgl', options);
   if (!gl) throw new Error('WebGL is unavailable.');
@@ -444,8 +442,8 @@ function createRenderer(canvas, image, fit, scene, isPaper, area) {
     const aspect = width / height;
     const projection = [FOCAL / aspect, FOCAL];
     const fitScale = Math.min(
-      (0.82 * CAMERA_DISTANCE * aspect) / (FOCAL * scene.outer[0]),
-      (0.82 * CAMERA_DISTANCE) / (FOCAL * scene.outer[1]),
+      (0.89 * CAMERA_DISTANCE * aspect) / (FOCAL * scene.outer[0]),
+      (0.89 * CAMERA_DISTANCE) / (FOCAL * scene.outer[1]),
     );
     const scale = fitScale * zoom;
     const [cy, sy, cp, sp] = [Math.cos(yaw), Math.sin(yaw), Math.cos(pitch), Math.sin(pitch)];
@@ -491,7 +489,7 @@ function createRenderer(canvas, image, fit, scene, isPaper, area) {
     gl.depthFunc(gl.LEQUAL);
     shared(object);
     gl.uniform1i(object.at('uArtwork'), 0);
-    gl.uniform4f(object.at('uWindow'), area.x, area.y, area.w, area.h);
+    gl.uniformMatrix3fv(object.at('uWindow'), false, area.matrix || [area.w,0,0,0,area.h,0,area.x,area.y,1]);
     gl.uniform2f(object.at('uImageHalf'), fit.imageWidth / 2, fit.imageHeight / 2);
     gl.uniform2fv(object.at('uMatEdge'), scene.matEdge || [1, 1]);
     gl.uniform3fv(object.at('uFrameColor'), frame.color);
@@ -635,7 +633,7 @@ export default function Interactive3DPaintingViewer({
     const wake = () => { if (!request && !cancelled) request = requestAnimationFrame(tick); };
 
     const resize = () => {
-      const ratio = Math.min(2, window.devicePixelRatio || 1);
+      const ratio = Math.min(window.devicePixelRatio || 1, 3);
       const width = Math.max(1, Math.round(host.clientWidth * ratio));
       const height = Math.max(1, Math.round(host.clientHeight * ratio));
       if (canvas.width !== width || canvas.height !== height) {
@@ -650,16 +648,17 @@ export default function Interactive3DPaintingViewer({
 
     loadImage(image).then(async (photo) => {
       if (cancelled) return;
-      const detected = cropBox || await legacyBox(image, photo, widthIn, heightIn);
+      const detected = cropBox?.version ? cropBox : await legacyBox(image, photo) || cropBox;
       if (cancelled) return;
       const area = paintingWindow(photo, detected, widthIn, heightIn);
-      const fit = fitArtwork(widthIn, heightIn, photo.naturalWidth * area.w / (photo.naturalHeight * area.h));
+      const fit = fitArtwork(widthIn, heightIn, area.ratio || photo.naturalWidth * area.w / (photo.naturalHeight * area.h));
       const scene = buildScene({ presentation, fit, depthIn, matIn, mouldingIn });
       host.replaceChildren(canvas);
       resize();
       renderer = createRenderer(canvas, photo, fit, scene, presentation === 'paper', area);
       observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(resize);
       observer?.observe(host);
+      window.addEventListener('resize',resize);
       wakeRef.current = wake;
       Object.assign(motion, { yaw: 0, pitch: 0, yawSpeed: 0, pitchSpeed: 0, homing: false, intro: reduceMotion ? null : 0 });
       setStatus('ready');
@@ -673,6 +672,7 @@ export default function Interactive3DPaintingViewer({
       cancelled = true;
       if (request) cancelAnimationFrame(request);
       observer?.disconnect();
+      window.removeEventListener('resize',resize);
       wakeRef.current = () => {};
       pointersRef.current.clear();
       pinchRef.current = null;
@@ -795,7 +795,7 @@ export default function Interactive3DPaintingViewer({
             role="group"
             aria-roledescription="3D artwork viewer"
             aria-label={`${title} in 3D. Drag or use the arrow keys to rotate, plus and minus to zoom, Home to reset.`}
-            className="h-[340px] w-full cursor-grab active:cursor-grabbing sm:h-[420px]"
+            className="inspection-stage w-full cursor-grab active:cursor-grabbing"
             style={{ touchAction: 'none', WebkitTouchCallout: 'none' }}
             onPointerDown={onPointerDown}
             onPointerMove={onPointerMove}

@@ -293,6 +293,7 @@ export async function POST(request) {
       framed_image_url: framedStatus === 'Framed' ? galleryImages[1] : null,
       framed_storage_path: framedStatus === 'Framed' ? masterPaths[1] : null,
       certificate_id: photographerStudio ? `ART-COA-${crypto.randomUUID().replaceAll('-', '').slice(0, 12).toUpperCase()}` : null,
+      ...(!photographerStudio && body.approved_crop === true ? {clean_crop_box:{version:2,manual:true,xmin:0,ymin:0,xmax:1000,ymax:1000}} : {}),
       category, ...numeric, image_url: galleryImages[0], stock_quantity: stockQuantity,
       high_res_storage_path: masterPaths[0], master_storage_paths: masterPaths,
       edition_details: photographerStudio ? 'Limited edition · Grades I–IV · 30 / 20 / 10 / 5 copies' : editionDetails,
@@ -316,7 +317,7 @@ export async function POST(request) {
       const { error: activateError } = await supabase.from('artists').update({ is_approved: true, approved: true }).eq('id', artist.id).eq('is_suspended', false);
       if (activateError) throw activateError;
     }
-    if (!photographerStudio) {
+    if (!photographerStudio && !data.clean_crop_box?.manual) {
       after(async () => {
         try { await detectAndSaveCleanCropBox(supabase, data.id, data.image_url); }
         catch (cropError) { console.error(`Automatic raw-painting isolation failed for ${data.id}:`, cropError?.message || cropError); }

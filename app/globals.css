@@ -406,3 +406,44 @@ body.artwork-open .rayna-launcher-row { visibility: hidden; }
 @media (prefers-reduced-motion:reduce) {
   .hung-piece,.art-card-image,.portrait-card { transform:none !important; transition:none !important; }
 }
+
+#collector-inspection { scroll-margin-top:1.5rem; }
+.upload-drop { padding:1.25rem; background:#fcfaf4; border:1px dashed #b29060; border-radius:16px; cursor:pointer; }
+.upload-drop:is(:focus-within,:hover) { background:#f0eadb; border-color:#446451; }
+.inspection-stage { height:clamp(345px,56dvh,720px); }
+[data-stage-expanded] .inspection-stage { height:clamp(340px,63dvh,980px); }
+.seal-preview { aspect-ratio:148/210; max-width:22rem; margin-inline:auto; display:flex; flex-direction:column; justify-content:center; gap:.35rem; }
+.passing-gallery { mask-image:linear-gradient(90deg,transparent,#000 10% 90%,transparent); }
+@keyframes gallery-pass { to { transform:translateX(-50%); } }
+@keyframes gallery-air { to { transform:translate3d(6%,-12%,0); opacity:.52; } }
+@keyframes gallery-progress { from { scale:0 1; } to { scale:1 1; } }
+@keyframes gallery-drawer { from { transform:translateX(75px); opacity:.3; } }
+@keyframes gallery-fade { from { opacity:0; } }
+@keyframes gallery-lift { from { translate:0 22px; opacity:.35; } }
+@media screen and (prefers-reduced-motion:no-preference) {
+  main,[role=tabpanel],.seal-preview,[aria-modal=true],.modal-backdrop { animation:gallery-fade .32s ease-out; }
+  .room-arrival,[data-stage-expanded]>div { animation:house-arrive .44s cubic-bezier(.2,.72,.22,1); }
+  .modal-backdrop + aside { animation:gallery-drawer .42s cubic-bezier(.2,.8,.2,1); }
+  :is([role=radio],[role=tab],.artist-invite) { transition:color .3s,background-color .3s,box-shadow .3s,transform .45s; }
+  .passing-gallery>div { animation:gallery-pass 68s linear infinite; }
+  .passing-gallery:hover>div { animation-play-state:paused; }
+  #top::before { content:''; position:absolute; inset:6% 0; pointer-events:none;
+    background:radial-gradient(circle,#b68135aa 1px,transparent 2px) 0 0/137px 109px,
+      radial-gradient(circle,#dec698 1px,transparent 2px) 23px 7px/213px 151px,
+      radial-gradient(ellipse at 45% 65%,#e7c48440,transparent 55%);
+    animation:gallery-air 12s ease-in-out infinite alternate; }
+  .art-card,.portrait-card { position:relative; }
+  :is(.art-card,.portrait-card,.artist-invite)::after { content:''; position:absolute; inset:0; pointer-events:none;
+    border-radius:inherit; padding:2px; opacity:0; transition:opacity .35s;
+    background:radial-gradient(ellipse at var(--glint,50%) 0,#f9e0a4,#b98740 22%,transparent 60%);
+    mask:linear-gradient(black 0 0) content-box,linear-gradient(black 0 0); mask-composite:exclude; }
+  :is(.art-card,.portrait-card,.artist-invite):hover::after { opacity:1; }
+  .art-card:hover { transform:perspective(1100px) translateY(-5px) rotateX(var(--lift,0deg)) rotateY(var(--turn,0deg)); }
+  .artist-invite:hover { transform:perspective(1600px) rotateX(calc(var(--lift,0deg)*.4)) rotateY(calc(var(--turn,0deg)*.4)); }
+  @supports (animation-timeline:scroll()) {
+    body:has(main)::after { content:''; position:fixed; inset:0 0 auto; height:2px; z-index:49; pointer-events:none;
+      background:linear-gradient(90deg,#997036,#d6ab63); transform-origin:left; animation:gallery-progress linear both; animation-timeline:scroll(root); }
+    main>section:not(#top),main>div>section,#collection a.group { animation:gallery-lift linear backwards; animation-timeline:view(); animation-range:entry 0% entry 20%; }
+    #top>div:nth-child(2)>div.rounded-full { animation:gallery-air linear both; animation-timeline:view(); }
+  }
+}

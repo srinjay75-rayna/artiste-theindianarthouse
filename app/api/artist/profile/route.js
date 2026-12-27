@@ -241,7 +241,7 @@ export async function POST(request) {
       pickup_locality: photographer ? (existing?.pickup_locality || '') : pickupLocality,
       pickup_pincode: photographer ? (existing?.pickup_pincode || '') : pickupPincode,
       pickup_location: photographer ? (existing?.pickup_location || process.env.SHIPROCKET_PICKUP_LOCATION || 'Primary') : pickupLocation,
-      ...(isArtOAdda ? { organization_name: ART_O_ADDA_NAME, organization_owner_name: ART_O_ADDA_OWNER, commission_rate: 0.30, organization_commission_rate: 0.15 } : {}),
+      ...(isArtOAdda ? { is_founding_artist:false, organization_name: ART_O_ADDA_NAME, organization_owner_name: ART_O_ADDA_OWNER, commission_rate: 0.30, organization_commission_rate: 0.15 } : {}),
       is_suspended: Boolean(existing?.is_suspended),
       // Art O Adda collective members are activated immediately; solo creators retain existing approval logic.
       approved: !existing?.is_suspended,

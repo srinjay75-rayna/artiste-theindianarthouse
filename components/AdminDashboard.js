@@ -1,4 +1,5 @@
 "use client";
+import HostIsolation from './HostIsolation';
 import { useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { ArrowLeft, CheckCircle2, Download, RefreshCw, ShieldCheck, Trash2, UserRound, Wallet, XCircle, FileText, Plus, Printer, X } from 'lucide-react';
@@ -9,6 +10,7 @@ import ArtworkProfitOverride from '@/components/ArtworkProfitOverride';
 import HostOrderEmailsPanel from '@/components/HostOrderEmailsPanel';
 import HostWeeklyJournalPanel from '@/components/HostWeeklyJournalPanel';
 import SegmentedToggle from '@/components/SegmentedToggle';
+import {commissionTerms, splitSale} from '@/lib/commission';
 import { payoutEligibleAt } from '@/lib/payout-hold';
 import { hostFetch } from '@/lib/host-fetch';
 
@@ -89,7 +91,6 @@ function isShiprocketCancelled(shipment = {}) {
 }
 
 const roleName = (value) => value === 'Photographer' ? 'Photographer' : 'Artist';
-const roleRate = (_value, isFoundingArtist = false) => isFoundingArtist ? 0.20 : 0.25;
 const csv = (value) => `"${String(value ?? '').replaceAll('"', '""')}"`;
 
 const payoutIsEligible = (row) => Date.now() >= payoutEligibleAt(row);
@@ -138,6 +139,7 @@ const LEGACY_AGREEMENT_TEXTS = {
 };
 
 function applicationAgreementText(application, key) {
+  if (application?.agreement_texts?.[key]) return application.agreement_texts[key];
   if (key === 'commission_and_payout' && application?.creator_role === 'Photographer') return 'I agree to Artiste™’s published grade-based artist fee and understand payout is released 72 hours after courier delivery is marked Delivered.';
   return application?.agreement_texts?.[key] || (application?.agreements?.[key] ? LEGACY_AGREEMENT_TEXTS[key] : 'Consent text not recorded');
 }
@@ -157,7 +159,7 @@ function makeAccountsLedger(payouts, orders, artists) {
     const courierCost = shipmentMatches.reduce((total, shipment) => total + Number(shipment.shipping_amount || 0), 0) ||
       ((orderPayoutCount(payouts, row.order_id) === 1) ? Number(order.courier_cost || 0) : 0);
     const isPhotographer = creatorRole === 'Photographer';
-    const commissionRate = isPhotographer ? 0 : Number(row.commission_rate ?? roleRate(creatorRole, creator.is_founding_artist));
+    const commissionRate = Number(row.commission_rate ?? (isPhotographer ? 0 : commissionTerms(creator).rate));
     const photographyPayoutFallback = matchedItems.reduce((sum, item) => sum + Number(item.artist_payout ?? item.photography_artist_fee ?? 0), 0);
     return {
       ...row,
@@ -165,7 +167,7 @@ function makeAccountsLedger(payouts, orders, artists) {
       creator,
       creator_role: creatorRole,
       commission_rate: commissionRate,
-      platform_fee: isPhotographer ? 0 : Number(row.platform_fee ?? (Number(row.gross_amount || 0) * commissionRate)),
+      platform_fee: Number(row.platform_fee ?? (Number(row.gross_amount || 0) * commissionRate - Number(row.organization_fee || 0))),
       artist_payout: Number(row.artist_payout ?? (isPhotographer ? photographyPayoutFallback : Number(row.gross_amount || 0) * (1 - commissionRate))),
       order_date: order.paid_at || order.created_at || row.created_at,
       item_title: matchedItems.map((item) => item.title || item.painting_title).filter(Boolean).join(', ') || 'Artwork',
@@ -455,7 +457,7 @@ export default function AdminDashboard() {
 
   const accountsLedger = makeAccountsLedger(payouts, orders, artists);
   const accountingVoucherRows = makeAccountingVoucherRows(accountingEntries);
-  const foundingSlotsFilled = artists.filter((artist) => Boolean(artist.is_founding_artist)).length;
+  const foundingSlotsFilled = artists.filter(artist=>commissionTerms(artist).founder).length;
   const paintingArtists = artists.filter((artist) => artist.creator_role !== 'Photographer');
   const collectivePainters = paintingArtists.filter((artist) => String(artist.organization_name || '').trim() === 'Art O Adda').length;
   const independentPainters = paintingArtists.filter((artist) => String(artist.organization_name || '').trim() !== 'Art O Adda');
@@ -495,11 +497,11 @@ export default function AdminDashboard() {
   const weeklyMentorOwed = weeklyMentorRows.reduce((sum, row) => sum + Number(row.organization_fee || 0), 0);
   const weeklyMentorPaid = weeklyMentorRows.reduce((sum, row) => sum + (Number(row.organization_paid_amount || 0) || (String(row.organization_payout_status || '').toLowerCase() === 'paid' ? Number(row.organization_fee || 0) : 0)), 0);
   const weeklyPhotographyHostEarnings = weeklyOrders.reduce((sum, order) => sum + (Array.isArray(order.items) ? order.items.reduce((itemSum, item) => itemSum + Number(item.photography_host_profit || 0), 0) : 0), 0);
-  const weeklyArtisteNetEarnings = weeklyPayouts.reduce((sum, row) => sum + Number(row.platform_fee || 0), 0) + weeklyPhotographyHostEarnings;
+  const weeklyArtisteNetEarnings = weeklyPayouts.reduce((sum, row) => sum + (row.creator_role === "Photographer" ? 0 : Number(row.platform_fee || 0)), 0) + weeklyPhotographyHostEarnings;
 
   function downloadAccountsCsv() {
-    const headers = ['Order ID', 'Date', 'Item Title', 'Creator Name', 'Creator Role', 'Gross Sale INR', 'Courier Cost INR', 'Platform Commission INR', 'Commission Rate', 'Net Creator Payout INR', 'Payout Status'];
-    const rows = accountsLedger.map((row) => [row.order_ref || row.order_id, row.order_date, row.item_title, row.artist_name || row.creator?.artist_name, row.creator_role, row.gross_amount, row.courier_cost, row.platform_fee, row.creator_role === 'Photographer' ? 'Fixed Grade I–V artist payout' : `${((1 - row.commission_rate) * 100).toFixed(0)}% Painter share`, row.artist_payout, row.payout_status || 'Pending']);
+    const headers = ['Order ID', 'Date', 'Item Title', 'Creator Name', 'Creator Role', 'Gross Sale INR', 'Courier Cost INR', 'Platform Commission INR', 'Mentor INR', 'Artist Share', 'Net Creator Payout INR', 'Payout Status'];
+    const rows = accountsLedger.map((row) => [row.order_ref || row.order_id, row.order_date, row.item_title, row.artist_name || row.creator?.artist_name, row.creator_role, row.gross_amount, row.courier_cost, row.platform_fee, row.organization_fee || 0, row.creator_role === 'Photographer' ? (row.commission_rate ? '75% Photographer share' : 'Legacy grade fee') : `${((1 - row.commission_rate) * 100).toFixed(0)}% Painter share`, row.artist_payout, row.payout_status || 'Pending']);
     const content = [headers, ...rows].map((line) => line.map(csv).join(',')).join('\r\n');
     const blob = new Blob([`\uFEFF${content}`], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
@@ -785,8 +787,8 @@ export default function AdminDashboard() {
   const paintingProfitContext = (painting) => {
     const artist = artists.find((row) => String(row.id) === String(painting.artist_id));
     const baseArtistPrice = Number(painting.price || 0);
-    const commissionRate = Number(artist?.commission_rate ?? (artist?.is_founding_artist ? 0.20 : 0.25));
-    return { type: 'painting', baseArtistPrice, artistPayout: baseArtistPrice * (1 - commissionRate), vendorCost: 0, commissionRate, standardMarkup: 0 };
+    const commissionRate = commissionTerms(artist).rate;
+    return { type: 'painting', baseArtistPrice, artistPayout: splitSale(artist,baseArtistPrice).artist_payout, vendorCost: 0, commissionRate, standardMarkup: 0 };
   };
 
   const collectiveArtists = artists.filter((artist) => String(artist.organization_name || '') === 'Art O Adda');
@@ -801,7 +803,7 @@ export default function AdminDashboard() {
           <p className="text-[10px] font-bold uppercase tracking-widest text-clay">{roleName(a.creator_role)} · {a.creator_role === 'Photographer' ? 'Photography Studio' : 'Artist Studio'}</p>
           {String(a.organization_name || '') === 'Art O Adda' && <span className="mt-1 inline-flex rounded-full border border-[#B88746]/50 bg-[#F2E5D1] px-3 py-1 text-[9px] font-bold uppercase tracking-wider text-[#795629]">Art O Adda Collective · Kolkata</span>}
           <p className="text-xs text-muted">{a.city}, {a.state} · {a.is_suspended ? 'Suspended' : a.is_approved ? 'Active' : 'Completing setup'}</p>
-          <p className="mt-1 text-[10px] font-semibold uppercase tracking-wider text-clay">{a.creator_role === 'Photographer' ? 'Photographer · guaranteed Grade I–V fixed payouts' : String(a.organization_name || '').trim() === 'Art O Adda' ? 'Art O Adda Painter · 70% artist / 30% platform & collective' : (a.is_founding_artist ? 'Founding Painter · 80% artist / 20% platform' : 'Painter · 75% artist / 25% platform')}</p>
+          <p className="mt-1 text-[10px] font-semibold uppercase tracking-wider text-clay">{a.creator_role === 'Photographer' ? 'Photographer 75% / Artiste 25% excluding packing' : String(a.organization_name || '').trim() === 'Art O Adda' ? 'Art O Adda Painter · 70% artist / 15% mentor / 15% Artiste' : (a.is_founding_artist ? 'Founding Painter · 80% artist / 20% platform' : 'Painter · 75% artist / 25% platform')}</p>
           <p className="mt-2 text-sm">{a.bio}</p>
           <p className="mt-2 break-all text-xs text-muted">{a.email}</p>
         </div>
@@ -976,7 +978,7 @@ export default function AdminDashboard() {
                 </div>
                 <div className="rounded-2xl border border-[#B88746]/45 bg-[#F7F2E7] p-4">
                   <p className="eyebrow">Art O Adda Collective</p>
-                  <p className="mt-1 font-display text-2xl">70% Artist · 30% Combined</p>
+                  <p className="mt-1 font-display text-2xl">70% Artist / 15% Mentor / 15% Artiste</p>
                   <p className="mt-1 text-xs text-muted">{collectivePainters} collective Painter profile(s) · private internal 15% / 15% split</p>
                 </div>
               </div>
@@ -1016,6 +1018,7 @@ export default function AdminDashboard() {
                           <span className="pill">{stock > 1 ? `Stock: ${stock}` : stock === 1 ? 'Stock: 1' : 'Out of stock'}</span>
                           <span className="pill">{painting.is_approved ? 'Published' : 'Unpublished'}</span>
                         </div>
+                        {painting.image_url && <HostIsolation painting={painting} />}
                         <details className="group mt-3 border-t border-[#D5C5AA] pt-3">
                           <summary className="cursor-pointer list-none text-[10px] font-bold uppercase tracking-wider text-[#795629] marker:content-none">Open Details &amp; Controls <span className="float-right group-open:rotate-180">⌄</span></summary>
                           <div className="mt-3 space-y-3">
@@ -1152,7 +1155,7 @@ export default function AdminDashboard() {
                         <h4 className="font-display text-xl">{application.studio_name}</h4>
                         <p className="text-xs text-muted">{application.full_name} · {application.email} · {application.whatsapp_number}</p>
                         <p className="mt-1 text-xs text-muted">{application.city} – {application.pincode} · {application.instagram_handle ? `@${application.instagram_handle}` : 'Instagram not supplied'}</p>
-                        <p className="mt-2 text-xs">{application.creator_role === 'Photographer' ? 'Photographer · guaranteed Grade I–V fixed payout schedule' : `${application.approval_tier || (Number(application.commission_rate) === 0.2 ? '80/20' : '75/25')} Painter tier`} · {application.approved_at ? new Date(application.approved_at).toLocaleString('en-IN') : 'Approval timestamp unavailable'}</p>
+                        <p className="mt-2 text-xs">{application.creator_role === 'Photographer' ? 'Photographer 75% / Artiste 25% excluding packing' : `${application.approval_tier || (Number(application.commission_rate) === 0.2 ? '80/20' : '75/25')} Painter tier`} · {application.approved_at ? new Date(application.approved_at).toLocaleString('en-IN') : 'Approval timestamp unavailable'}</p>
                       </div>
                       <a className="action-btn inline-flex items-center gap-2" href={`/api/admin/artist-applications/${application.id}/pdf`}><FileText size={13}/> Download Approval PDF</a>
                     </div>
@@ -1231,9 +1234,9 @@ export default function AdminDashboard() {
                         )}
                         <p className="text-xs text-muted">
                           {orderPayouts.map((row) => row.creator_role === 'Photographer'
-                            ? 'Photographer · fixed grade payout'
+                            ? (Number(row.commission_rate) === .25 ? 'Photographer 75% / Artiste 25%' : 'Legacy edition fee')
                             : String(row.organization_name || '').trim() === 'Art O Adda'
-                              ? 'Art O Adda Painter · 70% artist / 30% platform & mentor'
+                              ? 'Art O Adda Painter · 70% artist / 15% mentor / 15% Artiste'
                               : `Painter · ${Math.round(Number(row.commission_rate ?? 0.25) * 100)}% platform allocation`
                           ).join(' · ') || 'No creator ledger'} · Payout: {o.payout_status || 'Pending'}
                         </p>
@@ -1381,10 +1384,10 @@ export default function AdminDashboard() {
                             <div key={row.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#eee6db] p-3 text-xs">
                               <div>
                                 <b>{row.artist_name} · {roleName(row.creator_role)}</b>
-                                <p>{money(row.gross_amount)} sale · {row.creator_role === 'Photographer' ? 'Fixed photography artist payout' : String(row.organization_name || '').trim() === 'Art O Adda' ? `${money(row.platform_fee)} Artiste™ platform fee · ${money(row.organization_fee)} mentor share` : `${money(row.platform_fee)} platform fee (${Math.round(Number(row.commission_rate ?? 0.25) * 100)}%)`} · {money(row.artist_payout)} net</p>
+                                <p>{money(row.gross_amount)} sale · {row.creator_role === 'Photographer' ? (Number(row.commission_rate) === .25 ? money(row.platform_fee)+' platform share (25%)' : 'Legacy edition fee') : String(row.organization_name || '').trim() === 'Art O Adda' ? `${money(row.platform_fee)} Artiste™ platform fee · ${money(row.organization_fee)} mentor share` : `${money(row.platform_fee)} platform fee (${Math.round(Number(row.commission_rate ?? 0.25) * 100)}%)`} · {money(row.artist_payout)} net</p>
                                 <p><span className={payoutRemaining(row) <= 0 ? 'inline-flex rounded-full bg-green-100 px-2.5 py-1 font-semibold text-green-800' : payoutAlreadyPaid(row) > 0 ? 'inline-flex rounded-full bg-amber-100 px-2.5 py-1 font-semibold text-amber-900' : 'inline-flex rounded-full bg-[#eee6db] px-2.5 py-1 text-muted'}>{payoutStatusLabel(row)}</span></p>
                                 <p className="text-[10px] text-muted">Paid: {money(payoutAlreadyPaid(row))} · Remaining: {money(payoutRemaining(row))}</p>
-                                <p className="text-[10px] text-muted">{row.payout_available_at ? `Standard 72-hour cycle ends ${new Date(row.payout_available_at).toLocaleString('en-IN')}` : 'Awaiting Delivered + 72 hours'}</p>
+                                <p className="text-[10px] text-muted">{Number.isFinite(payoutEligibleAt(row)) ? `Settlement available ${new Date(payoutEligibleAt(row)).toLocaleString('en-IN')}` : 'Awaiting Delivered + 72 hours'}</p>
                                 {row.payout_proof_signed_url && <a className="text-xs font-semibold text-clay underline" href={row.payout_proof_signed_url} target="_blank" rel="noreferrer">View Payment Proof</a>}
                               </div>
                               <div className="flex min-w-[220px] flex-col items-stretch gap-2">
@@ -1421,7 +1424,7 @@ export default function AdminDashboard() {
                         <td className="p-4">{row.order_ref}</td>
                         <td className="p-4 font-semibold">
                           {row.artist_name}
-                          <small className="block text-[10px] font-normal text-muted">{row.creator_role === 'Photographer' ? 'Photographer · fixed Grade I–V payout' : String(row.organization_name || '').trim() === 'Art O Adda' ? 'Art O Adda Painter · 70% artist / 30% platform & collective' : `Painter · ${Math.round(Number(row.commission_rate ?? 0.25) * 100)}% platform allocation`}</small>
+                          <small className="block text-[10px] font-normal text-muted">{row.creator_role === 'Photographer' ? (Number(row.commission_rate) === .25 ? 'Photographer 75% / Artiste 25%' : 'Legacy edition fee') : String(row.organization_name || '').trim() === 'Art O Adda' ? 'Art O Adda Painter · 70% artist / 15% mentor / 15% Artiste' : `Painter · ${Math.round(Number(row.commission_rate ?? 0.25) * 100)}% platform allocation`}</small>
                           {String(row.organization_name || '') === 'Art O Adda' && <small className="block text-[10px] font-semibold text-[#876239]">Art O Adda mentor 15% · {money(row.organization_fee)} · {row.organization_payout_status || 'Pending'} · received {money(row.organization_paid_amount)}</small>}
                           {String(row.organization_name || '') === 'Art O Adda' && row.organization_utr && <small className="block text-[10px] text-muted">Mentor UTR / note: {row.organization_utr}</small>}
                         </td>
@@ -1431,7 +1434,7 @@ export default function AdminDashboard() {
                         <td className="p-4">
                           <span className={payoutRemaining(row) <= 0 ? 'font-semibold text-green-800' : ''}>{payoutStatusLabel(row)}</span>
                           <small className="block text-[10px] text-muted">Paid {money(payoutAlreadyPaid(row))} · Pending {money(payoutRemaining(row))}</small>
-                          <small className="block text-[10px] text-muted">{row.payout_available_at ? `Standard 72-hour cycle ends ${new Date(row.payout_available_at).toLocaleString('en-IN')}` : 'Awaiting Delivered + 72 hours'}</small>
+                          <small className="block text-[10px] text-muted">{Number.isFinite(payoutEligibleAt(row)) ? `Settlement available ${new Date(payoutEligibleAt(row)).toLocaleString('en-IN')}` : 'Awaiting Delivered + 72 hours'}</small>
                           {row.payout_proof_signed_url && <a className="text-xs font-semibold text-clay underline" href={row.payout_proof_signed_url} target="_blank" rel="noreferrer">View Payment Proof</a>}
                         </td>
                         <td className="p-4">

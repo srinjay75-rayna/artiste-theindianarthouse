@@ -28,6 +28,13 @@ export default function ImageCropperModal({ file, shape = 'square', title = 'Adj
   const renderedWidth = imageSize.width * baseScale * zoom;
   const renderedHeight = imageSize.height * baseScale * zoom;
 
+  useEffect(() => {
+    if (!file) return;
+    const dismiss = event => { if (event.key === 'Escape') onCancel?.(); };
+    window.addEventListener('keydown',dismiss,true);
+    return () => window.removeEventListener('keydown',dismiss,true);
+  }, [file,onCancel]);
+
   function pointerDown(event) {
     event.preventDefault();
     event.currentTarget.setPointerCapture?.(event.pointerId);

@@ -1,5 +1,6 @@
 "use client";
 
+import { commissionAgreement } from '@/lib/commission';
 import { useEffect, useState } from 'react';
 import { lookupIndianPincode, normaliseIndianPhone } from '@/lib/india-address';
 import { ArrowUpRight, CheckCircle2, ClipboardList } from 'lucide-react';
@@ -9,13 +10,13 @@ import { compressImageForUpload, isPayloadTooLarge, PORTFOLIO_TOO_LARGE_MESSAGE 
 
 const painterAgreementItems = [
   ['original_work', 'I confirm that every submitted artwork is 100% original work created by me and that I hold the rights to sell it.'],
-  ['commission_and_payout', 'I agree to the applicable commission tier and understand payout is released 72 hours after courier delivery is marked Delivered.'],
+  ['commission_and_payout', ''],
   ['secure_packing', 'I agree to securely pack each sold artwork and make it ready for courier pickup within 72 hours of order confirmation.'],
   ['promotion_permission', 'I permit Artiste™ to use approved artwork photos and promotional / behind-the-scenes clips to market my work.'],
 ];
 const photographerAgreementItems = [
   ['original_work', 'I confirm that every submitted photograph is my original work and that I hold the rights to sell it.'],
-  ['commission_and_payout', 'I agree to Artiste™’s published grade-based artist fee and understand payout is released 72 hours after courier delivery is marked Delivered.'],
+  ['commission_and_payout', ''],
   ['secure_packing', 'I agree that Artiste™’s print-lab team will coordinate archival production, bespoke framing and insured dispatch, with Shiprocket pickup scheduled within 72 hours of order finalisation.'],
   ['promotion_permission', 'I permit Artiste™ to use approved photograph previews and promotional material to market my editions.'],
 ];
@@ -34,8 +35,9 @@ export default function FoundingArtistApplication({ application = null, discipli
   const photographer = discipline === 'Photographer';
   const status = String(application?.status || application?.application_status || '').trim().toLowerCase().replaceAll(' ', '_');
   const locked = submitted || ['pending', 'submitted', 'under_review', 'approved'].includes(status);
-  const agreementItems = photographer ? photographerAgreementItems : painterAgreementItems;
-  const statusLabel = status === 'approved' ? 'Founding Artist Approved' : 'Application Submitted — Under Review';
+  const agreementItems = (photographer ? photographerAgreementItems : painterAgreementItems).map(([key,text]) =>
+    [key,key === 'commission_and_payout' ? commissionAgreement(photographer,organizationName === 'Art O Adda') : text]);
+  const statusLabel = status === 'approved' ? 'Application approved' : 'Application Submitted — Under Review';
   const allAgreementsAccepted = agreementItems.every(([key]) => agreements[key] === true);
   function update(key, value) { setValues((current) => ({ ...current, [key]: value })); }
 
@@ -157,8 +159,8 @@ export default function FoundingArtistApplication({ application = null, discipli
 
   return <section className="mt-8 rounded-3xl border border-[#D5C5AA] bg-[#F9F4EA] p-6 shadow-soft md:p-8">
     <p className="eyebrow flex items-center gap-2"><ClipboardList size={14}/> Founding Artist application</p>
-    <h2 className="mt-2 font-display text-3xl">{organizationName === 'Art O Adda' ? 'Join the Art O Adda Collective.' : photographer ? 'Apply to become a Founding Photographer.' : 'Apply to become a Founding Artist.'}</h2>
-    <p className="mt-2 max-w-2xl text-xs leading-6 text-muted">{organizationName === 'Art O Adda' ? 'Submit your profile and portfolio for the Art O Adda collective. Approved collective artists receive the 70% Artist / 15% Art O Adda / 15% Artiste™ allocation.' : photographer ? 'Submit your photographer profile, a short practice statement and 3–5 portfolio photographs. Your four collector edition sizes and grade-based artist fees are managed through the Artiste™ print programme.' : 'Submit your profile, a short bio and 3–5 portfolio photos. Bank details can be added later.'}</p>
+    <h2 className="mt-2 font-display text-3xl">{organizationName === 'Art O Adda' ? 'Join the Art O Adda Collective.' : photographer ? 'Apply as a photographer.' : 'Apply as a painter.'}</h2>
+    <p className="mt-2 max-w-2xl text-xs leading-6 text-muted">{organizationName === 'Art O Adda' ? 'Submit your profile and portfolio for the Art O Adda collective. Approved collective artists receive the 70% Artist / 15% Art O Adda / 15% Artiste™ allocation.' : photographer ? 'Submit your photographer profile, a short practice statement and 3–5 portfolio photographs. Your editions are managed through the Artiste™ print programme.' : 'Submit your profile, a short bio and 3–5 portfolio photos. Bank details can be added later.'}</p>
     {locked ? <div className="mt-6 flex items-center gap-3 rounded-2xl border border-[#c8a879] bg-[#f2e8d8] p-4"><CheckCircle2 size={20} className="shrink-0 text-[#98703f]"/><div><p className="text-xs font-bold text-[#5c472e]">{status === 'approved' ? statusLabel : statusLabel}</p><p className="mt-1 text-[10px] leading-5 text-[#7b6956]">Your Founding Artist application is locked. Duplicate submissions are disabled.</p></div></div> : <form onSubmit={submit} className="mt-6 grid gap-5">
       <fieldset className="grid gap-3 md:grid-cols-2"><legend className="mb-2 text-sm font-semibold">1. Full Name &amp; Artist / Studio Name</legend>
         <label className="label">Full name<input className="field mt-1" required value={values.full_name} onChange={(e) => update('full_name', e.target.value)}/></label>

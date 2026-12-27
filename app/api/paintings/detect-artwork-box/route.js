@@ -24,7 +24,14 @@ export async function POST(request) {
     const paintingId = String(body?.paintingId || '').trim();
     const imageUrl = String(body?.imageUrl || '').trim();
     if (paintingId) {
-      const cleanCropBox = await detectAndSaveCleanCropBox(supabase, paintingId, imageUrl);
+      let manual;
+      if (body.bounds) {
+        const {xmin,ymin,xmax,ymax} = body.bounds;
+        if (!imageUrl || ![xmin,ymin,xmax,ymax].every(n=>Number.isInteger(n) && n>=0 && n<=1000)
+          || xmax-xmin<50 || ymax-ymin<50) throw new Error('Invalid crop bounds.');
+        manual = {xmin,ymin,xmax,ymax,version:2,manual:true};
+      }
+      const cleanCropBox = await detectAndSaveCleanCropBox(supabase, paintingId, imageUrl, {manual, retry:body.retry === true});
       return NextResponse.json({ ok: true, paintingId, clean_crop_box: cleanCropBox });
     }
     if (!imageUrl || !isTrustedImageUrl(imageUrl)) {
@@ -33,6 +40,6 @@ export async function POST(request) {
     const cleanCropBox = await detectArtworkBoundingBox(imageUrl);
     return NextResponse.json({ ok: true, clean_crop_box: cleanCropBox });
   } catch (error) {
-    return NextResponse.json({ error: error?.message || 'AI artwork isolation failed.' }, { status: 400 });
+    return NextResponse.json({ error: error?.message || 'Local artwork isolation failed.' }, { status: 400 });
   }
 }

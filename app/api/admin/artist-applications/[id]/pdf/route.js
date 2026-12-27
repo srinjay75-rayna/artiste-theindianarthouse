@@ -115,7 +115,7 @@ export async function GET(request, { params }) {
       `City / PIN: ${application.city} / ${application.pincode}`,
       `Creator discipline: ${isPhotographer ? 'Fine-Art Photographer' : 'Painter'}`,
       ...(isPhotographer
-        ? ['Payout schedule: Guaranteed fixed Grade I–V photography artist payouts, based on the approved Grade I Artist Fee.']
+        ? ['Photography terms as recorded in the accepted consent below.']
         : [
             `Approval tier: ${application.approval_tier || (Number(application.commission_rate) === 0.20 ? '80/20' : '75/25')}`,
             `Artist share: ${Math.round((1 - Number(application.commission_rate ?? 0.25)) * 100)}%`,
@@ -131,7 +131,7 @@ export async function GET(request, { params }) {
       '',
       'ACCEPTED CONSENT AGREEMENTS',
       ...['original_work', 'commission_and_payout', 'secure_packing', 'promotion_permission'].flatMap((key, index) => {
-        const consent = key === 'commission_and_payout' && isPhotographer
+        const consent = key === 'commission_and_payout' && isPhotographer && typeof agreements[key] !== 'string'
           ? 'I understand that my Fine-Art Photography earnings are paid according to the guaranteed Grade I–V fixed artist payout schedule shown in my Photographer Studio.'
           : (typeof agreements[key] === 'string' && agreements[key]
             ? agreements[key]

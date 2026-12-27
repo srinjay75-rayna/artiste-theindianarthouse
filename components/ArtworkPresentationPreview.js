@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from 'react';
 import dynamic from 'next/dynamic';
 import FrameVisualizer from '@/components/FrameVisualizer';
 
@@ -47,27 +48,28 @@ function resolveSurface({ mode, medium, deliveryFormat }) {
 }
 
 export default function ArtworkPresentationPreview({ image, title, dimensions, mode = 'unframed', frameFinish = null, presentationFormat = '', isOriginalPainting = false, cleanCropBox = null, medium = '', deliveryFormat = '', frameOuterSize = '' }) {
+  const [profile,setProfile] = useState(false);
   if (!image) return null;
   const size = readDimensions(dimensions);
   const formats = { unframed: 'only_print', framed: 'print_1_frame', margin_2_frame_1: 'margin_2_frame', photograph: 'only_print' };
   // Keep the studio sample alongside the physical frame simulation.
   const separateFrame = Boolean(frameFinish?.image_url);
-  const surface = resolveSurface({ mode, medium, deliveryFormat });
+  const surface = resolveSurface({ mode: isOriginalPainting ? (profile ? 'frame_1' : 'unframed') : mode, medium, deliveryFormat });
   const piece = surface.presentation === 'paper' ? 'paper' : (surface.depthIn ?? 1.5) < 1 ? 'board' : 'canvas';
   const renderStudio = isOriginalPainting
     ? (fallback) => (
       <Interactive3DPaintingViewer
         image={image}
         cropBox={cleanCropBox}
-        frameFinish={frameFinish}
+        frameFinish={null}
         title={title}
         widthIn={size.width || null}
         heightIn={size.height || null}
         presentation={surface.presentation}
         depthIn={surface.depthIn ?? 1.5}
         matIn={surface.matIn ?? 2}
-        mouldingIn={surface.mouldingIn ?? 1}
-        surfaceLabel={surface.label}
+        mouldingIn={0.5}
+        surfaceLabel={profile ? "Slim gallery profile" : surface.label}
         fallback={fallback}
       />
     )
@@ -75,6 +77,10 @@ export default function ArtworkPresentationPreview({ image, title, dimensions, m
 
   return (
     <div className="mt-4">
+      {isOriginalPainting && <label className="flex items-center gap-2 text-xs font-semibold">
+        <input type="checkbox" checked={profile} onChange={event=>setProfile(event.target.checked)}/>
+        Add a slim profile in 3D (preview only)
+      </label>}
       <FrameVisualizer
         image={image}
         title={title}

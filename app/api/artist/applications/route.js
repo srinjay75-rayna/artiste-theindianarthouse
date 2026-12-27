@@ -1,3 +1,4 @@
+import { commissionAgreement } from '@/lib/commission';
 import { NextResponse } from 'next/server';
 import { requireServiceRole } from '@/lib/supabase';
 import { getUserFromRequest } from '@/lib/auth-server';
@@ -9,8 +10,8 @@ export const dynamic = 'force-dynamic';
 
 const PORTFOLIO_BUCKET = 'artist-portfolios';
 const AGREEMENT_TEXTS = {
+  commission_and_payout: commissionAgreement(false,false),
   original_work: 'I confirm that every submitted artwork is 100% original work created by me and that I hold the rights to sell it.',
-  commission_and_payout: 'I agree to the applicable commission tier: 80% Artist / 20% Platform for the first 10 approved Founding Artists, and 75% Artist / 25% Platform for every subsequent approved artist. I understand payout is released 72 hours after courier delivery is marked Delivered.',
   secure_packing: 'I agree to securely pack each sold artwork and make it ready for courier pickup within 72 hours of order confirmation.',
   promotion_permission: 'I permit Artiste™ to use approved artwork photos and promotional / behind-the-scenes clips to market my work.',
 };
@@ -136,10 +137,10 @@ export async function POST(request) {
     const photographer = artist.creator_role === 'Photographer';
     const agreementTexts = { ...AGREEMENT_TEXTS, ...(photographer ? {
       original_work: 'I confirm that every submitted photograph is my original work and that I hold the rights to sell it.',
-      commission_and_payout: 'I agree to Artiste™’s published grade-based artist fee, fulfilment and payout terms.',
       secure_packing: 'I agree that Artiste™’s print-lab team will coordinate archival production, bespoke framing and insured dispatch for collector editions.',
       promotion_permission: 'I permit Artiste™ to use approved photograph previews and promotional material to market my editions.',
     } : {}) };
+    agreementTexts.commission_and_payout = commissionAgreement(photographer,artOAddaApplication);
     const application = {
       artist_id: artist.id,
       user_id: user.id,
@@ -170,7 +171,7 @@ export async function POST(request) {
       whatsapp_number: `+91${whatsapp}`,
       phone: `+91${whatsapp}`,
       latest_application_id: savedApplication.id,
-      ...(artOAddaApplication ? { organization_name: 'Art O Adda', organization_owner_name: 'Sri Pranab Roy', commission_rate: 0.30, organization_commission_rate: 0.15 } : {}),
+      ...(artOAddaApplication ? { is_founding_artist:false, organization_name: 'Art O Adda', organization_owner_name: 'Sri Pranab Roy', commission_rate: 0.30, organization_commission_rate: 0.15 } : {}),
       updated_at: new Date().toISOString(),
     }).eq('id', artist.id);
     if (artistUpdateError) throw artistUpdateError;

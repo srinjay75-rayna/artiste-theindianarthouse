@@ -46,16 +46,17 @@ async function sendFoundingArtistWelcomeEmail({ email, fullName, studioName, app
   const recipientName = String(fullName || studioName || 'Artist').trim();
   const portalUrl = artistPortalUrl();
   const isPhotographer = creatorRole === 'Photographer';
-  const artistShare = approvalTier === '80/20' ? 80 : 75;
+  const artistShare = approvalTier === '70/15/15' ? 70 : approvalTier === '80/20' ? 80 : 75;
   const platformShare = 100 - artistShare;
-  const tierName = isPhotographer ? 'Founding Photographer' : (approvalTier === '80/20' ? 'Founding Artist' : 'Artiste™ Artist');
+  const tierName = isPhotographer ? 'Fine-Art Photographer' : (approvalTier === '80/20' ? 'Founding Artist' : 'Artiste™ Artist');
   const subject = isPhotographer ? 'Welcome to Artiste™ · Photographer Studio' : `Welcome to Artiste™ · ${artistShare}% Artist share`;
   const payoutText = isPhotographer
-    ? 'Your guaranteed Grade I–V photography payouts are shown in your Photographer Studio and are based on your approved Grade I Artist Fee.'
-    : `Your assigned tier is ${approvalTier}: ${artistShare}% Artist share and ${platformShare}% Platform commission.`;
-  const payoutHtml = isPhotographer
-    ? '<p>Your guaranteed <strong>Grade I–V photography payouts</strong> are shown in your Photographer Studio and are based on your approved Grade I Artist Fee.</p>'
-    : `<p>Your assigned tier is <strong>${approvalTier}</strong>: you receive <strong>${artistShare}% Artist share</strong>, with ${platformShare}% Platform commission.</p>`;
+    ? 'You receive 75% of the final edition price excluding packing. Artiste receives 25%.'
+    : (approvalTier === '70/15/15'
+      ? 'You receive 70%. Mentor Sri Pranab Roy and Artiste each receive 15%.'
+      : `You receive ${artistShare}% and Artiste receives ${platformShare}%.`)
+      + ' Your self-packing charge is reimbursed in full outside this split.';
+  const payoutHtml = `<p>${payoutText}</p>`;
   const text = `Dear ${recipientName},
 
 Your Artist application has been approved. Welcome to the Artiste™ journey.
@@ -143,7 +144,7 @@ export async function PATCH(request) {
     const { data: approvalResult, error: approvalError } = await supabase.rpc('artiste_approve_founding_application', {
       p_application_id: id,
     });
-    if (approvalError) throw new Error(`${approvalError.message}. Run the V17 section of database/schema.sql.`);
+    if (approvalError) throw new Error(`${approvalError.message}. Check schema-v61-commission-cohorts.sql.`);
 
     const { data: updatedArtist, error: artistError } = await supabase
       .from('artists')
@@ -160,9 +161,9 @@ export async function PATCH(request) {
       } catch {}
     }
 
-    const approvalTier = approvalResult?.approval_tier === '80/20' ? '80/20' : '75/25';
+    const approvalTier = approvalResult?.approval_tier || '75/25';
     const isPhotographer = updatedArtist.creator_role === 'Photographer';
-    const artistShare = approvalTier === '80/20' ? 80 : 75;
+    const artistShare = approvalTier === '70/15/15' ? 70 : approvalTier === '80/20' ? 80 : 75;
     let emailSent = false;
     let emailWarning = '';
     if (recipient) {
@@ -189,7 +190,7 @@ export async function PATCH(request) {
       ...(isPhotographer ? {} : { approvalTier }),
       emailSent,
       message: isPhotographer
-        ? (emailSent ? 'Approved as a Fine-Art Photographer. The Grade I–V fixed payout schedule is active, and a welcome email has been sent.' : `Approved as a Fine-Art Photographer. The Grade I–V fixed payout schedule is active. ${emailWarning}`)
+        ? (emailSent ? 'Approved as a Fine-Art Photographer. Your 75% share excludes packing, and a welcome email has been sent.' : `Approved as a Fine-Art Photographer. Your 75% share excludes packing. ${emailWarning}`)
         : (emailSent
           ? `Approved with ${approvalTier} tier (${artistShare}% Artist share). A welcome email has been sent.`
           : `Approved with ${approvalTier} tier (${artistShare}% Artist share). ${emailWarning}`),

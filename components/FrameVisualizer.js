@@ -103,6 +103,7 @@ export default function FrameVisualizer({
   const [previewScale, setPreviewScale] = useState(100);
   const [wallOffset, setWallOffset] = useState({ x: 0, y: 0 });
   const [dragOrigin, setDragOrigin] = useState(null);
+  const [expanded,setExpanded] = useState(false);
   const [museumChoice, setMuseumChoice] = useState(renderStudio ? 'studio3d' : 'limestone');
   const videoRef = useRef(null);
   const streamRef = useRef(null);
@@ -203,16 +204,16 @@ export default function FrameVisualizer({
   }
 
   useEffect(() => {
-    if (!open) return undefined;
+    if (!open && !expanded) return undefined;
     const previous = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
-    const onKeyDown = (event) => { if (event.key === 'Escape') closePreview(); };
-    window.addEventListener('keydown', onKeyDown);
+    const onKeyDown = (event) => { if (event.key === 'Escape' && !event.repeat) { if (open) closePreview(); else setExpanded(false); } };
+    window.addEventListener('keydown', onKeyDown,true);
     return () => {
       document.body.style.overflow = previous;
-      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keydown', onKeyDown,true);
     };
-  }, [open]);
+  }, [open,expanded]);
 
   useEffect(() => () => {
     cameraGenerationRef.current += 1;
@@ -250,7 +251,13 @@ export default function FrameVisualizer({
 
       {isOriginalPainting ? (
         <>
-          <p className="eyebrow mb-2">Viewing room ? Wall mood</p>
+          <div data-stage-expanded={expanded || undefined} className={expanded ? 'fixed inset-0 z-[115] grid place-items-center bg-black/75 p-2 md:p-5' : ''}
+            onClick={event=>{if (expanded && event.target===event.currentTarget) setExpanded(false);}}>
+          <div className={expanded ? 'w-full max-w-[1680px] max-h-[95dvh] overflow-auto rounded-2xl bg-[#F5EDDF] p-4' : ''}>
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <p className="eyebrow">Viewing room &middot; Wall mood</p>
+            <button type="button" className="rounded-full border border-[#B88746] px-4 py-2 text-xs font-semibold" aria-expanded={expanded} onClick={()=>setExpanded(!expanded)}>{expanded ? 'Close Full Stage' : 'Expand Full Stage'}</button>
+          </div>
           <SegmentedToggle
             as="choice"
             layout="grid"
@@ -264,9 +271,11 @@ export default function FrameVisualizer({
               ...MUSEUM_INTERIORS.map((interior) => ({ value: interior.key, label: interior.short })),
             ]}
           />
+          <div key={museumChoice} className="room-arrival">
           {museumChoice === 'studio3d' && renderStudio ? renderStudio(wallRoom)
             : canShowScale && museumChoice !== 'studio3d' ? <TrueScaleRoom mood={museumChoice} cropBox={cleanCropBox} image={image} title={title || 'This painting'} widthIn={Number(customWidth)} heightIn={Number(customHeight)} surface={surface} />
               : wallRoom}
+          </div></div></div>
         </>
       ) : (
         <div className="flex min-h-[220px] items-center justify-center overflow-hidden rounded-xl bg-[#FFFCF6] p-3 sm:min-h-[280px] sm:p-5">
@@ -284,7 +293,7 @@ export default function FrameVisualizer({
       <p className="mt-2 text-[10px] leading-5 text-[#766756]">{isOriginalPainting ? 'The same isolated, unaltered artwork is used in each room view. Upload a room photo or use the live camera to place it on your wall.' : 'Upload a room photo or use your device camera to position this artwork on your wall.'}</p>
 
       {open && (
-        <div className="fixed inset-0 z-[120] flex items-center justify-center bg-[#171412]/80 p-2 backdrop-blur-sm sm:p-5" role="dialog" aria-modal="true" aria-label="View artwork on your wall" onMouseDown={(event) => { if (event.target === event.currentTarget) closePreview(); }}>
+        <div className="fixed inset-0 z-[120] flex items-center justify-center bg-[#171412]/80 p-2 backdrop-blur-sm sm:p-5" role="dialog" aria-modal="true" data-wall-preview="" aria-label="View artwork on your wall" onMouseDown={(event) => { if (event.target === event.currentTarget) closePreview(); }}>
           <section className="flex max-h-[96dvh] w-full max-w-5xl flex-col overflow-hidden rounded-3xl border border-[#D5C5AA] bg-[#F9F4EA] shadow-2xl">
             <header className="flex items-start justify-between gap-3 border-b border-[#D5C5AA] px-4 py-4 sm:px-6">
               <div>
