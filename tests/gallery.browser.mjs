@@ -63,7 +63,27 @@ try {
   for(const width of [390,1280]) {
     await page.setViewportSize({width,height:850});
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth+1), 'overflow '+width);
+    assert.ok(await page.locator('.house-action').evaluateAll(actions =>
+      actions.every(action => action.scrollWidth <= action.clientWidth + 1)), 'button overflow '+width);
   }
+  await page.emulateMedia({reducedMotion:'no-preference'});
+  const frameAnimation = () => page.locator('.hero-frame').evaluate(el => getComputedStyle(el).animationName);
+  assert.equal(await frameAnimation(),'frame-sway');
+  const sunPosition = () => page.locator('.hero-sun').evaluate(el => getComputedStyle(el).transform);
+  const start = await sunPosition();
+  await page.waitForTimeout(450);
+  assert.notEqual(await sunPosition(), start);
+  await page.getByRole('button',{name:'Pause animations'}).click();
+  await page.waitForTimeout(100);
+  const paused = await sunPosition();
+  await page.waitForTimeout(250);
+  assert.equal(await sunPosition(), paused);
+  await page.getByRole('button',{name:'Play animations'}).click();
+  await page.emulateMedia({reducedMotion:'reduce'});
+  assert.equal(await frameAnimation(),'none');
+  await page.getByRole('button',{name:/surprise me/i}).click();
+  await page.getByRole('dialog',{name:/collection viewing room/i}).waitFor();
+  await page.emulateMedia({reducedMotion:'no-preference'});
   await page.goto(host+'/collection?tab=paintings');
   await page.waitForFunction(()=>document.querySelector('.art-card--painting .hung-face')?.style.transform.startsWith('matrix'));
   await page.locator('.art-card-media button').first().click();

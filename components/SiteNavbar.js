@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import {
-  CircleUserRound,
+  Pause, Play, CircleUserRound,
   Menu,
   ShoppingBag,
   Heart,
@@ -43,6 +43,22 @@ export default function SiteNavbar() {
   const pathname = usePathname();
   const router = useRouter();
 
+  const [paused, setPaused] = useState(false);
+  useEffect(() => {
+    try { setPaused(localStorage.getItem('artiste-motion') === 'paused'); } catch {}
+  }, []);
+  const motionControl = (
+    <button type="button" className="motion-toggle"
+      aria-label={paused ? 'Play animations' : 'Pause animations'}
+      title={paused ? 'Play animations' : 'Pause animations'}
+      onClick={() => {
+        setPaused(!paused);
+        try { localStorage.setItem('artiste-motion', paused ? 'playing' : 'paused'); } catch {}
+      }}>
+      {paused ? <Play size={15}/> : <Pause size={15}/>}
+      <span className="md:hidden">{paused ? 'Play animations' : 'Pause animations'}</span>
+    </button>
+  );
   const [identity, setIdentity] = useState(null);
   const [portalAccountType, setPortalAccountType] = useState('guest');
   const [portalSessionReady, setPortalSessionReady] = useState(false);
@@ -460,7 +476,7 @@ export default function SiteNavbar() {
   ========================================== */
 
   return (
-    <header className="site-navbar sticky top-0 z-50 border-b border-[#D5C5AA] shadow-[0_5px_22px_rgba(38,56,50,.045)]">
+    <header data-paused={paused} className="site-navbar sticky top-0 z-50 border-b border-[#D5C5AA] shadow-[0_5px_22px_rgba(38,56,50,.045)]">
 
       <div className="mx-auto flex min-h-[3.5rem] w-[92vw] max-w-none items-center justify-between gap-1 px-[max(8px,1.2vw)] sm:min-h-[4.5rem] sm:gap-3">
 
@@ -485,6 +501,7 @@ export default function SiteNavbar() {
         </nav>
 
         <div className="ml-auto flex shrink-0 items-center gap-1 sm:gap-3">
+          <div className="hidden md:block">{motionControl}</div>
 
           <button
             type="button"
@@ -520,11 +537,11 @@ export default function SiteNavbar() {
             <button
               type="button"
               onClick={openCart}
-              className="inline-flex h-9 w-9 items-center justify-center gap-1 rounded-full border border-[#C69249]/70 bg-[#F9F4EA] px-0 text-[9px] font-bold uppercase tracking-[.13em] text-[#18221D] transition-colors duration-200 hover:border-[#C69249] hover:text-[#C69249] sm:h-auto sm:w-auto sm:gap-2 sm:px-4 sm:py-2.5"
+              className="house-action nav-cart h-9 w-9 sm:h-auto sm:w-auto"
             >
               <ShoppingBag size={15} strokeWidth={1.8} />
               <span className="hidden sm:inline">Cart</span>
-              {cartCount > 0 && <span className="inline-flex min-w-5 h-5 items-center justify-center rounded-full bg-[#18221D] px-1.5 text-[10px] font-bold text-white">{cartCount}</span>}
+              {cartCount > 0 && <span className="inline-flex min-w-5 h-5 items-center justify-center rounded-full bg-[#F4CF8D] px-1.5 text-[10px] font-bold text-[#18221D]">{cartCount}</span>}
             </button>
           )}
 
@@ -727,6 +744,7 @@ export default function SiteNavbar() {
           aria-label="Mobile navigation"
         >
           <div className="mx-auto grid w-full max-w-none grid-cols-2 gap-1">
+            {motionControl}
 
             {navLinks.map((link) => (
               <Link
