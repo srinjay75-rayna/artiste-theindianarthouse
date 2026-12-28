@@ -780,25 +780,17 @@ form:focus-within :is([data-art-stage="atelier"],[data-art-stage="camera"]) { bo
 }
 @media screen {
   body { isolation:isolate }
-  .paper-grain.min-h-screen { background-color:transparent }
-  body::before {
-    content:""; position:fixed; inset:-42px; z-index:-1; pointer-events:none;
-    background:radial-gradient(circle,#b6813588 1px,transparent 1.9px) 0 0/137px 109px,
-      radial-gradient(circle,#cd974955 1px,transparent 1.8px) 23px 7px/213px 151px;
+  .paper-grain.min-h-screen, main.min-h-screen.bg-\[\#F7F2E7\] { background-color:transparent }
+  [data-art-stage="background"] {
+    position:fixed; inset:0; z-index:-1; width:100%; height:100%; opacity:.72;
   }
 }
-@keyframes drift-dots { to { transform:translate3d(18px,-36px,0); opacity:.55 } }
 .link-dots {
   position:fixed; pointer-events:none; z-index:9999; opacity:0;
   width:3px; height:3px; border-radius:50%; color:#ce953d;
   box-shadow:-13px -6px, 4px -14px #efc77d, 13px 2px, -6px 10px #e6b152;
 }
-@media screen and (prefers-reduced-motion:no-preference) {
-  body::before { animation:drift-dots 12s ease-in-out infinite alternate }
-  body:has(.site-navbar[data-paused="true"])::before { animation-play-state:paused }
-}
 @media (max-width:767px) {
-  body::before { background-size:107px 97px,173px 143px }
   [data-art-stage^="rail"] { width:10px; opacity:.65 }
   nav[aria-label="Mobile navigation"] { max-height:60dvh; overflow-y:auto; overscroll-behavior:contain }
   nav[aria-label="Mobile navigation"] :is(button,a) { min-height:44px }

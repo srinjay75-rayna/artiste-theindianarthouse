@@ -69,10 +69,13 @@ export function GlobalArtMotionLayer(){
   const path=usePathname() || '/';
   const motif=path.includes('photography')?'lens':/^\/(invoice|certificate|journal|verify)/.test(path)?'gilt':path.includes('artist') || path.startsWith('/art-o-adda')?'studio':'leaf';
   useEffect(runStageClock,[]);
-  return <div className="art-rails" aria-hidden="true" key={path}>
-    <ArtHouse3DStage kind="rail-left" motif={motif} />
-    <ArtHouse3DStage kind="rail-right" motif={motif} />
-  </div>;
+  return <>
+    <ArtHouse3DStage kind="background" />
+    <div className="art-rails" aria-hidden="true" key={path}>
+      <ArtHouse3DStage kind="rail-left" motif={motif} />
+      <ArtHouse3DStage kind="rail-right" motif={motif} />
+    </div>
+  </>;
 }
 
 export function AtelierScene({camera=false, wings=true}) {
@@ -125,7 +128,7 @@ export default function ArtHouse3DStage({kind='hero',motif='leaf'}){
         canvas.width=canvas.height=0;
         return;
       }
-      const ratio=Math.min(devicePixelRatio||1,kind==='card'?1:1.65);
+      const ratio=Math.min(devicePixelRatio||1,kind==='card'||kind==='background'?1:1.65);
       canvas.width=Math.round(width*ratio);
       canvas.height=Math.round(height*ratio);
       ctx.setTransform(ratio,0,0,ratio,0,0);
