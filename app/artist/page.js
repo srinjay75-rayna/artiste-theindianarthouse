@@ -21,6 +21,7 @@ import {
   portalFetch,
   subscribePortalSession,
 } from '@/lib/client-auth';
+import ArtHouse3DStage from '@/components/ArtHouse3DStage';
 import EmailOtpAuth from '@/components/EmailOtpAuth';
 import IndianAddressForm from '@/components/IndianAddressForm';
 import FoundingArtistApplication from '@/components/FoundingArtistApplication';
@@ -1978,7 +1979,8 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
         )}
 
         {!session ? (
-          <div className="mt-8 max-w-xl">
+          <div className="artist-login-scene relative mt-8 max-w-xl">
+            <ArtHouse3DStage kind="wing-right" />
             {isEmbeddedArtOAdda ? (
               <EmailOtpAuth
                 accountType="artist"

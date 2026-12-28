@@ -1,4 +1,5 @@
 'use client';
+import { AtelierScene } from '@/components/ArtHouse3DStage';
 
 import { payoutEligibleAt } from '@/lib/payout-hold';
 import Link from 'next/link';
@@ -278,7 +279,8 @@ export default function PranabRoyMentorClient() {
           <p className="mx-auto max-w-md rounded-2xl border border-[#D5C5AA] bg-[#F9F4EA] p-6 text-center text-sm text-muted">Loading secure mentor portal…</p>
         ) : !dashboard ? (
           <form onSubmit={submitLogin} className="mx-auto max-w-md rounded-3xl border border-[#D5C5AA] bg-[#F9F4EA] p-7 shadow-soft">
-            <div className="flex items-center gap-2 text-[#80613A]"><ShieldCheck size={17} /><p className="eyebrow">Art O Adda Mentor Login</p></div>
+          <AtelierScene />
+          <div className="flex items-center gap-2 text-[#80613A]"><ShieldCheck size={17} /><p className="eyebrow">Art O Adda Mentor Login</p></div>
             <h2 className="mt-2 font-display text-3xl">Welcome, Sri Pranab Roy</h2>
             <label className="label mt-6 block">
               Mentor passcode

@@ -2,12 +2,52 @@
 
 import { useEffect, useRef } from 'react';
 
+export const VISIT_MS = 7100;
+
+function step(time,start,end) {
+  const x = Math.max(0,Math.min(1,(time-start)/(end-start)));
+  return x*x*(3-2*x);
+}
+
+// A damped spring settles the figure after its first crossing.
+function positionFigure(host, t, width, figureWidth, viewport, height) {
+  const peek = step(t,0,.46);
+  const travel = Math.max(0,t-.73);
+  const spring = t>=1.86 ? 1 : 1-Math.exp(-4*travel)*(Math.cos(5.4*travel)+.74*Math.sin(5.4*travel));
+  const departure = step(t,5.85,7.08);
+  const start = -figureWidth * (1.12-.68*peek);
+  const rest = Math.max(8,(viewport-width)*.52);
+  const x = start + (rest-start)*spring + departure*(viewport+50-rest);
+  const arc = Math.sin(Math.PI*step(t,.73,1.84)) + Math.sin(Math.PI*departure);
+  const y = -Math.min(height*.13,105)*arc + 4*Math.sin(t*3)*(1-step(t,1.3,1.86));
+  const turn = 24*(1-spring)-44*departure;
+  host.style.transform = 'perspective(1050px) translate3d('+x+'px,'+y+'px,'+(-130+130*spring-145*departure)+'px) rotateY('+turn+'deg)';
+  const phase=t<.73?'peek':t<1.86?'travel':t<5.55?'wave':'exit';
+  if(host.dataset.phase!==phase) host.dataset.phase=phase;
+}
+
 // One reusable sphere mesh. Each part has its own scale, roll and pivot.
 export default function StudioFigure({ animal, role }) {
   const ref = useRef(null);
   useEffect(() => {
+    const canvas = ref.current;
+    const host = canvas.parentElement;
+    const still = matchMedia('(prefers-reduced-motion: reduce)').matches || !!document.querySelector('.site-navbar[data-paused="true"]');
+    let width,figureWidth,viewport,height;
+    function measure() {
+      width=host.offsetWidth;
+      figureWidth=canvas.offsetWidth;
+      viewport=document.documentElement.clientWidth;
+      height=window.innerHeight;
+    }
+    measure();
+    positionFigure(host,still?3:0,width,figureWidth,viewport,height);
     const gl = ref.current.getContext('webgl', { alpha: true, antialias: true });
-    if (!gl) { ref.current.hidden = true; return; }
+    if (!gl) {
+      canvas.hidden=true;
+      positionFigure(host,3,width,0,viewport,height);
+      return;
+    }
     const program = gl.createProgram();
     function shader(type, source) {
       const part = gl.createShader(type);
@@ -19,7 +59,7 @@ export default function StudioFigure({ animal, role }) {
     shader(gl.VERTEX_SHADER, `
       attribute vec3 unit;
       uniform vec3 center, radii;
-      uniform float roll, yaw;
+      uniform float roll, yaw, lean, nod;
       varying vec3 normal;
       mat2 turn(float a) { return mat2(cos(a),sin(a),-sin(a),cos(a)); }
       void main() {
@@ -28,6 +68,10 @@ export default function StudioFigure({ animal, role }) {
         p.xy = turn(roll)*p.xy;
         n.xy = turn(roll)*n.xy;
         p += center;
+        p.xy = turn(nod)*(p.xy-vec2(-5.,8.))+vec2(-5.,8.);
+        n.xy = turn(nod)*n.xy;
+        p.xy = turn(lean)*p.xy;
+        n.xy = turn(lean)*n.xy;
         p.xz = turn(yaw)*p.xz;
         n.xz = turn(yaw)*n.xz;
         normal = normalize(n);
@@ -47,7 +91,8 @@ export default function StudioFigure({ animal, role }) {
     gl.linkProgram(program);
     if (!gl.getProgramParameter(program,gl.LINK_STATUS)) {
       gl.deleteProgram(program);
-      ref.current.hidden = true;
+      canvas.hidden = true;
+      positionFigure(host,3,width,0,viewport,height);
       return;
     }
     gl.useProgram(program);
@@ -81,11 +126,20 @@ export default function StudioFigure({ animal, role }) {
     const gold=0xfbc569, cream=0xffebc9, ink=0x251825;
     let frame;
     const start=performance.now();
-    const still=matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const lean=uniform('lean'), nod=uniform('nod');
+    const resize=new ResizeObserver(measure);
+    resize.observe(host);
+    window.addEventListener('resize',measure);
     function draw(now) {
-      const t=still?1:(now-start)/1000;
+      const t=still?3:(now-start)/1000;
+      positionFigure(host,t,width,figureWidth,viewport,height);
+      const enter=step(t,.74,1.86), leave=step(t,5.55,6.63);
+      const rise=step(t,1.52,2.05)-step(t,3.65,4.14)+step(t,4.7,5.16);
+      const wave=Math.sin((t-2)*10.8);
+      gl.uniform1f(lean,.18*(1-enter)-.13*leave+.042*wave*rise);
+      gl.uniform1f(nod,0);
       gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
-      gl.uniform1f(yaw,.14*Math.sin(t*3));
+      gl.uniform1f(yaw,-.62*(1-enter)-.8*leave+.14*Math.sin(t*3));
       oval(cloth,-5,-34,0,23,24,16);
       oval(cream,-5,-23,12,9,12,5);
       for (const sign of [-1,1]) {
@@ -94,12 +148,13 @@ export default function StudioFigure({ animal, role }) {
       }
       for (const y of [-37,-45]) oval(gold,-5,y,15,2,2,2);
       oval(cloth,-27,-35,4,8,16,9,.38);
-      oval(fur,-32,-36,15,8,8,7);
+
       if(cat) {
         oval(0xad622b,-36,-25,13,1.8,26,2,.22);
         oval(gold,-41,-4,13,3,6,3,.22);
         oval(0x298cb6,-43,4,13,4,8,4,.22);
       }
+      gl.uniform1f(nod,.13*Math.sin(t*3)+.11*(1-enter));
       const y=10+1.6*Math.sin(4*t);
       for(const sign of [-1,1]) {
         oval(fur,-5+sign*20,y+16,0,8,16,7,-sign*.36);
@@ -121,18 +176,20 @@ export default function StudioFigure({ animal, role }) {
       oval(cloth,-5,y+20,14,19,3,cat?5:13,-.12);
       oval(gold,-5,y+26,18,3,3,2);
       if(cat) oval(cloth,-10,y+34,1,3,4,3);
-      const a=.45+.37*Math.sin(t*9);
-      const x=23+24*Math.sin(a), hand=-32+24*Math.cos(a);
+      gl.uniform1f(nod,0);
+      oval(fur,-32,-36,15,8,8,7);
+      const a=2.57*(1-rise)+rise*(.48+.44*wave);
+      const x=22+22*Math.sin(a), hand=-28+22*Math.cos(a);
       oval(cloth,19,-34,3,12,9,9);
       oval(cloth,(23+x)/2,(-32+hand)/2,9,7,16,8,-a);
       oval(gold,x-4*Math.sin(a),hand-4*Math.cos(a),11,8,3,8,-a);
       oval(fur,x,hand,15,9,9,7);
       for(const i of [-1,0,1]) oval(fur,x+i*5,hand+7-Math.abs(i),16,3.5,5,4,-i*.32);
       oval(cream,x,hand,21,5,4,2);
-      if(!still && t<5.35) frame=requestAnimationFrame(draw);
+      if(!still && t<VISIT_MS/1000) frame=requestAnimationFrame(draw);
     }
     frame=requestAnimationFrame(draw);
-    return ()=>{cancelAnimationFrame(frame); gl.deleteBuffer(buffer); gl.deleteProgram(program);};
+    return ()=>{resize.disconnect(); window.removeEventListener("resize",measure); cancelAnimationFrame(frame); gl.deleteBuffer(buffer); gl.deleteProgram(program);};
   },[animal,role]);
   return <canvas ref={ref} width="384" height="384" aria-hidden="true" />;
 }

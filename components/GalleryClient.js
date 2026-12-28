@@ -1,5 +1,6 @@
 
 "use client";
+import ArtHouse3DStage from '@/components/ArtHouse3DStage';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowUpRight, CheckCircle2, Heart, IndianRupee, MapPin, Palette, ShoppingBag, ShieldCheck, Sparkles, UserRound, X } from 'lucide-react';
 import { getBrowserSupabase } from '@/lib/supabase-browser';
@@ -216,7 +217,7 @@ function ArtCard({ painting, onDetails, onAdd, onBuy, onWishlist, isWishlisted =
     : (paintingPrice ? onBuy(paintingActionItem) : onDetails(detailItem));
   return <article onPointerMove={tiltPortrait} onPointerLeave={resetPortrait} className={`art-card ${painting.category === 'Photography' ? 'art-card--photography' : 'art-card--painting'} group flex h-full min-w-0 flex-col overflow-hidden rounded-[22px] bg-[#FCFBF7]`}>
     <div className="art-card-media relative">
-      <button className="block w-full overflow-hidden bg-transparent text-left" onClick={() => onDetails(detailItem)} aria-label={`View ${painting.title}`}><div className="art-card-image-stage aspect-[4/4.7] overflow-hidden p-4"><ArtImage painting={painting} src={painting.image_url} title={painting.title} isPainting={painting.category !== 'Photography' && painting.creator_role !== 'Photographer'} surface={paintingSurfaceKind(painting)} /></div></button>
+      <button className="block w-full overflow-hidden bg-transparent text-left" onClick={() => onDetails(detailItem)} aria-label={`View ${painting.title}`}><div className="art-card-image-stage aspect-[4/4.7] overflow-hidden p-4"><ArtHouse3DStage kind="card" /><ArtImage painting={painting} src={painting.image_url} title={painting.title} isPainting={painting.category !== 'Photography' && painting.creator_role !== 'Photographer'} surface={paintingSurfaceKind(painting)} /></div></button>
     </div>
     <div className="art-card-details flex flex-1 flex-col p-5">
       <div className="mb-3 flex min-h-9 items-center justify-between gap-3">
@@ -1323,7 +1324,7 @@ export default function GalleryClient({ paintings = [], artists = [], galleryErr
             <Sparkles size={16} aria-hidden="true"/> Surprise me
           </button>
         )}
-      </div><div className="mt-16 flex items-center gap-9 border-t border-[#D5C5AA] pt-6"><div><p className="font-display text-2xl">01</p><p className="mt-1 text-[9px] uppercase tracking-[.15em] text-muted">Original works</p></div><div className="h-8 w-px bg-[#D5C5AA]"/><div><p className="font-display text-2xl">IN</p><p className="mt-1 text-[9px] uppercase tracking-[.15em] text-muted">Made in India</p></div><div className="h-8 w-px bg-[#D5C5AA]"/><div><p className="font-display text-2xl">∞</p><p className="mt-1 text-[9px] uppercase tracking-[.15em] text-muted">Stories to keep</p></div></div></div><div className="relative mx-auto w-full max-w-full lg:ml-auto lg:max-w-[42vw]"><div className="absolute -right-5 -top-7 h-36 w-36 rounded-full border border-[#cba878]/50"/><div className="absolute -bottom-8 -left-7 h-48 w-48 rounded-full bg-[#e8d9c5]/70"/><div className="relative aspect-[4/5] overflow-hidden border-[12px] border-[#F9F4EA] bg-[#dcc6ac] shadow-soft"><div className="absolute inset-0 bg-[radial-gradient(ellipse_at_60%_25%,rgba(255,246,219,.72),transparent_42%),linear-gradient(145deg,#b77b5b_0%,#dfc49e_42%,#87907b_100%)]"/><div className="hero-frame overflow-hidden absolute left-[18%] top-[13%] h-[68%] w-[63%] rotate-[-5deg] border-[9px] border-[#f4e8d3] bg-[#6d4437] shadow-2xl">
+      </div><div className="mt-16 flex items-center gap-9 border-t border-[#D5C5AA] pt-6"><div><p className="font-display text-2xl">01</p><p className="mt-1 text-[9px] uppercase tracking-[.15em] text-muted">Original works</p></div><div className="h-8 w-px bg-[#D5C5AA]"/><div><p className="font-display text-2xl">IN</p><p className="mt-1 text-[9px] uppercase tracking-[.15em] text-muted">Made in India</p></div><div className="h-8 w-px bg-[#D5C5AA]"/><div><p className="font-display text-2xl">∞</p><p className="mt-1 text-[9px] uppercase tracking-[.15em] text-muted">Stories to keep</p></div></div></div><div className="relative mx-auto w-full max-w-full lg:ml-auto lg:max-w-[42vw]"><div className="absolute -right-5 -top-7 h-36 w-36 rounded-full border border-[#cba878]/50"/><div className="absolute -bottom-8 -left-7 h-48 w-48 rounded-full bg-[#e8d9c5]/70"/><div className="relative aspect-[4/5] overflow-hidden border-[12px] border-[#F9F4EA] bg-[#dcc6ac] shadow-soft"><div className="absolute inset-0 bg-[radial-gradient(ellipse_at_60%_25%,rgba(255,246,219,.72),transparent_42%),linear-gradient(145deg,#b77b5b_0%,#dfc49e_42%,#87907b_100%)]"/><ArtHouse3DStage /><div className="hero-frame overflow-hidden absolute left-[18%] top-[13%] h-[68%] w-[63%] rotate-[-5deg] border-[9px] border-[#f4e8d3] bg-[#6d4437] shadow-2xl">
           <svg className="hero-landscape" viewBox="0 0 400 540" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
             <defs>
               <linearGradient id="evening" x2="0" y2="1">

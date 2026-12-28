@@ -1,4 +1,5 @@
 "use client";
+import { AtelierScene } from '@/components/ArtHouse3DStage';
 
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
@@ -492,6 +493,7 @@ export default function EmailOtpAuth({ accountType = 'customer', onSent, organiz
         )}
 
         <form onSubmit={submit} className="mt-5 grid gap-4">
+          <AtelierScene camera={effectiveCreatorRole === 'Photographer'} wings={false} />
           {mode === 'signup' && (
             <>
               <label className="label">

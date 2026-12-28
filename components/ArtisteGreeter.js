@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { getPortalSession, portalFetch, subscribePortalSession } from '@/lib/client-auth';
 
-import StudioFigure from './StudioFigure';
+import StudioFigure, { VISIT_MS } from './StudioFigure';
 
 const characters = {
   host: { animal: 'fox', title: 'Art House Concierge' },
@@ -24,7 +24,7 @@ export default function ArtisteGreeter() {
     clearTimeout(timer.current);
     setExpanded(true);
     setWave((count) => count + 1);
-    timer.current = setTimeout(() => setExpanded(false), 5350);
+    timer.current = setTimeout(() => setExpanded(false), VISIT_MS);
   }
 
   useEffect(() => {
@@ -105,7 +105,7 @@ export default function ArtisteGreeter() {
   return (
     <aside className="studio-welcome" role="status" key={wave}>
       <StudioFigure animal={character.animal} role={guest.role} />
-      <div>
+      <div className="welcome-ribbon">
         <small>{character.title}</small>
         <strong>{greeting}</strong>
       </div>

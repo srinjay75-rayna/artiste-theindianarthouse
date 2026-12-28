@@ -1,4 +1,5 @@
 'use client';
+import { AtelierScene } from '@/components/ArtHouse3DStage';
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
@@ -59,7 +60,8 @@ export default function ArtOAddaPortalClient() {
 
         {!unlocked ? (
           <form onSubmit={unlock} className="mx-auto max-w-md rounded-3xl border border-[#D5C5AA] bg-[#F9F4EA] p-7 shadow-soft">
-            <p className="eyebrow">Collective access</p>
+          <AtelierScene />
+          <p className="eyebrow">Collective access</p>
             <h2 className="mt-2 font-display text-3xl">Members’ Portal</h2>
             <label className="label mt-6 block">
               Access passcode

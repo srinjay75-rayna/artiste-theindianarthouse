@@ -51,11 +51,38 @@ try {
     assert.equal((await login(passcode)).status(),200);
     await page.context().clearCookies();
   }
+  async function verifyMotion(locator) {
+    await locator.waitFor();
+    await page.waitForFunction(() => document.querySelector('[data-art-stage=rail-left]')?.width > 0);
+    await page.waitForTimeout(100);
+    const sample = () => locator.evaluate(canvas => {
+      const pixels = canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height).data;
+      let hash=0;
+      for(let i=0;i<pixels.length;i+=28) hash=(hash*31+pixels[i])|0;
+      return hash;
+    });
+    const a = await sample();
+    await page.waitForTimeout(330);
+    assert.notEqual(await sample(),a,'Frozen stage: '+locator);
+  }
   for (const path of ['/artist','/studio-vault-owner','/art-o-adda/artist','/art-o-adda/pranab-roy','/verify?serial=ART-PTG-2026-001','/invoice/fixture','/certificate/fixture','/journal','/']) {
     const response = await page.goto(host+path,{waitUntil:'domcontentloaded'});
     console.log(path,response.status());
     assert.ok(response.ok());
     await page.locator(".rayna-launcher-row").waitFor();
+    if(path==='/art-o-adda/artist') await page.waitForURL('**/art-o-adda');
+    await verifyMotion(page.locator('[data-art-stage=rail-left]'));
+    if(['/artist','/art-o-adda/artist','/art-o-adda/pranab-roy'].includes(path)){
+      const stage=page.locator('[data-art-stage=atelier]').first();
+      await stage.scrollIntoViewIfNeeded();
+      await verifyMotion(stage);
+    }
+    if(path==='/studio-vault-owner'){
+      const studio=page.locator('[data-art-stage=atelier]');
+      await verifyMotion(studio);
+      await page.locator('input[type=password]').first().fill('local-demo');
+      await page.waitForTimeout(180);
+    }
     if(path.startsWith('/verify')) await page.getByText(/Archive match/).waitFor();
   }
   await page.locator('.portrait-card').first().waitFor();
@@ -75,16 +102,28 @@ try {
   const firstBannerPosition = await banner.evaluate(el=>getComputedStyle(el).transform);
   await page.waitForTimeout(300);
   assert.notEqual(await banner.evaluate(el=>getComputedStyle(el).transform),firstBannerPosition);
-  const petal = page.locator('.artiste-page-motion span').first();
-  const petalPosition = await petal.evaluate(el=>getComputedStyle(el).transform);
-  await page.waitForTimeout(240);
-  assert.notEqual(await petal.evaluate(el=>getComputedStyle(el).transform),petalPosition);
+  await page.setViewportSize({width:1280,height:850});
+  const hero = page.locator('[data-art-stage=hero]');
+  await verifyMotion(hero);
+  const framePose=()=>page.locator('.hero-frame').evaluate(el=>el.style.transform);
+  const pose=await framePose();
+  assert.match(pose,/perspective/);
+  await page.mouse.move(1000,340);
+  await page.waitForTimeout(250);
+  assert.notEqual(await framePose(),pose);
+  await page.getByRole('button',{name:'Open navigation menu'}).click();
+  await verifyMotion(page.locator('#artiste-collector-drawer canvas'));
+  await page.keyboard.press('Escape');
+  await page.setViewportSize({width:390,height:850});
   await page.evaluate(()=>window.dispatchEvent(new Event('artiste:mentor-sign-in')));
   const welcome = page.locator('.studio-welcome');
+  await page.locator('.studio-welcome[data-phase=peek]').waitFor();
+  const peek = await welcome.boundingBox();
   await page.getByText('Hello, Pranab Roy!',{exact:true}).waitFor();
   await welcome.locator('canvas').waitFor();
   await page.waitForTimeout(750);
   const greetingBox = await welcome.boundingBox();
+  assert.ok(greetingBox.x > peek.x+40);
   const launcherBox = await page.locator('.rayna-launcher-row').boundingBox();
   assert.ok(greetingBox.y + greetingBox.height <= launcherBox.y,'Welcome covers Rayna');
   const figure = welcome.locator('canvas');
@@ -95,6 +134,7 @@ try {
   await welcome.waitFor({state:'detached'});
   await page.evaluate(()=>window.dispatchEvent(new CustomEvent('artiste:host-login',{detail:'Test Host'})));
   await page.getByText('Hello, Test Host!',{exact:true}).waitFor();
+  await page.locator('.studio-welcome[data-phase=exit]').waitFor();
   await welcome.waitFor({state:'detached',timeout:8500});
   await page.setViewportSize({width:1280,height:850});
   const frameAnimation = () => page.locator('.hero-frame').evaluate(el => getComputedStyle(el).animationName);
@@ -124,6 +164,9 @@ try {
   await page.getByRole('button',{name:'Clear all filters'}).click();
   assert.equal(await collective.getAttribute('aria-pressed'),'false');
   await page.waitForFunction(()=>document.querySelector('.art-card--painting .hung-face')?.style.transform.startsWith('matrix'));
+  const cardStage=page.locator('.art-card-media [data-art-stage=card]').first();
+  await cardStage.scrollIntoViewIfNeeded();
+  await verifyMotion(cardStage);
   await page.locator('.art-card-media button').first().click();
   await page.getByText('Preview gold-sealed certificate').click();
   await page.locator('.seal-preview').waitFor();

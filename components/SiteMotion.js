@@ -4,7 +4,7 @@ import { useEffect } from 'react';
 import { usePathname } from 'next/navigation';
 import ArtisteGreeter from '@/components/ArtisteGreeter';
 
-const targets = 'h1, h2, h3, form legend, form > label, footer nav, .artwork-stage-motion, .department-grid > a, .art-card, .portrait-card, [data-exhibit-motion]';
+const targets = 'h1, h2, h3, form legend, form > label, footer nav, nav[aria-label="Mobile navigation"], .artwork-stage-motion, .department-grid > a, .art-card, .portrait-card, [data-exhibit-motion]';
 
 export default function SiteMotion() {
   const pathname = usePathname();
@@ -48,9 +48,6 @@ export default function SiteMotion() {
   }, []);
   return <>
     <div key={pathname} className="artiste-route-light" aria-hidden="true" />
-    <div className="artiste-page-motion" aria-hidden="true">
-      <span /><span /><span /><span /><span /><span />
-    </div>
     <ArtisteGreeter />
   </>;
 }

@@ -1,3 +1,4 @@
+import { GlobalArtMotionLayer } from '@/components/ArtHouse3DStage';
 import SiteMotion from '@/components/SiteMotion';
 import './globals.css';
 import Script from 'next/script';
@@ -45,6 +46,7 @@ export default function RootLayout({ children }) {
       </head>
       <body>
         <PortalLayoutChrome>{children}</PortalLayoutChrome>
+        <GlobalArtMotionLayer />
         <SiteMotion />
         <Script src="https://checkout.razorpay.com/v1/checkout.js" strategy="afterInteractive" />
       </body>

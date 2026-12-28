@@ -1,4 +1,5 @@
 'use client';
+import ArtHouse3DStage from '@/components/ArtHouse3DStage';
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
@@ -234,6 +235,7 @@ export default function ContactBar() {
           </div>
 
           <nav aria-label="Curatorial navigation" className="px-7 py-6 sm:px-9">
+            {menuOpen && <ArtHouse3DStage kind="atelier" />}
             <p className="mb-3 text-[9px] font-bold uppercase tracking-[.22em] text-[#9A6B2F]">Explore the house</p>
             <div className="flex flex-col gap-2.5">
               {navigationLinks.map((item) => (
