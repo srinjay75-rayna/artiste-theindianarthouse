@@ -213,6 +213,7 @@ button, input, select, textarea { font: inherit; }
 .site-contact-bar-inner { font-size: clamp(12px, .74rem, 13.5px) !important; }
 .artiste-logo-wordmark { font-size: clamp(26px, 1.55vw, 30px) !important; }
 .artiste-logo-subtitle { font-size: clamp(12px, .76rem, 14px) !important; }
+.artiste-logo-animation { display:none; }
 
 /* Rayna's collapsed launcher greeting must retain a real readable width. */
 .rayna-launcher-row {
@@ -574,8 +575,11 @@ body.artwork-open .rayna-launcher-row { visibility: hidden; }
   .hero-sun { animation:sun-path 6s ease-in-out infinite alternate; }
   .hero-flock { animation:bird-flight 9s -2s linear infinite; }
   .hero-word path { stroke-dasharray:1; animation:ink-line 5s ease-in-out infinite; }
-  .site-navbar .artiste-logo-mark {
+  .site-navbar .artiste-logo-mark { visibility:hidden; }
+  .site-navbar .artiste-logo-animation { display:block; }
+  .site-navbar .artiste-logo-orbit {
     transform-origin:center;
+    transform-box:view-box;
     animation:petals 18s linear infinite;
   }
   .department-grid>a>span:first-child>span {
@@ -594,7 +598,7 @@ body.artwork-open .rayna-launcher-row { visibility: hidden; }
     border:3px solid transparent; border-top-color:#efbd6b; border-bottom-color:#b77b32;
     animation:petals 8s linear infinite;
   }
-  body:has(.site-navbar[data-paused="true"]) :is(.hero-frame,.hero-sun,.hero-flock,.hero-word path,.artiste-logo-mark,.house-action,.artist-invite .btn-primary,.passing-gallery>div,.occasion-privilege-track,.department-grid>a>span:first-child>span),
+  body:has(.site-navbar[data-paused="true"]) :is(.hero-frame,.hero-sun,.hero-flock,.hero-word path,.artiste-logo-orbit,.house-action,.artist-invite .btn-primary,.passing-gallery>div,.occasion-privilege-track,.department-grid>a>span:first-child>span),
   body:has(.site-navbar[data-paused="true"]) :is(.artist-invite,#top)::before,
   body:has(.site-navbar[data-paused="true"]) .portrait-ring::after { animation-play-state:paused; }
 }

@@ -1,10 +1,27 @@
 import Link from 'next/link';
+import { useId } from 'react';
 
 export function ArtisteLogoMark({ size = 46, className = '' }) {
+  const maskId = useId().replace(/:/g, '');
   return (
-    <span className={`inline-flex shrink-0 items-center justify-center ${className}`} style={{ width: `max(${size}px, 2.5vw)`, height: `max(${size}px, 2.5vw)` }} aria-hidden="true">
+    <span className={`relative inline-flex shrink-0 items-center justify-center ${className}`} style={{ width: `max(${size}px, 2.5vw)`, height: `max(${size}px, 2.5vw)` }} aria-hidden="true">
       <img src="/artiste-mark.png" alt="" width={487} height={487}
         className="artiste-logo-mark h-full w-full object-contain" decoding="async" />
+      <svg viewBox="0 0 487 487" className="artiste-logo-animation absolute inset-0 h-full w-full" focusable="false">
+        <defs>
+          <mask id={`${maskId}-emblem`} maskUnits="userSpaceOnUse" x="0" y="0" width="487" height="487">
+            <rect width="487" height="487" fill="white" />
+            <circle cx="243.5" cy="243.5" r="80" fill="black" />
+          </mask>
+          <mask id={`${maskId}-letter`} maskUnits="userSpaceOnUse" x="0" y="0" width="487" height="487">
+            <circle cx="243.5" cy="243.5" r="80" fill="white" />
+          </mask>
+        </defs>
+        <g className="artiste-logo-orbit">
+          <image href="/artiste-mark.png" width="487" height="487" mask={`url(#${maskId}-emblem)`} />
+        </g>
+        <image className="artiste-logo-letter" href="/artiste-mark.png" width="487" height="487" mask={`url(#${maskId}-letter)`} />
+      </svg>
     </span>
   );
 }
