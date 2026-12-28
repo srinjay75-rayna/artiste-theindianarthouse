@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { isAdminRequest } from '@/lib/admin-auth';
 import { requireServiceRole } from '@/lib/supabase';
 import { buildCoaPdf } from '@/lib/coaGenerator';
-import { paintingSurface } from '@/lib/painting-coa';
+import { resolvePaintingCoaArtwork } from '@/lib/painting-coa';
 import { sendArtOAddaMentorOrderEmail } from '@/lib/art-o-adda-mentor-notifications';
 
 export const runtime = 'nodejs';
@@ -17,14 +17,6 @@ function jsonError(message, status = 400) {
     status,
     headers: { 'Cache-Control': 'no-store, max-age=0' },
   });
-}
-
-function paintingDimensions(painting) {
-  const saved = safeString(painting.dimensions);
-  if (saved) return saved;
-  const width = Number(painting.artwork_width_in || 0);
-  const height = Number(painting.artwork_height_in || 0);
-  return width > 0 && height > 0 ? `${width} × ${height} in` : 'Dimensions not recorded';
 }
 
 export async function POST(request) {
@@ -78,17 +70,17 @@ export async function POST(request) {
     const artist = artists.find((item) => String(item.id) === String(painting.artist_id));
     if (!artist) return jsonError('The selected painting’s contributing Art O Adda artist could not be resolved.', 409);
 
-    const artistName = safeString(artist.artist_name) || 'Art O Adda Artist';
-    const title = safeString(painting.title) || 'Untitled Original Painting';
-    const dimensions = paintingDimensions(painting);
-    const medium = safeString(painting.medium) || 'Original fine art';
-    const surface = paintingSurface(painting);
+    const artwork = resolvePaintingCoaArtwork({ ...painting, artist_name: artist.artist_name, organization_name: ORGANIZATION }, {}, artist);
+    const artistName = artwork.artist_name;
+    const title = artwork.title;
+    const dimensions = artwork.dimensions;
+    const { medium, surface } = artwork;
     const amount = roundMoney(painting.price);
     const issuedAt = new Date().toISOString();
     const reference = `TEST-ONLY-ART-O-ADDA-${Date.now().toString(36).toUpperCase()}`;
     const serial = `TEST-ONLY-${Date.now().toString(36).toUpperCase()}`;
     const item = {
-      ...painting,
+      ...artwork,
       title,
       artist_id: artist.id,
       artist_name: artistName,
@@ -130,7 +122,7 @@ export async function POST(request) {
       artist_name: artistName,
       artist_id: artist.id,
       signature_storage_path: safeString(artist.signature_storage_path),
-      require_artist_signature: Boolean(safeString(artist.signature_storage_path)),
+      require_artist_signature: true,
       artist_signature_owner_id: artist.id,
       edition_number: 1,
       edition_total: 1,

@@ -107,12 +107,18 @@ async function notifyPacker(supabase, order, shipment, documents) {
     const partner = photographyPartnerForGrade(settings || {}, grade);
     recipient = clean(partner.email || (grade >= 1 && grade <= 4 ? process.env.PHOTOSTOP_EMAIL : ''));
     packerName = clean(partner.name || (grade === 5 ? 'Photography production partner' : 'PhotoStop'));
+  } else if (items.some(item => item?.organization_name === 'Art O Adda' && item?.pickup_origin === 'art_o_adda_studio')) {
+    const { data: settings, error } = await supabase.from('photography_global_settings').select('art_o_adda_mentor_contact').eq('id', 1).maybeSingle();
+    if (error) throw error;
+    recipient = clean(settings?.art_o_adda_mentor_contact?.email);
+    packerName = 'Sri Pranab Roy / Art O Adda';
   } else {
     if (!shipment.artist_id) throw new Error('Painter profile is missing for this shipment; label email could not be addressed.');
     const { data: artist, error } = await supabase.from('artists').select('email,artist_name').eq('id', shipment.artist_id).maybeSingle();
     if (error) throw error;
     const artistEmail = clean(artist?.email);
-    const partnerPackedPainting = items.some((item) => item?.packing_mode === 'partner');
+    const partnerPackedPainting = items.some((item) => item?.packing_mode === 'partner')
+      && !items.some(item => item?.organization_name === 'Art O Adda');
     if (partnerPackedPainting) {
       const contact = await getGaneshPartnerContact(supabase);
       recipient = clean(contact.partner_email);
@@ -279,7 +285,8 @@ export async function POST(request) {
       return NextResponse.json({ error: 'This shipment is not assigned to your Painter account.' }, { status: 403 });
     }
     const partnerPackedPainting = !photography && itemList.some((item) => item?.packing_mode === 'partner');
-    if (authMode === 'magic' && !photography && !partnerPackedPainting) {
+    const artOAddaPainting = !photography && itemList.length > 0 && itemList.every(item => item?.organization_name === 'Art O Adda');
+    if (authMode === 'magic' && !photography && !partnerPackedPainting && !artOAddaPainting) {
       return NextResponse.json({ error: 'This signed dispatch link is not valid for this production shipment.' }, { status: 403 });
     }
 
