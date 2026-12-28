@@ -574,8 +574,8 @@ body.artwork-open .rayna-launcher-row { visibility: hidden; }
   .hero-sun { animation:sun-path 6s ease-in-out infinite alternate; }
   .hero-flock { animation:bird-flight 9s -2s linear infinite; }
   .hero-word path { stroke-dasharray:1; animation:ink-line 5s ease-in-out infinite; }
-  .site-navbar svg[viewBox="0 0 72 72"] path:nth-of-type(-n+8) {
-    transform-origin:36px 36px;
+  .site-navbar .artiste-logo-mark {
+    transform-origin:center;
     animation:petals 18s linear infinite;
   }
   .department-grid>a>span:first-child>span {
@@ -594,7 +594,7 @@ body.artwork-open .rayna-launcher-row { visibility: hidden; }
     border:3px solid transparent; border-top-color:#efbd6b; border-bottom-color:#b77b32;
     animation:petals 8s linear infinite;
   }
-  body:has(.site-navbar[data-paused="true"]) :is(.hero-frame,.hero-sun,.hero-flock,.hero-word path,.site-navbar svg path,.house-action,.artist-invite .btn-primary,.passing-gallery>div,.occasion-privilege-track,.department-grid>a>span:first-child>span),
+  body:has(.site-navbar[data-paused="true"]) :is(.hero-frame,.hero-sun,.hero-flock,.hero-word path,.artiste-logo-mark,.house-action,.artist-invite .btn-primary,.passing-gallery>div,.occasion-privilege-track,.department-grid>a>span:first-child>span),
   body:has(.site-navbar[data-paused="true"]) :is(.artist-invite,#top)::before,
   body:has(.site-navbar[data-paused="true"]) .portrait-ring::after { animation-play-state:paused; }
 }
@@ -797,23 +797,53 @@ body:has([data-art-stage="atelier"]) [data-art-stage="background"] { opacity:.23
   width:3px; height:3px; border-radius:50%; color:#ce953d;
   box-shadow:-13px -6px, 4px -14px #efc77d, 13px 2px, -6px 10px #e6b152;
 }
-@media (max-width:767px) {
+@media (max-width:1023px) {
   [data-art-stage^="rail"] { width:10px; opacity:.65 }
   nav[aria-label="Mobile navigation"] { max-height:60dvh; overflow-y:auto; overscroll-behavior:contain }
   nav[aria-label="Mobile navigation"] :is(button,a) { min-height:44px }
 }
 
-/* Explicit mobile Play also restores CSS motion while the OS requests less motion. */
-@media screen and (prefers-reduced-motion:reduce) {
-  body:has(.site-navbar[data-play-reduced="true"]) {
-    & .artiste-hero > :last-child { animation:artiste-hero-tilt 5.5s ease-in-out infinite alternate }
-    & .hero-sun { animation:sun-path 6s ease-in-out infinite alternate }
-    & .hero-flock { animation:bird-flight 9s -2s linear infinite }
-    & .hero-word path { stroke-dasharray:1; animation:ink-line 5s ease-in-out infinite }
-    & .passing-gallery [aria-hidden=true].flex { display:flex }
-    & .passing-gallery > div { animation:gallery-pass 68s linear infinite }
-    & .passing-gallery:focus-within > div { animation-play-state:paused }
-    & .artist-invite::before { animation:house-light 11s ease-in-out infinite alternate }
-    & .house-action:not(.nav-cart), & .artist-invite .btn-primary { animation:brass-pass 4.8s ease-in-out infinite }
+/* Mobile shell: compact brand, reachable controls and space for device cutouts. */
+@media (max-width:1023px) {
+  html { font-size:16px; scroll-padding-top:6rem; }
+  body { overflow-wrap:break-word; }
+  .site-navbar { padding-top:env(safe-area-inset-top); }
+  .site-navbar-inner {
+    width:100%; min-height:76px; gap:8px;
+    padding:8px max(12px, env(safe-area-inset-right)) 8px max(12px, env(safe-area-inset-left));
   }
+  .site-navbar-inner > a { gap:3px; flex-shrink:1; }
+  .site-navbar-inner > a > span { gap:6px; }
+  .site-navbar-inner > a > span > span { width:34px !important; height:34px !important; }
+  .site-navbar .artiste-logo-wordmark { font-size:26px !important; }
+  .site-navbar .artiste-logo-subtitle { font-size:8px !important; letter-spacing:.1em; }
+  .site-navbar-inner > div:last-child { gap:5px; }
+  .site-navbar-inner > div:last-child > button:not(.hidden),
+  .site-navbar-inner > div:last-child > div > button { width:44px; height:44px; min-width:44px; }
+  .site-navbar .nav-cart { position:relative; padding:0; }
+  .site-navbar .nav-cart > span.hidden { display:none; }
+  .site-navbar .nav-cart > span:not(.hidden) { position:absolute; top:-5px; right:-4px; }
+  .site-navbar .motion-toggle { display:none; }
+  .site-contact-bar-inner { width:100%; padding-inline:16px 60px; height:44px; }
+  .site-contact-bar-inner > span { max-width:100%; white-space:normal; font-size:9px !important; letter-spacing:.1em; line-height:1.4; }
+  .site-contact-bar-inner > div { display:none; }
+  .site-contact-bar-inner > a { right:8px; }
+  .site-contact-bar-inner :is(button,a) { width:44px; height:44px; }
+  nav[aria-label="Mobile navigation"] { padding-bottom:max(12px, env(safe-area-inset-bottom)); }
+  nav[aria-label="Mobile navigation"] summary { min-height:48px; cursor:pointer; }
+  nav[aria-label="Mobile navigation"] details { line-height:1.7; }
+  .field, input, select, textarea { min-width:0; max-width:100%; font-size:16px; }
+  .field { min-height:48px; }
+  .btn-primary, .btn-secondary { min-height:48px; white-space:normal; text-align:center; }
+  .artiste-hero { padding-block:28px; }
+  .artiste-hero > :first-child > div:last-child { gap:12px; margin-top:20px; }
+  .artiste-hero > :last-child { width:calc(100% - 24px); }
+  .department-grid > a { min-height:220px; padding:22px; }
+  #collection { width:100%; padding-inline:max(16px, env(safe-area-inset-left)); padding-block:32px; }
+  #collection .label { min-width:0; max-width:100%; }
+  #collection h2 { font-size:clamp(2rem, 9vw, 3rem); }
+  .site-footer { padding-bottom:max(24px, env(safe-area-inset-bottom)); }
+}
+@media (display-mode:standalone) {
+  body { min-height:100svh; }
 }

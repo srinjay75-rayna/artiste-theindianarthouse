@@ -1275,7 +1275,7 @@ export default function GalleryClient({ paintings = [], artists = [], galleryErr
       if (!window.Razorpay) throw new Error('Razorpay Checkout did not load. Refresh and try again.');
       const checkoutInstance = new window.Razorpay({
         key: data.keyId, amount: data.amount, currency: data.currency || 'INR', name: 'Artiste™', description: `${availableCart.length} original artwork(s)`,
-        image: '/favicon.ico', order_id: data.orderId, prefill: { name: profile.full_name, email: session?.user?.email || customerEmail, contact: profile.phone },
+        image: '/artiste-192.png?v=2', order_id: data.orderId, prefill: { name: profile.full_name, email: session?.user?.email || customerEmail, contact: profile.phone },
         notes: { item_count: String(availableCart.length), courier_groups: String(rates.length) }, theme: { color: '#A6722E' },
         handler: async (payment) => {
           setBusy(true); setMessage('Verifying payment and arranging your shipment…');

@@ -54,7 +54,6 @@ export default function SiteNavbar() {
     setAppleMobile(/iPhone|iPad|iPod/.test(navigator.userAgent) ||
       (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1));
     function ready(event) {
-      if (!matchMedia('(max-width: 767px)').matches) return;
       event.preventDefault();
       setInstall(event);
     }
@@ -67,16 +66,21 @@ export default function SiteNavbar() {
     };
   }, []);
   useEffect(() => {
-    const reducedPhone = matchMedia('(max-width:767px) and (prefers-reduced-motion:reduce), (pointer:coarse) and (prefers-reduced-motion:reduce)');
+    const mobile = matchMedia('(max-width:1023px)');
+    const reducedPhone = matchMedia('(prefers-reduced-motion:reduce)');
     function syncMotion() {
       let saved;
       try { saved = localStorage.getItem('artiste-motion'); } catch {}
-      setPaused(saved === 'paused' || (reducedPhone.matches && saved !== 'playing'));
-      setPlayReduced(reducedPhone.matches && saved === 'playing');
+      setPaused(reducedPhone.matches || (!mobile.matches && saved === 'paused'));
+      setPlayReduced(false);
     }
     syncMotion();
     reducedPhone.addEventListener('change',syncMotion);
-    return () => reducedPhone.removeEventListener('change',syncMotion);
+    mobile.addEventListener('change',syncMotion);
+    return () => {
+      reducedPhone.removeEventListener('change',syncMotion);
+      mobile.removeEventListener('change',syncMotion);
+    };
   }, []);
   const motionControl = (
     <button type="button" className="motion-toggle"
@@ -84,11 +88,11 @@ export default function SiteNavbar() {
       title={paused ? 'Play animations' : 'Pause animations'}
       onClick={() => {
         setPaused(!paused);
-        setPlayReduced(paused && matchMedia('(max-width:767px) and (prefers-reduced-motion:reduce), (pointer:coarse) and (prefers-reduced-motion:reduce)').matches);
+        setPlayReduced(paused && matchMedia('(max-width:1023px) and (prefers-reduced-motion:reduce), (pointer:coarse) and (prefers-reduced-motion:reduce)').matches);
         try { localStorage.setItem('artiste-motion', paused ? 'playing' : 'paused'); } catch {}
       }}>
       {paused ? <Play size={15}/> : <Pause size={15}/>}
-      <span className="md:hidden">{paused ? 'Play animations' : 'Pause animations'}</span>
+      <span className="lg:hidden">{paused ? 'Play animations' : 'Pause animations'}</span>
     </button>
   );
   const [identity, setIdentity] = useState(null);
@@ -510,7 +514,7 @@ export default function SiteNavbar() {
   return (
     <header data-paused={paused} data-play-reduced={playReduced} className="site-navbar sticky top-0 z-50 border-b border-[#D5C5AA] shadow-[0_5px_22px_rgba(38,56,50,.045)]">
 
-      <div className="mx-auto flex min-h-[3.5rem] w-[92vw] max-w-none items-center justify-between gap-1 px-[max(8px,1.2vw)] sm:min-h-[4.5rem] sm:gap-3">
+      <div className="site-navbar-inner mx-auto flex min-h-[3.5rem] w-[92vw] max-w-none items-center justify-between gap-1 px-[max(8px,1.2vw)] sm:min-h-[4.5rem] sm:gap-3">
 
         <ArtisteLogo
           size={48}
@@ -518,7 +522,7 @@ export default function SiteNavbar() {
         />
 
         <nav
-          className="site-nav-links hidden items-center gap-8 font-bold uppercase tracking-[.17em] text-[#53615A] md:flex"
+          className="site-nav-links hidden items-center gap-8 font-bold uppercase tracking-[.17em] text-[#53615A] lg:flex"
           aria-label="Main navigation"
         >
           {navLinks.map((link) => (
@@ -533,18 +537,19 @@ export default function SiteNavbar() {
         </nav>
 
         <div className="ml-auto flex shrink-0 items-center gap-1 sm:gap-3">
-          <div className="hidden md:block">{motionControl}</div>
+          <div className="hidden lg:block">{motionControl}</div>
 
           <button
             type="button"
-            onClick={() => setMobileOpen((open) => !open)}
-            className="flex h-9 w-9 items-center justify-center rounded-full border border-[#D5C5AA] text-[#18221D] md:hidden sm:h-10 sm:w-10"
+            onClick={() => { setMobileOpen((open) => !open); setProfileOpen(false); }}
+            className="flex h-9 w-9 items-center justify-center rounded-full border border-[#D5C5AA] text-[#18221D] lg:hidden sm:h-10 sm:w-10"
             aria-label={
               mobileOpen
                 ? 'Close navigation'
                 : 'Open navigation'
             }
             aria-expanded={mobileOpen}
+            aria-controls="artiste-mobile-navigation"
           >
             {mobileOpen
               ? <X size={18} />
@@ -558,7 +563,7 @@ export default function SiteNavbar() {
               onClick={openWishlist}
               aria-label="Open Wishlist"
               title="Wishlist"
-              className="relative inline-flex h-9 w-9 items-center justify-center rounded-full border border-[#D5C5AA] bg-[#F9F4EA] text-[#18221D] transition-colors duration-200 hover:border-[#C69249] hover:text-[#C69249] sm:h-10 sm:w-10"
+              className="relative hidden h-9 w-9 items-center justify-center rounded-full border border-[#D5C5AA] bg-[#F9F4EA] text-[#18221D] transition-colors duration-200 hover:border-[#C69249] hover:text-[#C69249] lg:inline-flex sm:h-10 sm:w-10"
             >
               <Heart size={16} strokeWidth={1.8}/>
               {wishlistCount > 0 && <span className="absolute -right-1 -top-1 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-[#2F4239] px-1 text-[9px] font-bold text-white">{wishlistCount}</span>}
@@ -569,6 +574,7 @@ export default function SiteNavbar() {
             <button
               type="button"
               onClick={openCart}
+              aria-label={`Open cart${cartCount ? `, ${cartCount} items` : ''}`}
               className="house-action nav-cart h-9 w-9 sm:h-auto sm:w-auto"
             >
               <ShoppingBag size={15} strokeWidth={1.8} />
@@ -586,7 +592,7 @@ export default function SiteNavbar() {
 
             <button
               type="button"
-              onClick={() => setProfileOpen((open) => !open)}
+              onClick={() => { setProfileOpen((open) => !open); setMobileOpen(false); }}
               className="flex h-9 w-9 items-center justify-center overflow-hidden rounded-full border border-[#C69249] bg-[#F9F4EA] text-[#18221D] shadow-sm transition hover:ring-4 hover:ring-[#C69249]/20 sm:h-10 sm:w-10"
               aria-label="Open profile menu"
               aria-haspopup="menu"
@@ -770,31 +776,48 @@ export default function SiteNavbar() {
         </div>
       </div>
 
-      {paused && !mobileOpen && (
-        <div className="flex justify-center pb-1 md:hidden">{motionControl}</div>
-      )}
       {mobileOpen && (
         <nav
-          className="border-t border-[#D5C5AA]/70 bg-[#F9F4EA] px-5 py-3 md:hidden"
+          id="artiste-mobile-navigation"
+          className="border-t border-[#D5C5AA]/70 bg-[#F9F4EA] px-5 py-3 lg:hidden"
           aria-label="Mobile navigation"
         >
           <div className="mx-auto grid w-full max-w-none grid-cols-2 gap-1">
-            {motionControl}
             {install ? (
-              <button className="rounded-full bg-[#17382e] text-xs text-white" type="button"
-                onClick={() => { install.prompt(); setInstall(null); }}>
+              <button className="col-span-2 rounded-xl bg-[#17382e] px-4 py-3 text-sm font-semibold text-white" type="button"
+                onClick={async () => {
+                  try {
+                    await install.prompt();
+                    const choice = await install.userChoice;
+                    if (choice?.outcome === 'accepted') setCanInstall(false);
+                  } catch {
+                    // Browser-menu instructions remain available if the prompt fails.
+                  } finally { setInstall(null); }
+                }}>
                 Install Artiste
               </button>
             ) : canInstall && (
               <details className="col-span-2 px-3 text-xs">
                 <summary className="py-4">Add Artiste to Home Screen</summary>
                 {appleMobile
-                  ? 'In Safari, tap Share, then Add to Home Screen. Enable Open as Web App if shown, then tap Add.'
-                  : 'In Chrome, open the ? menu, choose Add to Home screen or Install app, then confirm.'}
+                  ? 'On iPhone or iPad, tap Share (or open the browser menu, then Share), then Add to Home Screen. Enable Open as Web App if shown, then tap Add.'
+                  : 'In Chrome, open the three-dot menu, choose Add to Home screen or Install app, then confirm.'}
               </details>
             )}
 
-            {navLinks.map((link) => (
+            {portalSessionReady && hostSessionReady && (portalAccountType === 'guest' || portalAccountType === 'customer') && !isHostAuthenticated && (
+              <button type="button" className="flex items-center gap-2 rounded-xl px-3 py-3 text-sm text-[#45534B]"
+                onClick={() => { setMobileOpen(false); openWishlist(); }}>
+                <Heart size={16} /> Wishlist{wishlistCount > 0 ? ` (${wishlistCount})` : ''}
+              </button>
+            )}
+
+            {[
+              ...navLinks,
+              { label: 'Paintings', href: '/collection?tab=paintings' },
+              { label: 'Photography', href: '/collection?tab=photography' },
+              { label: 'Artist Studio', href: '/artist' },
+            ].map((link) => (
               <Link
                 key={link.label}
                 href={link.href}
