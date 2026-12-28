@@ -80,7 +80,7 @@ function build(scene) {
   const frames=group(scene);
   for(const i of [-1,1]){
     const frame=group(frames);
-    frame.position.set(i*.63,i*.26,i*.29);
+    frame.position.set(i*1.18,i*.38,i*.29);
     frame.rotation.z=i*-.15;
     box(frame,i===1?ink:brass,0,0,0,2.05,2.48,.22);
     box(frame,ivory,0,0,.12,1.85,2.28,.04);
@@ -92,9 +92,11 @@ function build(scene) {
   const canvases=group(scene);
   for(const i of [-1,1]){
     const panel=group(canvases);
-    panel.position.set(i*.42,-i*.28,i*.28);
+    panel.position.set(i*1.28,-i*.42,i*.28);
     panel.rotation.z=i*.21;
     box(panel,ivory,0,0,0,2.37,1.98,.26);
+    disc(panel,i>0?0xd85a38:0x188f86,-.22,.15,.16,.42,.02);
+    disc(panel,brass,.34,-.2,.18,.26,.02);
     for(const side of [-1,1]){
       box(panel,wood,side*1.01,0,.14,.18,1.8,.12);
       box(panel,wood,0,side*.81,.14,1.9,.18,.12);
@@ -122,6 +124,9 @@ export default function StudioShowcase(){
       scene.add(light);
     }
     const objects=build(scene);
+    objects[2].scale.setScalar(.65);
+    objects[3].scale.setScalar(.58);
+    const anchors=[[2.25,1.42,.4],[-2.27,-1.35,.2],[-2.48,3.15,-1],[2.18,-3.12,-.65]];
     const motion=matchMedia('(prefers-reduced-motion: reduce)');
     const host=canvas.parentElement;
     let frame, pulse=0, time=0, last=0;
@@ -133,9 +138,10 @@ export default function StudioShowcase(){
       const t=time;
       objects.forEach((obj,i)=>{
         const a=i*Math.PI/2+t*.32;
-        const [x,y,z]=[[0,0,1],[-1.83,-3,.1],[-1.87,2.95,-1],[2.05,2.7,-2]][i];
-        obj.position.set(x+.34*Math.cos(a),y+.29*Math.sin(a*1.5),z+.64*Math.sin(a));
-        obj.rotation.set(-.18+.16*Math.sin(a*2),.47*Math.cos(a)+pulse*.3,.13*Math.sin(a*1.7)+pulse*.11);
+        const [x,y,z]=anchors[i];
+        const bounce=Math.sin(t*1.8+i*2);
+        obj.position.set(x+.27*Math.cos(a*2),y+.36*bounce+pulse*.34,z+.56*Math.sin(a));
+        obj.rotation.set(-.15+.2*Math.sin(a*2),.5*Math.cos(a)+pulse*.36,.19*Math.sin(a*3)+pulse*.16);
       });
       pulse*=Math.exp(-dt*3);
       renderer.render(scene,camera);
@@ -148,7 +154,7 @@ export default function StudioShowcase(){
       if(!w || !h) return;
       renderer.setSize(w,h,false);
       camera.aspect=w/h;
-      camera.position.z=Math.max(16,15/camera.aspect);
+      camera.position.z=Math.max(17,17/camera.aspect);
       camera.updateProjectionMatrix();
       restart();
     });
@@ -157,6 +163,7 @@ export default function StudioShowcase(){
     const observer=new MutationObserver(restart);
     if(nav) observer.observe(nav,{attributes:true,attributeFilter:['data-paused']});
     host.addEventListener('input',react);
+    host.addEventListener('pointerdown',react);
     motion.addEventListener('change',restart);
     return ()=>{
       cancelAnimationFrame(frame);
@@ -164,6 +171,7 @@ export default function StudioShowcase(){
       observer.disconnect();
       motion.removeEventListener('change',restart);
       host.removeEventListener('input',react);
+      host.removeEventListener('pointerdown',react);
       scene.traverse(m=>{m.geometry?.dispose();m.material?.dispose();});
       renderer.dispose();
     };

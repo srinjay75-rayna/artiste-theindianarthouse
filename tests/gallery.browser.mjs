@@ -306,7 +306,10 @@ try {
       decoded.close();
     } finally { window.fetch=original; }
   },await readFile('lib/painting-surface.js','utf8'));
-  const source = await readFile('lib/artwork-straighten.js','utf8');
+  const moduleUrl = async path => 'data:text/javascript;base64,' + (await readFile(path)).toString('base64');
+  const source = (await readFile('lib/artwork-straighten.js','utf8'))
+    .replace('@/lib/artwork-edges', await moduleUrl('lib/artwork-edges.js'))
+    .replace('./painting-light.mjs', await moduleUrl('lib/painting-light.mjs'));
   await page.evaluate(async code => {
     const mod = await import(URL.createObjectURL(new Blob([code], {type:'text/javascript'})));
     const canvas = document.createElement('canvas');
@@ -332,7 +335,16 @@ try {
     native.close();
     URL.revokeObjectURL(full.previewUrl);
     if(file.type!=='image/png'||ctx.getImageData(2,2,1,1).data[0]!==255||ctx.getImageData(2,77,1,1).data[2]!==255) throw Error('Crop orientation');
-  },source.replace(/^import .*$/m,''));
+    canvas.width=256; canvas.height=256;
+    const gradient=ctx.createLinearGradient(0,0,256,0);
+    gradient.addColorStop(0,'#aaa'); gradient.addColorStop(1,'#eee');
+    ctx.fillStyle=gradient; ctx.fillRect(0,0,256,256);
+    const balanced=await mod.straightenArtwork({source:canvas,corners,correctLight:true});
+    if(!balanced.lightAdjusted || ctx.getImageData(0,0,1,1).data[0]>175) throw Error('Original changed or gradient missed');
+    ctx.drawImage(await createImageBitmap(balanced.file),0,0);
+    if(ctx.getImageData(5,5,1,1).data[0]<215) throw Error('Shadow remained');
+    URL.revokeObjectURL(balanced.previewUrl);
+  },source);
   assert.deepEqual(errors,[]);
   console.log('Browser checks passed');
 } finally {

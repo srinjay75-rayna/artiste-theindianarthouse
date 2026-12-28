@@ -747,7 +747,8 @@ form:focus-within :is([data-art-stage="atelier"],[data-art-stage="camera"]) { bo
     position:absolute;
     left:calc(100% + 2vw);
     top:0;
-    width:min(36vw, 510px);
+    width:min(36vw, 590px);
+    aspect-ratio:4/5;
   }
 }
 .artist-login-scene > [data-art-stage] { top:34%; width:min(23vw,380px) }
@@ -758,3 +759,25 @@ form:focus-within :is([data-art-stage="atelier"],[data-art-stage="camera"]) { bo
 
 .mounted-piece .hung-piece { transform: none; }
 .mounted-piece.hung { perspective:none; padding:0; }
+
+.creator-portrait { position:relative; width:12rem }
+.creator-tool {
+  position:absolute; bottom:0; right:0; display:grid; place-items:center;
+  width:3.4rem; height:3.4rem; border-radius:50%; color:#ffe1a9;
+  background:linear-gradient(145deg,#456359,#112f28);
+  border:2px solid #deb778; box-shadow:0 5px 12px #51331833;
+}
+@keyframes portrait-brush {
+  0%,100% { transform:translate(-3px,2px) rotate(-12deg) }
+  50% { transform:translate(3px,-3px) rotate(9deg) }
+}
+@keyframes portrait-focus {
+  0%,65%,100% { transform:scale(1) }
+  78% { transform:scale(.86) }
+  88% { transform:scale(1.07); color:white }
+}
+@media (prefers-reduced-motion:no-preference) {
+  .creator-tool .lucide-paintbrush { animation:portrait-brush 4s ease-in-out infinite }
+  .creator-tool .lucide-camera { animation:portrait-focus 5s ease-in-out infinite }
+  body:has(.site-navbar[data-paused=true]) .creator-tool svg { animation-play-state:paused }
+}

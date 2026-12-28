@@ -162,17 +162,15 @@ export default function StudioFigure({ animal, role }) {
         oval(0xec977e,-5+sign*20,y+17,5,5,10,4,-sign*.36);
       }
       oval(fur,-5,y,0,28,25,22);
-      const blink=Math.abs(Math.sin(t*1.9))<.085;
+      oval(gold,-5,y+4,28,6,1.3,1);
       for(const sign of [-1,1]) {
         const x=-5+sign*11;
         if(owl) oval(cream,x,y+2,17,11,11,5);
-        oval(ink,x,y+2,21,5,blink?.7:6,4);
-        if(!blink) {
-          oval(owl?gold:cat?0x66c6ae:0xcb8147,x,y+2,24,4,5,2);
-          oval(ink,x,y+2,25,cat?1.9:3,4,2);
-          oval(0xffffff,x-1,y+4,27,1.5,1.5,1);
-          oval(cream,x+1.6,y+.5,27,.65,.65,.4);
-        }
+        oval(gold,x+sign*9,y+5,23,6,1,1,-sign*.18);
+        oval(gold,x,y+2,28,10,8,1.5,-sign*.12);
+        oval(0x102338,x,y+2,29,9,7,1.6,-sign*.12);
+        oval(0x74b8c5,x-3,y+4,31,1,3,.45,-.56);
+        oval(cream,x,y+5,31,.6,1.7,.4,-.56);
         if(!cat && !owl) oval(cream,-5+sign*17,y-6,14,11,6,5,sign*.42);
         if(cat) oval(0x73584a,-5+sign*7,y+16,17,1.6,5,2,sign*.3);
         oval(ink,x,y+11,19,4,1,1,-sign*.16);

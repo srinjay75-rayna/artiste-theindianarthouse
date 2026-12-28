@@ -1428,7 +1428,7 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
         // The size was corrected after cropping: render once more at the true shape.
         if (drift > 0.004) {
           setUploadProgress({ percent: 0, label: 'Matching the picture to the painting’s real size…' });
-          const exact = await restraightenArtwork(paintingOriginalPhoto, { corners: paintingUploadCrop.corners, quarterTurns: paintingUploadCrop.quarterTurns, widthIn: Number(form.artwork_width_in), heightIn: Number(form.artwork_height_in) });
+          const exact = await restraightenArtwork(paintingOriginalPhoto, { corners: paintingUploadCrop.corners, quarterTurns: paintingUploadCrop.quarterTurns, correctLight: paintingUploadCrop.correctLight, widthIn: Number(form.artwork_width_in), heightIn: Number(form.artwork_height_in) });
           paintingPreviewUrlsRef.current.push(exact.previewUrl);
           setPaintingUploadCrop({ ...paintingUploadCrop, ...exact });
           setPhotos([exact.file, ...photos.slice(1)]);
@@ -2259,6 +2259,7 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
                           {paintingCropperRequest?.kind === 'upload' ? (
                             <div className="mt-4">
                               <PerspectiveArtworkCropper
+                                allowLightCorrection
                                 file={paintingCropperRequest.file || null}
                                 imageUrl={paintingCropperRequest.imageUrl || ''}
                                 initialCrop={paintingCropperRequest.initialCrop}
@@ -2290,7 +2291,7 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
                               </details>
                               <p className="mt-3 text-xs leading-5 text-[#51483F]" role="status" aria-live="polite">
                                 {paintingUploadCrop
-                                  ? `Selected painting · ${paintingUploadCrop.width.toLocaleString('en-IN')} × ${paintingUploadCrop.height.toLocaleString('en-IN')} px before gallery upload.`
+                                  ? `Selected painting · ${paintingUploadCrop.width.toLocaleString('en-IN')} × ${paintingUploadCrop.height.toLocaleString('en-IN')} px. ${paintingUploadCrop.lightAdjusted ? 'Lighting balanced. Check colours or use Adjust corners to turn correction off.' : 'Original lighting retained.'}`
                                   : 'Choose Select painting to confirm the inside edges before publishing.'}
                               </p>
                             </>

@@ -29,7 +29,7 @@ export default function CleanPaintingImage({
   inspectDetail = false,
   loading = 'lazy',
 }) {
-  const src = usePaintingSurface(preview, inspectDetail);
+  const src = usePaintingSurface(preview, inspectDetail || loading === 'eager');
   const [natural, setNatural] = useState(null);
   const area = useMemo(() => natural?.src === src ? paintingWindow(natural, natural.detected || cropBox, widthIn, heightIn) : null, [natural,src,cropBox,widthIn,heightIn]);
   const physical = widthIn > 0 && heightIn > 0 ? widthIn / heightIn : 0;

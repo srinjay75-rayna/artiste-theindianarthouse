@@ -86,6 +86,7 @@ export default function PerspectiveArtworkCropper({
   heightIn = '',
   onSizeChange = null,
   initialCrop = null,
+  allowLightCorrection = false,
   onApply,
   onCancel,
 }) {
@@ -108,6 +109,7 @@ export default function PerspectiveArtworkCropper({
   const [quarterTurns, setQuarterTurns] = useState(0);
   const [busy, setBusy] = useState(false);
   const [detection, setDetection] = useState('idle');
+  const [correctLight, setCorrectLight] = useState(allowLightCorrection && (initialCrop?.correctLight ?? true));
   const [lightingWarning, setLightingWarning] = useState(false);
   const [error, setError] = useState('');
   const [loadError, setLoadError] = useState('');
@@ -456,7 +458,7 @@ export default function PerspectiveArtworkCropper({
         throw new Error('Move the four corners so they form a complete, non-crossing quadrilateral around the artwork.');
       }
 
-      const result = await straightenArtwork({ source, corners: selection, widthIn, heightIn, file, imageUrl });
+      const result = await straightenArtwork({ source, corners: selection, widthIn, heightIn, file, imageUrl, correctLight });
       if (sourceRef.current !== source) {
         URL.revokeObjectURL(result.previewUrl);
         return;
@@ -613,7 +615,9 @@ export default function PerspectiveArtworkCropper({
       </div>
 
       <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-[#D5C5AA] bg-[#F2EBDD] px-4 py-4 sm:px-6">
-        <p className="max-w-xl text-[13px] leading-5 text-[#71685B]">The background is removed and the painting is straightened on your device. Its colours and brushwork are never retouched.</p>
+        {allowLightCorrection ? <label className="max-w-xl text-sm">
+          <input type="checkbox" checked={correctLight} disabled={busy} onChange={event=>setCorrectLight(event.target.checked)} /> Reduce uneven lighting on the gallery copy. Review the colours before publishing. Your original stays unchanged.
+        </label> : <p>Only the crop and perspective will change.</p>}
         <button
           type="button"
           onClick={() => applyCrop()}
