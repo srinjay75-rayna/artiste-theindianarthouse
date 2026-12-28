@@ -108,6 +108,7 @@ export default function PerspectiveArtworkCropper({
   const [quarterTurns, setQuarterTurns] = useState(0);
   const [busy, setBusy] = useState(false);
   const [detection, setDetection] = useState('idle');
+  const [lightingWarning, setLightingWarning] = useState(false);
   const [error, setError] = useState('');
   const [loadError, setLoadError] = useState('');
   const [placedPoints, setPlacedPoints] = useState(null);
@@ -279,8 +280,10 @@ export default function PerspectiveArtworkCropper({
   // Finds the painting's edges so most artists only need to confirm.
   const findEdges = useCallback((source) => {
     setPlacedPoints(null);
+    setLightingWarning(false);
     try {
       const result = detectArtworkCorners(source, targetRatio);
+      setLightingWarning(result.unevenLighting);
       const size = sourceDimensions(source);
       const usable = result.found && result.confidence >= 0.85 && isValidQuadrilateral(result.corners, size.width, size.height);
       setCorners(usable ? result.corners : INITIAL_CORNERS);
@@ -480,6 +483,9 @@ export default function PerspectiveArtworkCropper({
           <p className="text-[9px] font-bold uppercase tracking-[.22em] text-[#9A713F]">Your painting</p>
           <h2 id="perspective-cropper-title" className="mt-1 font-display text-2xl text-[#252923] sm:text-3xl">Select the painting</h2>
           <p className="mt-1 max-w-xl text-[13px] leading-6 text-[#51483F]" role="status" aria-live="polite">{guidance}</p>
+          {lightingWarning && <p className="mt-1 max-w-xl text-sm text-amber-900">
+            One side of this photo looks darker. If this comes from a shadow, try photographing the work in even, indirect light.
+          </p>}
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <button type="button" onClick={() => sourceRef.current && findEdges(sourceRef.current)} disabled={busy || !dimensions.width || Boolean(loadError)} className="studio-pill"><ScanLine size={15} aria-hidden="true" /> Find edges</button>

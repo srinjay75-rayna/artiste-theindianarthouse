@@ -6,12 +6,12 @@ import { getPortalSession, portalFetch, subscribePortalSession } from '@/lib/cli
 import StudioFigure, { VISIT_MS } from './StudioFigure';
 
 const characters = {
-  host: { animal: 'fox', title: 'Art House Concierge' },
-  collective: { animal: 'cat', title: 'Collective Studio Companion' },
-  customer: { animal: 'fox', title: 'Your gallery host' },
-  artist: { animal: 'cat', title: 'Your studio companion' },
-  photographer: { animal: 'owl', title: 'Your photography studio companion' },
-  mentor: { animal: 'cat', title: 'Collective Studio Companion' },
+  host: { animal: 'fox' },
+  collective: { animal: 'cat' },
+  customer: { animal: 'fox' },
+  artist: { animal: 'cat' },
+  photographer: { animal: 'owl' },
+  mentor: { animal: 'cat' },
 };
 
 export default function ArtisteGreeter() {
@@ -106,7 +106,7 @@ export default function ArtisteGreeter() {
     <aside className="studio-welcome" role="status" key={wave}>
       <StudioFigure animal={character.animal} role={guest.role} />
       <div className="welcome-ribbon">
-        <small>{character.title}</small>
+        <small>WELCOME TO ARTISTE™</small>
         <strong>{greeting}</strong>
       </div>
       <button type="button" aria-label="Dismiss welcome" onClick={() => setExpanded(false)}>&times;</button>

@@ -68,7 +68,7 @@ class ArtistOrdersErrorBoundary extends Component {
   }
 }
 
-const Interactive3DPaintingViewer = dynamic(() => import('@/components/Interactive3DPaintingViewer'), { ssr: false });
+const StudioShowcase = dynamic(() => import('@/components/StudioShowcase'), { ssr: false });
 const ArtistPrivateEarnings = dynamic(
   () => import('@/components/ArtistPrivateEarnings'),
   { ssr: false, loading: () => null }
@@ -333,7 +333,7 @@ const artworkBlank = {
   framed_price: '',
 };
 
-const approvedCrop = {version:2,manual:true,xmin:0,ymin:0,xmax:1000,ymax:1000};
+
 const payoutBlank = {
   account_holder_name: '',
   bank_account_number: '',
@@ -1980,7 +1980,7 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
 
         {!session ? (
           <div className="artist-login-scene relative mt-8 max-w-xl">
-            <ArtHouse3DStage kind="wing-right" />
+            {isEmbeddedArtOAdda ? <ArtHouse3DStage kind="wing-right" /> : <StudioShowcase />}
             {isEmbeddedArtOAdda ? (
               <EmailOtpAuth
                 accountType="artist"
@@ -2272,22 +2272,17 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
                           ) : (
                             <>
                               <div className="mt-4">
-                                <Interactive3DPaintingViewer
-                                  image={paintingUploadCrop?.previewUrl || paintingOriginalPreviewUrl}
-                                  cropBox={paintingUploadCrop ? approvedCrop : null}
-                                  fallback={<CleanPaintingImage cropBox={paintingUploadCrop ? approvedCrop : null}
-                                    src={paintingUploadCrop?.previewUrl || paintingOriginalPreviewUrl} className="hung--flat" maxHeight="62vh"/>}
-                                  title={form.title || 'Your painting'}
-                                  widthIn={paintingUploadCrop ? Number(form.artwork_width_in) || null : null}
-                                  heightIn={paintingUploadCrop ? Number(form.artwork_height_in) || null : null}
-                                  presentation={/paper/i.test(`${form.medium} ${form.delivery_format}`) ? 'paper' : 'canvas'}
-                                  depthIn={/board|panel/i.test(form.delivery_format) ? 0.3 : 1.5}
-                                />
+                                <div className="grid place-items-center bg-[#f5f2eb] p-4">
+                                  <img alt={form.title || 'Your painting'} draggable={false}
+                                    src={paintingUploadCrop?.previewUrl || paintingOriginalPreviewUrl}
+                                    className="block h-auto max-h-[62dvh] max-w-full object-contain"
+                                    style={{ boxShadow: 'none', filter: 'none' }} />
+                                </div>
                               </div>
                               <details className="mt-3 text-xs text-[#51483F]">
                                 <summary className="cursor-pointer font-semibold">Inspect full-resolution preview</summary>
                                 <div className="mt-3 max-h-[64dvh] overflow-auto overscroll-contain rounded-xl bg-[#ece2d0]" tabIndex={0} aria-label="Scroll to inspect the full-resolution image">
-                                  <img className="block h-auto max-w-none" loading="lazy" draggable={false}
+                                  <img className="block h-auto max-w-none" style={{ boxShadow: "none", filter: "none" }} loading="lazy" draggable={false}
                                     src={paintingUploadCrop?.previewUrl || paintingOriginalPreviewUrl}
                                     alt={form.title || 'Your painting at original resolution'}/>
                                 </div>

@@ -734,6 +734,22 @@ form:focus-within :is([data-art-stage="atelier"],[data-art-stage="camera"]) { bo
   .artiste-hero > :last-child > :has(>[data-art-stage="hero"]) > span { font-size:16px; left:12px; bottom:6px }
 }
 
+.artist-showcase {
+  display:block;
+  width:min(100%, 330px);
+  height:auto;
+  aspect-ratio:1;
+  margin:auto;
+  pointer-events:none;
+}
+@media (min-width:1121px) {
+  .artist-showcase {
+    position:absolute;
+    left:calc(100% + 2vw);
+    top:0;
+    width:min(36vw, 510px);
+  }
+}
 .artist-login-scene > [data-art-stage] { top:34%; width:min(23vw,380px) }
 @media (max-width:1120px) { .artist-login-scene > [data-art-stage] { display:none } }
 @media (max-height:640px) {

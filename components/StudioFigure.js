@@ -157,6 +157,7 @@ export default function StudioFigure({ animal, role }) {
       gl.uniform1f(nod,.13*Math.sin(t*3)+.11*(1-enter));
       const y=10+1.6*Math.sin(4*t);
       for(const sign of [-1,1]) {
+        if(owl) continue;
         oval(fur,-5+sign*20,y+16,0,8,16,7,-sign*.36);
         oval(0xec977e,-5+sign*20,y+17,5,5,10,4,-sign*.36);
       }
@@ -166,12 +167,26 @@ export default function StudioFigure({ animal, role }) {
         const x=-5+sign*11;
         if(owl) oval(cream,x,y+2,17,11,11,5);
         oval(ink,x,y+2,21,5,blink?.7:6,4);
-        if(!blink) oval(0xffffff,x-1,y+4,25,1.5,1.5,1);
-        oval(ink,x,y+11,19,4,1,1,sign*.16);
+        if(!blink) {
+          oval(owl?gold:cat?0x66c6ae:0xcb8147,x,y+2,24,4,5,2);
+          oval(ink,x,y+2,25,cat?1.9:3,4,2);
+          oval(0xffffff,x-1,y+4,27,1.5,1.5,1);
+          oval(cream,x+1.6,y+.5,27,.65,.65,.4);
+        }
+        if(!cat && !owl) oval(cream,-5+sign*17,y-6,14,11,6,5,sign*.42);
+        if(cat) oval(0x73584a,-5+sign*7,y+16,17,1.6,5,2,sign*.3);
+        oval(ink,x,y+11,19,4,1,1,-sign*.16);
         if(!owl) oval(cream,-5+sign*6,y-8,19,10,8,6);
         if(cat) for(const offset of [-1,1]) oval(ink,-5+sign*17,y-8+offset*2,23,7,.42,.5,sign*offset*.15);
       }
-      oval(owl?gold:ink,-5,y-5,25,4,owl?6:3,3);
+      const smile = step(t,.45,1.65)*(1-leave);
+      oval(owl?gold:ink,-5,y-5,25,4,owl?4:3,3);
+      for(let i=-8;i<=8;i++){
+        const u=i/8;
+        oval(owl?0xa64b21:ink,-5+i*.88,y-11+u*u*(1+3*smile),25,.94,.82,1);
+      }
+      if(owl) for(const side of [-1,1]) for(let i=0;i<3;i++)
+        oval(0xcc8347,-5+side*(17+i*3),y-10+i*3,15-i,2,5,2,side*.55);
       oval(cloth,-5,y+24,1,22,10,19,-.17);
       oval(cloth,-5,y+20,14,19,3,cat?5:13,-.12);
       oval(gold,-5,y+26,18,3,3,2);
@@ -185,7 +200,12 @@ export default function StudioFigure({ animal, role }) {
       oval(gold,x-4*Math.sin(a),hand-4*Math.cos(a),11,8,3,8,-a);
       oval(fur,x,hand,15,9,9,7);
       for(const i of [-1,0,1]) oval(fur,x+i*5,hand+7-Math.abs(i),16,3.5,5,4,-i*.32);
-      oval(cream,x,hand,21,5,4,2);
+      if(owl) {
+        for(let i=-1;i<=1;i++) oval(cream,x+i*5,hand+4,21,3,9,2,-i*.28);
+      } else {
+        oval(0xf29c91,x,hand,23,5,4,2);
+        for(let i=-1;i<=1;i++) oval(0xffb4a8,x+i*5,hand+7-Math.abs(i),21,2,2.4,1);
+      }
       if(!still && t<VISIT_MS/1000) frame=requestAnimationFrame(draw);
     }
     frame=requestAnimationFrame(draw);
