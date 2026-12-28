@@ -694,7 +694,7 @@ export default function AccountPage() {
         )}
 
         {!session ? (
-          <div className="mt-8 max-w-2xl">
+          <div className="mx-auto mt-8 max-w-xl">
             <EmailOtpAuth accountType="customer" />
           </div>
         ) : (

@@ -39,8 +39,8 @@ export default async function Verify({ searchParams }) {
         <button className="btn-primary my-5">Verify serial</button>
       </form>
       {message && <p role="status">{message}</p>}
-      {verified && <article className="seal-preview" role="status">
-        <p className="eyebrow">Archive match ? {serial}</p>
+      {verified && <article className="mt-5 rounded-xl border border-green-800 p-4" role="status">
+        <p className="eyebrow">Archive match</p>
         <p className="mt-2">This serial matches an active certificate.</p>
       </article>}
       <p className="mt-5 text-sm text-muted">The public archive confirms certificate status. For ownership or physical artwork verification, contact the studio.</p>

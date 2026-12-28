@@ -243,7 +243,7 @@ export async function GET(request, { params }) {
       ? safeItems.filter((item) => String(item.artist_id || '') === String(artistId || '') || (!item.artist_id && String(item.artist_name || '').trim().toLowerCase() === artistNameForRequest))
       : safeItems;
     const supportPhones = [...new Set([supportPhone, secondarySupportPhone].map((value) => normaliseIndianPhone(value)).filter((value) => /^[6-9]\d{9}$/.test(value)))].map(formatIndianPhone);
-    return NextResponse.json({ order: safeOrder, items: displayItems, shipments: safeOrder.shipments, role, support_phone: supportPhones[0] || supportPhone, support_phone_secondary: supportPhones[1] || '', support_phones: supportPhones.length ? supportPhones : [supportPhone] });
+    return NextResponse.json({ order: safeOrder, items: displayItems, shipments: safeOrder.shipments, role, support_phone: supportPhones[0] || supportPhone, support_phone_secondary: supportPhones[1] || '', support_phones: supportPhones.length ? supportPhones : [supportPhone] }, { headers: { 'Cache-Control': 'private, no-store' } });
   } catch (error) {
     return NextResponse.json({ error: error.message || 'Could not load this order document.' }, { status: 401 });
   }

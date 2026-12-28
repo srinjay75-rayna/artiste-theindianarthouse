@@ -21,7 +21,6 @@ import {
   portalFetch,
   subscribePortalSession,
 } from '@/lib/client-auth';
-import ArtHouse3DStage from '@/components/ArtHouse3DStage';
 import EmailOtpAuth from '@/components/EmailOtpAuth';
 import IndianAddressForm from '@/components/IndianAddressForm';
 import FoundingArtistApplication from '@/components/FoundingArtistApplication';
@@ -68,7 +67,6 @@ class ArtistOrdersErrorBoundary extends Component {
   }
 }
 
-const StudioShowcase = dynamic(() => import('@/components/StudioShowcase'), { ssr: false });
 const ArtistPrivateEarnings = dynamic(
   () => import('@/components/ArtistPrivateEarnings'),
   { ssr: false, loading: () => null }
@@ -1897,7 +1895,7 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
       <div className="mx-auto w-full max-w-[1600px] px-4 sm:px-8 lg:px-12">
 
         <div className="mb-8 flex flex-wrap items-center justify-between gap-3">
-          <a href={isEmbeddedArtOAdda ? '/art-o-adda' : '/#gallery'} className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-clay">
+          <a href={isEmbeddedArtOAdda ? '/art-o-adda' : '/#gallery'} className="btn-secondary inline-flex items-center justify-center gap-2">
             <ArrowLeft size={14} /> {isEmbeddedArtOAdda ? 'Back to Art O Adda Collective' : 'Back to Collection'}
           </a>
         </div>
@@ -1979,8 +1977,7 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
         )}
 
         {!session ? (
-          <div className="artist-login-scene relative mt-8 max-w-xl">
-            {isEmbeddedArtOAdda ? <ArtHouse3DStage kind="wing-right" /> : <StudioShowcase />}
+          <div className="mx-auto mt-8 max-w-xl">
             {isEmbeddedArtOAdda ? (
               <EmailOtpAuth
                 accountType="artist"

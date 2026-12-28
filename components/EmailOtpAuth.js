@@ -381,7 +381,7 @@ export default function EmailOtpAuth({ accountType = 'customer', onSent, organiz
   }
 
   return (
-    <section className="overflow-hidden rounded-3xl border border-[#D5C5AA] bg-[#F9F4EA] shadow-soft">
+    <section className="rounded-3xl border border-[#D5C5AA] bg-[#F9F4EA] shadow-soft">
       {!isArtist && (
         <div className="border-b border-[#D5C5AA] bg-[#ECE2D0]/55 p-6 md:p-7">
           <p className="eyebrow">FOR COLLECTORS · ORIGINAL PAINTINGS &amp; LIMITED-EDITION PHOTOGRAPHY</p>
@@ -493,7 +493,7 @@ export default function EmailOtpAuth({ accountType = 'customer', onSent, organiz
         )}
 
         <form onSubmit={submit} className="mt-5 grid gap-4">
-          <AtelierScene camera={effectiveCreatorRole === 'Photographer'} wings={false} />
+          <AtelierScene />
           {mode === 'signup' && (
             <>
               <label className="label">

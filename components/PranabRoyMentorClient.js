@@ -261,7 +261,7 @@ export default function PranabRoyMentorClient() {
   return (
     <main className="paper-grain min-h-screen px-4 py-8 sm:px-7 md:py-12">
       <div className="mx-auto max-w-7xl">
-        <Link href="/art-o-adda" className="inline-flex items-center gap-2 text-[10px] font-bold uppercase tracking-[.18em] text-clay">
+        <Link href="/art-o-adda" className="btn-secondary inline-flex items-center justify-center gap-2">
           <ArrowLeft size={13} /> Art O Adda Collective
         </Link>
 

@@ -78,11 +78,11 @@ export function GlobalArtMotionLayer(){
   </>;
 }
 
-export function AtelierScene({camera=false, wings=true}) {
+export function AtelierScene() {
   return <div className="atelier-space">
-    {wings && <ArtHouse3DStage kind="wing-left" />}
-    <ArtHouse3DStage kind={camera?'camera':'atelier'} />
-    {wings && <ArtHouse3DStage kind="wing-right" />}
+    <ArtHouse3DStage kind="wing-left" />
+    <ArtHouse3DStage kind="atelier" />
+    <ArtHouse3DStage kind="wing-right" />
   </div>;
 }
 

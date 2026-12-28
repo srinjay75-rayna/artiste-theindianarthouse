@@ -72,7 +72,10 @@ try {
   await mobile.route('**/*',route => route.request().url().startsWith(host) ? route.continue() : route.abort());
   await mobile.goto(host+'/');
   await verifyMotion(mobile.locator('[data-art-stage=hero]'));
-  assert.equal(await mobile.evaluate(()=>getComputedStyle(document.body,'::before').animationName),'drift-dots');
+  const dots=mobile.locator('[data-art-stage=background]');
+  await verifyMotion(dots);
+  const privateDoc=await mobile.request.get(host+'/api/order-documents/00000000-1111-2222-3333-444444444444');
+  assert.equal(privateDoc.status(),401);
   await mobile.evaluate(()=>{
     const event = new Event('beforeinstallprompt',{cancelable:true});
     event.prompt = () => { window.promptOpened = true; };
@@ -82,13 +85,16 @@ try {
   await mobile.getByText('Install Artiste',{exact:true}).tap();
   assert.ok(await mobile.evaluate(()=>window.promptOpened));
   await mobile.getByLabel('Pause animations').filter({visible:true}).tap();
-  await mobile.waitForFunction(()=>getComputedStyle(document.body,'::before').animationPlayState==='paused');
+  await mobile.waitForSelector('.site-navbar[data-paused="true"]');
+  const pausedDots=await dots.evaluate(canvas=>canvas.toDataURL());
+  await mobile.waitForTimeout(250);
+  assert.ok(pausedDots===await dots.evaluate(canvas=>canvas.toDataURL()));
   await mobile.getByLabel('Play animations').filter({visible:true}).tap();
   assert.ok(await mobile.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   await mobile.locator('nav[aria-label="Mobile navigation"] a').first().tap();
   assert.ok(await mobile.locator('.link-dots').evaluate(el=>el.getAnimations().length));
   await mobile.close();
-  for (const path of ['/artist','/studio-vault-owner','/art-o-adda/artist','/art-o-adda/pranab-roy','/verify?serial=ART-PTG-2026-001','/invoice/fixture','/certificate/fixture','/journal','/']) {
+  for (const path of ['/account','/artist','/studio-vault-owner','/art-o-adda/artist','/art-o-adda/pranab-roy','/verify?serial=ART-PTG-2026-001','/invoice/fixture','/certificate/fixture','/journal','/']) {
     const response = await page.goto(host+path,{waitUntil:'domcontentloaded'});
     console.log(path,response.status());
     assert.ok(response.ok());
@@ -101,10 +107,12 @@ try {
     }
     if(path==='/art-o-adda/artist') await page.waitForURL('**/art-o-adda');
     await verifyMotion(page.locator('[data-art-stage=rail-left]'));
-    if(['/artist','/art-o-adda/artist','/art-o-adda/pranab-roy'].includes(path)){
+    if(['/account','/artist','/art-o-adda/artist','/art-o-adda/pranab-roy'].includes(path)){
       const stage=page.locator('[data-art-stage=atelier]').first();
       await stage.scrollIntoViewIfNeeded();
       await verifyMotion(stage);
+      assert.equal(await page.locator('[data-art-stage^=wing]').count(),2);
+      assert.equal(await page.locator('[data-art-stage=camera]').count(),0);
     }
     if(path==='/studio-vault-owner'){
       const studio=page.locator('[data-art-stage=atelier]');
@@ -182,6 +190,7 @@ try {
   await page.emulateMedia({reducedMotion:'reduce'});
   assert.equal(await frameAnimation(),'none');
   await page.locator('.passing-gallery button').first().click();
+  assert.equal(await page.locator('.seal-preview').count(),0);
   await page.getByRole('dialog',{name:/collection viewing room/i}).getByText('Fixture Painting',{exact:true}).first().waitFor();
   await page.getByLabel('Close details').click();
   await page.getByRole('button',{name:/surprise me/i}).click();
@@ -264,8 +273,8 @@ try {
   await page.getByLabel('Close details').waitFor({state:'detached'});
   await page.goto(host+'/collection?tab=photography');
   await page.locator('.art-card--photography .art-card-media button').first().click();
-  await page.getByText('Preview gold-sealed certificate').click();
-  await page.locator('.seal-preview').waitFor();
+  assert.equal(await page.locator('.seal-preview').count(),0);
+  assert.equal(await page.getByText(/Preview gold-sealed certificate/i).count(),0);
   await page.getByText('Build Your Photography Edition').waitFor();
   const pricing=await page.request.get(host+'/api/photography/prices?paintingId='+photograph.id);
   assert.equal(pricing.status(),200);
