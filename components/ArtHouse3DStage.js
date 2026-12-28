@@ -14,7 +14,7 @@ function runStageClock() {
   const controls = new AbortController();
   const options = {signal:controls.signal, passive:true, capture:true};
   let frame, last, targetX=0, targetY=0, active=false;
-  const paused = () => reduced.matches || document.hidden ||
+  const paused = () => (reduced.matches && !document.querySelector('.site-navbar[data-play-reduced="true"]')) || document.hidden ||
     !!document.querySelector('.site-navbar[data-paused="true"]');
   function draw(now) {
     const dt = Math.min(.05, (now-(last || now))/1000);
@@ -58,8 +58,9 @@ function runStageClock() {
   window.addEventListener('pointerup',release,options);
   window.addEventListener('pointercancel',release,options);
   const pauseObserver=new MutationObserver(restart);
-  pauseObserver.observe(document.body,{subtree:true,attributes:true,attributeFilter:['data-paused']});
+  pauseObserver.observe(document.body,{subtree:true,attributes:true,attributeFilter:['data-paused','data-play-reduced']});
   document.addEventListener('visibilitychange',restart,options);
+  window.addEventListener('pageshow',restart,options);
   reduced.addEventListener('change',restart,options);
   restart();
   return ()=>{ controls.abort(); pauseObserver.disconnect(); cancelAnimationFrame(frame); };

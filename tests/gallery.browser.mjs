@@ -93,7 +93,32 @@ try {
   assert.ok(await mobile.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   await mobile.locator('nav[aria-label="Mobile navigation"] a').first().tap();
   assert.ok(await mobile.locator('.link-dots').evaluate(el=>el.getAnimations().length));
+  for(const [width,path] of [[320,'/account'],[390,'/artist'],[430,'/art-o-adda/pranab-roy']]){
+    await mobile.setViewportSize({width,height:800});
+    await mobile.goto(host+path);
+    await mobile.locator('.atelier-space').scrollIntoViewIfNeeded();
+    for(const kind of ['wing-left','atelier','wing-right','rail-left','rail-right']){
+      await verifyMotion(mobile.locator('[data-art-stage='+kind+']'));
+    }
+    assert.ok(await mobile.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  }
+  await mobile.emulateMedia({reducedMotion:'reduce'});
+  await mobile.evaluate(()=>localStorage.removeItem('artiste-motion'));
+  await mobile.reload();
+  await mobile.waitForSelector('.site-navbar[data-paused="true"]');
+  await mobile.getByLabel('Open navigation',{exact:true}).tap();
+  await mobile.getByText('Add Artiste to Home Screen').tap();
+  await mobile.getByText(/In Chrome, open/).waitFor();
+  await mobile.getByLabel('Play animations').filter({visible:true}).tap();
+  await verifyMotion(dots);
   await mobile.close();
+  const iphone=await browser.newPage({isMobile:true,hasTouch:true,viewport:{width:390,height:844},userAgent:'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1'});
+  await iphone.route('**/*',r=>r.request().url().startsWith(host)?r.continue():r.abort());
+  await iphone.goto(host+'/');
+  await iphone.getByLabel('Open navigation',{exact:true}).tap();
+  await iphone.getByText('Add Artiste to Home Screen').tap();
+  await iphone.getByText(/In Safari, tap Share/).waitFor();
+  await iphone.close();
   for (const path of ['/account','/artist','/studio-vault-owner','/art-o-adda/artist','/art-o-adda/pranab-roy','/verify?serial=ART-PTG-2026-001','/invoice/fixture','/certificate/fixture','/journal','/']) {
     const response = await page.goto(host+path,{waitUntil:'domcontentloaded'});
     console.log(path,response.status());

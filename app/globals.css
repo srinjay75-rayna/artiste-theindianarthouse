@@ -551,7 +551,7 @@ body.artwork-open .rayna-launcher-row { visibility: hidden; }
 .hero-word svg { position:absolute; left:0; width:100%; bottom:-.025em; fill:none; stroke:#a36226; stroke-width:3; stroke-linecap:round; }
 .motion-toggle { display:flex; align-items:center; justify-content:center; gap:.4rem; min-width:36px; min-height:36px; border:1px solid #b29869; border-radius:999px; color:#17382e; font-size:12px; }
 .motion-toggle:hover { background:#fff4d9; }
-@media (prefers-reduced-motion:reduce) { .motion-toggle { display:none; } }
+@media (min-width:768px) and (prefers-reduced-motion:reduce) { .motion-toggle { display:none; } }
 @media (min-width:768px) and (max-width:1023px) {
   .site-nav-links { gap:.75rem; letter-spacing:.08em; }
   .site-navbar>div:first-child { width:98vw; gap:.4rem; }
@@ -710,7 +710,14 @@ form:focus-within [data-art-stage="atelier"] { box-shadow:0 8px 24px #ad772f45 }
 @media print { [data-art-stage], .art-rails { display:none !important } }
 
 .atelier-space { position:relative; min-width:0 }
-[data-art-stage^="wing"] { display:none }
+@media screen and (max-width:959.98px) {
+  .atelier-space {
+    display:grid; grid-template-columns:min(17%,88px) minmax(0,1fr) min(17%,88px);
+    align-items:center; gap:6px; margin:5px -12px 18px;
+  }
+  .atelier-space [data-art-stage="atelier"] { margin:0 }
+  [data-art-stage^="wing"] { width:100%; height:auto; aspect-ratio:4/5 }
+}
 @media screen and (min-width:960px) {
   [data-art-stage^="wing"] {
     display:block; position:absolute; top:50%; transform:translateY(-50%);

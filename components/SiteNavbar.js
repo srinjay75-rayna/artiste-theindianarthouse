@@ -45,9 +45,12 @@ export default function SiteNavbar() {
 
   const [paused, setPaused] = useState(false);
   const [install, setInstall] = useState(null);
+  const [canInstall, setCanInstall] = useState(false);
+  const [playReduced, setPlayReduced] = useState(false);
   const [appleMobile, setAppleMobile] = useState(false);
   useEffect(() => {
     if (navigator.standalone || matchMedia('(display-mode: standalone)').matches) return;
+    setCanInstall(true);
     setAppleMobile(/iPhone|iPad|iPod/.test(navigator.userAgent) ||
       (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1));
     function ready(event) {
@@ -55,7 +58,7 @@ export default function SiteNavbar() {
       event.preventDefault();
       setInstall(event);
     }
-    const installed = () => setInstall(null);
+    const installed = () => { setInstall(null); setCanInstall(false); };
     window.addEventListener('beforeinstallprompt', ready);
     window.addEventListener('appinstalled', installed);
     return () => {
@@ -64,7 +67,16 @@ export default function SiteNavbar() {
     };
   }, []);
   useEffect(() => {
-    try { setPaused(localStorage.getItem('artiste-motion') === 'paused'); } catch {}
+    const reducedPhone = matchMedia('(max-width:767px) and (prefers-reduced-motion:reduce)');
+    function syncMotion() {
+      let saved;
+      try { saved = localStorage.getItem('artiste-motion'); } catch {}
+      setPaused(saved === 'paused' || (reducedPhone.matches && saved !== 'playing'));
+      setPlayReduced(reducedPhone.matches && saved === 'playing');
+    }
+    syncMotion();
+    reducedPhone.addEventListener('change',syncMotion);
+    return () => reducedPhone.removeEventListener('change',syncMotion);
   }, []);
   const motionControl = (
     <button type="button" className="motion-toggle"
@@ -72,6 +84,7 @@ export default function SiteNavbar() {
       title={paused ? 'Play animations' : 'Pause animations'}
       onClick={() => {
         setPaused(!paused);
+        setPlayReduced(paused && matchMedia('(max-width:767px) and (prefers-reduced-motion:reduce)').matches);
         try { localStorage.setItem('artiste-motion', paused ? 'playing' : 'paused'); } catch {}
       }}>
       {paused ? <Play size={15}/> : <Pause size={15}/>}
@@ -495,7 +508,7 @@ export default function SiteNavbar() {
   ========================================== */
 
   return (
-    <header data-paused={paused} className="site-navbar sticky top-0 z-50 border-b border-[#D5C5AA] shadow-[0_5px_22px_rgba(38,56,50,.045)]">
+    <header data-paused={paused} data-play-reduced={playReduced} className="site-navbar sticky top-0 z-50 border-b border-[#D5C5AA] shadow-[0_5px_22px_rgba(38,56,50,.045)]">
 
       <div className="mx-auto flex min-h-[3.5rem] w-[92vw] max-w-none items-center justify-between gap-1 px-[max(8px,1.2vw)] sm:min-h-[4.5rem] sm:gap-3">
 
@@ -769,10 +782,12 @@ export default function SiteNavbar() {
                 onClick={() => { install.prompt(); setInstall(null); }}>
                 Install Artiste
               </button>
-            ) : appleMobile && (
+            ) : canInstall && (
               <details className="col-span-2 px-3 text-xs">
                 <summary className="py-4">Add Artiste to Home Screen</summary>
-                In Safari, tap Share, then Add to Home Screen and Add.
+                {appleMobile
+                  ? 'In Safari, tap Share, then Add to Home Screen. Enable Open as Web App if shown, then tap Add.'
+                  : 'In Chrome, open the ? menu, choose Add to Home screen or Install app, then confirm.'}
               </details>
             )}
 
