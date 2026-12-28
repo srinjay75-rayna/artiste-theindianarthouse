@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import {
-  Pause, Play, CircleUserRound,
+  CircleUserRound,
   Menu,
   ShoppingBag,
   Heart,
@@ -43,10 +43,8 @@ export default function SiteNavbar() {
   const pathname = usePathname();
   const router = useRouter();
 
-  const [paused, setPaused] = useState(false);
   const [install, setInstall] = useState(null);
   const [canInstall, setCanInstall] = useState(false);
-  const [playReduced, setPlayReduced] = useState(false);
   const [appleMobile, setAppleMobile] = useState(false);
   useEffect(() => {
     if (navigator.standalone || matchMedia('(display-mode: standalone)').matches) return;
@@ -65,35 +63,6 @@ export default function SiteNavbar() {
       window.removeEventListener('appinstalled', installed);
     };
   }, []);
-  useEffect(() => {
-    const reducedPhone = matchMedia('(prefers-reduced-motion:reduce)');
-    function syncMotion() {
-      let saved;
-      try { saved = localStorage.getItem('artiste-motion'); } catch {}
-      setPaused(saved === 'paused' || (saved !== 'playing' && reducedPhone.matches));
-      setPlayReduced(saved === 'playing');
-    }
-    syncMotion();
-    reducedPhone.addEventListener('change',syncMotion);
-    window.addEventListener('storage',syncMotion);
-    return () => {
-      reducedPhone.removeEventListener('change',syncMotion);
-      window.removeEventListener('storage',syncMotion);
-    };
-  }, []);
-  const motionControl = (
-    <button type="button" className="motion-toggle"
-      aria-label={paused ? 'Play animations' : 'Pause animations'}
-      title={paused ? 'Play animations' : 'Pause animations'}
-      onClick={() => {
-        setPaused(!paused);
-        setPlayReduced(paused);
-        try { localStorage.setItem('artiste-motion', paused ? 'playing' : 'paused'); } catch {}
-      }}>
-      {paused ? <Play size={15}/> : <Pause size={15}/>}
-      <span className="lg:hidden">{paused ? 'Play animations' : 'Pause animations'}</span>
-    </button>
-  );
   const [identity, setIdentity] = useState(null);
   const [portalAccountType, setPortalAccountType] = useState('guest');
   const [portalSessionReady, setPortalSessionReady] = useState(false);
@@ -511,7 +480,7 @@ export default function SiteNavbar() {
   ========================================== */
 
   return (
-    <header data-paused={paused} data-play-reduced={playReduced} className="site-navbar sticky top-0 z-50 border-b border-[#D5C5AA] shadow-[0_5px_22px_rgba(38,56,50,.045)]">
+    <header className="site-navbar sticky top-0 z-50 border-b border-[#D5C5AA] shadow-[0_5px_22px_rgba(38,56,50,.045)]">
 
       <div className="site-navbar-inner mx-auto flex min-h-[3.5rem] w-[92vw] max-w-none items-center justify-between gap-1 px-[max(8px,1.2vw)] sm:min-h-[4.5rem] sm:gap-3">
 
@@ -536,7 +505,6 @@ export default function SiteNavbar() {
         </nav>
 
         <div className="ml-auto flex shrink-0 items-center gap-1 sm:gap-3">
-          <div className="hidden lg:block">{motionControl}</div>
 
           <button
             type="button"
@@ -826,7 +794,6 @@ export default function SiteNavbar() {
                 {link.label}
               </Link>
             ))}
-            <div className="col-span-2 border-t border-[#D5C5AA]/70 pt-3">{motionControl}</div>
           </div>
         </nav>
       )}

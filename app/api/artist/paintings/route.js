@@ -1,3 +1,4 @@
+import { PAINTING_DISPLAY_VERSION } from '@/lib/painting-window';
 import { completeSurface, surfaceFiles } from '@/lib/painting-surface';
 import { NextResponse, after } from 'next/server';
 import crypto from 'node:crypto';
@@ -293,7 +294,7 @@ export async function POST(request) {
       framed_image_url: framedStatus === 'Framed' ? galleryImages[1] : null,
       framed_storage_path: framedStatus === 'Framed' ? masterPaths[1] : null,
       certificate_id: photographerStudio ? `ART-COA-${crypto.randomUUID().replaceAll('-', '').slice(0, 12).toUpperCase()}` : null,
-      ...(!photographerStudio && body.approved_crop === true ? {clean_crop_box:{version:2,manual:true,xmin:0,ymin:0,xmax:1000,ymax:1000}} : {}),
+      ...(!photographerStudio && body.approved_crop === true ? {clean_crop_box:{version:2,displayVersion:PAINTING_DISPLAY_VERSION,manual:true,xmin:0,ymin:0,xmax:1000,ymax:1000}} : {}),
       category, ...numeric, image_url: galleryImages[0], stock_quantity: stockQuantity,
       high_res_storage_path: masterPaths[0], master_storage_paths: masterPaths,
       edition_details: photographerStudio ? 'Limited edition · Grades I–IV · 30 / 20 / 10 / 5 copies' : editionDetails,

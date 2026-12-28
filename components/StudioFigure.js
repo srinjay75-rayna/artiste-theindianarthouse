@@ -32,7 +32,6 @@ export default function StudioFigure({ animal, role }) {
   useEffect(() => {
     const canvas = ref.current;
     const host = canvas.parentElement;
-    const still = matchMedia('(prefers-reduced-motion: reduce)').matches || !!document.querySelector('.site-navbar[data-paused="true"]');
     let width,figureWidth,viewport,height;
     function measure() {
       width=host.offsetWidth;
@@ -41,7 +40,7 @@ export default function StudioFigure({ animal, role }) {
       height=window.innerHeight;
     }
     measure();
-    positionFigure(host,still?3:0,width,figureWidth,viewport,height);
+    positionFigure(host,0,width,figureWidth,viewport,height);
     const gl = ref.current.getContext('webgl', { alpha: true, antialias: true });
     if (!gl) {
       canvas.hidden=true;
@@ -131,7 +130,7 @@ export default function StudioFigure({ animal, role }) {
     resize.observe(host);
     window.addEventListener('resize',measure);
     function draw(now) {
-      const t=still?3:(now-start)/1000;
+      const t=(now-start)/1000;
       positionFigure(host,t,width,figureWidth,viewport,height);
       const enter=step(t,.74,1.86), leave=step(t,5.55,6.63);
       const rise=step(t,1.52,2.05)-step(t,3.65,4.14)+step(t,4.7,5.16);
@@ -204,7 +203,7 @@ export default function StudioFigure({ animal, role }) {
         oval(0xf29c91,x,hand,23,5,4,2);
         for(let i=-1;i<=1;i++) oval(0xffb4a8,x+i*5,hand+7-Math.abs(i),21,2,2.4,1);
       }
-      if(!still && t<VISIT_MS/1000) frame=requestAnimationFrame(draw);
+      if(t<VISIT_MS/1000) frame=requestAnimationFrame(draw);
     }
     frame=requestAnimationFrame(draw);
     return ()=>{resize.disconnect(); window.removeEventListener("resize",measure); cancelAnimationFrame(frame); gl.deleteBuffer(buffer); gl.deleteProgram(program);};

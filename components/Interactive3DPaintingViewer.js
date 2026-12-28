@@ -2,7 +2,7 @@
 
 import usePaintingSurface from './usePaintingSurface';
 
-import { paintingWindow, legacyBox } from '@/lib/painting-window';
+import { paintingWindow, PAINTING_DISPLAY_VERSION } from '@/lib/painting-window';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Minus, Plus, RotateCcw } from 'lucide-react';
 import ArtworkProtectionOverlay from '@/components/ArtworkProtectionOverlay';
@@ -666,10 +666,10 @@ export default function Interactive3DPaintingViewer({
 
     loadImage(image).then(async (photo) => {
       if (cancelled) return;
-      const detected = cropBox?.manual || cropBox?.detector === 6 ? cropBox : await legacyBox(image, photo, widthIn, heightIn) || cropBox;
-      if (cancelled) return;
-      const area = paintingWindow(photo, detected, widthIn, heightIn);
-      const fit = fitArtwork(widthIn, heightIn, area.ratio || photo.naturalWidth * area.w / (photo.naturalHeight * area.h));
+      const box = cropBox?.displayVersion === PAINTING_DISPLAY_VERSION ? cropBox : null;
+      const area = paintingWindow(photo, box, widthIn, heightIn);
+      const aspect = area.ratio || photo.naturalWidth * area.w / (photo.naturalHeight * area.h);
+      const fit = fitArtwork(widthIn, (!box || box.resize) && widthIn > 0 ? widthIn / aspect : heightIn, aspect);
       const scene = buildScene({ presentation, fit, depthIn, matIn, mouldingIn });
       host.replaceChildren(canvas);
       resize();

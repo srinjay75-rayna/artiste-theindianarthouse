@@ -1,3 +1,4 @@
+import { projectedWindow, PAINTING_DISPLAY_VERSION } from '@/lib/painting-window';
 import { completeSurface, surfaceFiles } from '@/lib/painting-surface';
 import { NextResponse, after } from 'next/server';
 import crypto from 'node:crypto';
@@ -84,8 +85,19 @@ export async function PATCH(request, { params }) {
     if (artist.creator_role === 'Photographer' && body.price !== undefined) {
       return NextResponse.json({ error: 'Photography edition retail prices are calculated from your Grade I Artist Fee and cannot be edited directly.' }, { status: 400 });
     }
+    let resizedBox;
+    if (body.resize !== undefined) {
+      if (artist.creator_role === 'Photographer' || existing.category === 'Photography' ||
+          !projectedWindow(body.resize, 1, null)) {
+        return NextResponse.json({ error: 'Select four valid painting corners.' }, { status: 400 });
+      }
+      if (existing.image_url !== body.resize_image_url || (requestedGalleryImages && requestedGalleryImages[0] !== existing.image_url) || body.replace_primary_photo) {
+        return NextResponse.json({ error: 'The main photo changed. Reopen Resize for the current photo.' }, { status: 409 });
+      }
+      resizedBox = { version: 2, displayVersion: PAINTING_DISPLAY_VERSION, manual: true, resize: true, points: body.resize.map(({x,y}) => ({x,y})) };
+    }
     const allowed = ['title', 'medium', 'dimensions', 'description', 'framed_status', 'video_urls', ...(artist.creator_role === 'Photographer' ? ['photo_aspect_ratio', 'series_collection', 'capture_location', 'capture_year', 'camera_capture_notes', 'photo_orientation', 'edition_cap'] : ['price', 'artwork_width_in', 'artwork_height_in', 'artwork_width_cm', 'artwork_height_cm', 'presentation_options', 'self_packing_cost', 'framed_outer_width_in', 'framed_outer_height_in', 'packaging_method', 'packaging_depth_in', 'manual_packed_weight_kg', 'manual_packed_length_cm', 'manual_packed_breadth_cm', 'manual_packed_height_cm']), 'weight_kg', 'length_cm', 'breadth_cm', 'height_cm', 'category', 'edition_details', 'print_details', 'delivery_format', 'delivery_format_other'];
-    const update = {};
+    const update = resizedBox ? { clean_crop_box: resizedBox } : {};
     for (const key of allowed) if (body[key] !== undefined) update[key] = body[key];
     const painterDetailsRequested = artist.creator_role !== 'Photographer' && (
       ['title', 'medium', 'dimensions', 'description', 'framed_status', 'artwork_width_in', 'artwork_height_in', 'artwork_width_cm', 'artwork_height_cm', 'presentation_options', 'self_packing_cost', 'framed_outer_width_in', 'framed_outer_height_in', 'packaging_method', 'packaging_depth_in', 'manual_packed_weight_kg', 'manual_packed_length_cm', 'manual_packed_breadth_cm', 'manual_packed_height_cm', 'delivery_format', 'delivery_format_other'].some((key) => body[key] !== undefined)
@@ -395,7 +407,7 @@ export async function PATCH(request, { params }) {
       if (update.gallery_images.length > limit) return NextResponse.json({ error: artist.creator_role === 'Photographer' ? 'A Fine-Art Photography listing must contain exactly one master photograph.' : 'An Original Painting may keep one master photo and up to four optional supporting views.' }, { status: 400 });
       update.image_url = update.gallery_images[0];
       if (artist.creator_role !== 'Photographer' && existing.image_url !== update.image_url) update.clean_crop_box = body.approved_crop === true
-        ? {version:2,manual:true,xmin:0,ymin:0,xmax:1000,ymax:1000} : null;
+        ? {version:2,displayVersion:PAINTING_DISPLAY_VERSION,manual:true,xmin:0,ymin:0,xmax:1000,ymax:1000} : null;
     }
     if (artist.creator_role !== 'Photographer') {
       if (nextFramedStatus === 'Framed') {
@@ -408,6 +420,7 @@ export async function PATCH(request, { params }) {
     }
     if (!Object.keys(update).length) return NextResponse.json({ error: 'No changes supplied.' }, { status: 400 });
     let save = supabase.from('paintings').update(update).eq('id', id).eq('artist_id', artist.id);
+    if (resizedBox) save = save.eq('image_url', body.resize_image_url);
     if (replacePrimary) save = save.eq('image_url', body.replace_primary_photo);
     const { data, error } = await save.select('*').single();
     if (error) throw error;

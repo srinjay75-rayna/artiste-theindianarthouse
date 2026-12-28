@@ -8,6 +8,7 @@ import { readFile } from 'node:fs/promises';
 
 const artist = { id: 'a', artist_name: 'Test painter', creator_role: 'Painter', is_approved: true };
 const painting = { id: 'p', artist_id: 'a', artist_name: artist.artist_name, title: 'Fixture Painting', category: 'Painting',
+  clean_crop_box: { version:2, displayVersion:1, manual:true, xmin:100, ymin:200, xmax:900, ymax:800 },
   medium: 'Oil on canvas', artwork_width_in: 24, artwork_height_in: 12, price: 10000, is_approved: true,
   image_url: 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="320" height="200"><rect width="320" height="200" fill="white"/><rect x="32" y="32" width="256" height="136" fill="black"/><rect x="40" y="40" width="240" height="120" fill="blue"/></svg>') };
 const photographer={...artist,id:'b',creator_role:'Photographer',artist_name:'Test photographer'};
@@ -71,6 +72,9 @@ try {
   mobile.setDefaultTimeout(6500);
   await mobile.route('**/*',route => route.request().url().startsWith(host) ? route.continue() : route.abort());
   await mobile.goto(host+'/');
+  const houseMenu = mobile.getByRole('button',{name:'Open navigation menu',exact:true});
+  await houseMenu.tap();
+  await mobile.getByRole('dialog',{name:'A considered art house.'}).getByLabel('Close navigation menu').tap();
   await verifyMotion(mobile.locator('[data-art-stage=hero]'));
   const dots=mobile.locator('[data-art-stage=background]');
   await verifyMotion(dots);
@@ -84,7 +88,7 @@ try {
   await mobile.getByLabel('Open navigation',{exact:true}).tap();
   await mobile.getByText('Install Artiste',{exact:true}).tap();
   assert.ok(await mobile.evaluate(()=>window.promptOpened));
-  assert.equal(await mobile.locator('.motion-toggle:visible').count(),1);
+  assert.equal(await mobile.locator('.motion-toggle:visible').count(),0);
   assert.ok(await mobile.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   await mobile.locator('nav[aria-label="Mobile navigation"] a').first().tap();
   assert.ok(await mobile.locator('.link-dots').evaluate(el=>el.getAnimations().length));
@@ -100,14 +104,12 @@ try {
   await mobile.emulateMedia({reducedMotion:'reduce'});
   await mobile.evaluate(()=>localStorage.removeItem('artiste-motion'));
   await mobile.reload();
-  await mobile.waitForSelector('.site-navbar[data-paused="true"]');
+  await mobile.waitForSelector('.site-navbar');
   assert.equal(await mobile.locator('.motion-toggle:visible').count(),0);
   await mobile.getByLabel('Open navigation',{exact:true}).tap();
   await mobile.getByText('Add Artiste to Home Screen').tap();
   await mobile.getByText(/In Chrome, open/).waitFor();
-  const stillDots=await dots.evaluate(canvas=>canvas.toDataURL());
-  await mobile.waitForTimeout(300);
-  assert.equal(await dots.evaluate(canvas=>canvas.toDataURL()),stillDots);
+  await verifyMotion(dots);
   await mobile.close();
   const iphone=await browser.newPage({isMobile:true,hasTouch:true,viewport:{width:390,height:844},userAgent:'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1'});
   await iphone.route('**/*',r=>r.request().url().startsWith(host)?r.continue():r.abort());
@@ -208,15 +210,10 @@ try {
   const start = await sunPosition();
   await page.waitForTimeout(450);
   assert.notEqual(await sunPosition(), start);
-  await page.getByRole('button',{name:'Pause animations'}).click();
-  await page.waitForTimeout(100);
-  const paused = await sunPosition();
-  await page.waitForTimeout(250);
-  assert.equal(await sunPosition(), paused);
-  await page.getByRole('button',{name:'Play animations'}).click();
+  assert.equal(await page.getByRole('button',{name:/^(Play|Pause) animations$/}).count(),0);
   await page.emulateMedia({reducedMotion:'reduce'});
-  assert.equal(await frameAnimation(),'none');
-  await page.locator('.passing-gallery button').first().click();
+  assert.equal(await frameAnimation(),'frame-sway');
+  await page.locator('.passing-gallery button').first().press('Enter');
   assert.equal(await page.locator('.seal-preview').count(),0);
   await page.getByRole('dialog',{name:/collection viewing room/i}).getByText('Fixture Painting',{exact:true}).first().waitFor();
   await page.getByLabel('Close details').click();
@@ -230,7 +227,10 @@ try {
   await page.getByRole('button',{name:'Clear all filters'}).click();
   assert.equal(await collective.getAttribute('aria-pressed'),'false');
   }
-  await page.waitForFunction(()=>document.querySelector('.art-card--painting .hung-face')?.style.transform.startsWith('matrix'));
+  const originalFace = page.locator('.art-card--painting .hung-piece[data-ready=true] .hung-face').first();
+  await originalFace.waitFor();
+  assert.deepEqual(await originalFace.evaluate(face => [face.style.width, face.style.height, face.style.transform]), ['100%', '100%', '']);
+  assert.equal(await originalFace.evaluate(face => Number(face.closest('.hung-piece').style.getPropertyValue('--ratio'))), 320 / 200);
   const cardStage=page.locator('.art-card-media [data-art-stage=card]').first();
   await cardStage.scrollIntoViewIfNeeded();
   await verifyMotion(cardStage);

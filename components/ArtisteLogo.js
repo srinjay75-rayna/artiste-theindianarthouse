@@ -9,18 +9,18 @@ export function ArtisteLogoMark({ size = 46, className = '' }) {
         className="artiste-logo-mark h-full w-full object-contain" decoding="async" />
       <svg viewBox="0 0 487 487" className="artiste-logo-animation absolute inset-0 h-full w-full" focusable="false">
         <defs>
-          <mask id={`${maskId}-emblem`} maskUnits="userSpaceOnUse" x="0" y="0" width="487" height="487">
-            <rect width="487" height="487" fill="white" />
-            <circle cx="243.5" cy="243.5" r="80" fill="black" />
-          </mask>
-          <mask id={`${maskId}-letter`} maskUnits="userSpaceOnUse" x="0" y="0" width="487" height="487">
-            <circle cx="243.5" cy="243.5" r="80" fill="white" />
-          </mask>
+          <path id={`${maskId}-a`} clipRule="evenodd" fillRule="evenodd" d="M248 202 L260.5 200 L274.5 282 Q276 287 284.5 287.5 L283 297.5 H248.5 L249 287.5 Q259 287 257.5 283 L254 266 H222.5 L215 280 Q211 287 225 287.5 L224 297.5 H189.5 L190 287.5 Q200 287 205 280 Z M246 226 L230.5 254.5 H251.5 Z" />
+          <clipPath id={`${maskId}-letter`}><use href={`#${maskId}-a`} /></clipPath>
         </defs>
         <g className="artiste-logo-orbit">
-          <image href="/artiste-mark.png" width="487" height="487" mask={`url(#${maskId}-emblem)`} />
+          <image href="/artiste-mark.png" width="487" height="487" />
+          <g clipPath={`url(#${maskId}-letter)`}>
+            <rect x="188" y="199" width="98" height="100" fill="#f7f3e8" />
+            <path d="M231 198 H255 L257 220 L284 284 L279 288 L251 231 L249 300 H245 L245 233 H241 L241 300 H237 L237 234 L210 292 L202 292 L231 225 Z" fill="#a16c4b" />
+            <path d="M237 235 H241 V300 H237 Z M245 235 H249 V300 H245 Z" fill="#26302a" />
+          </g>
         </g>
-        <image className="artiste-logo-letter" href="/artiste-mark.png" width="487" height="487" mask={`url(#${maskId}-letter)`} />
+        <use href={`#${maskId}-a`} fill="#202b24" fillRule="evenodd" />
       </svg>
     </span>
   );

@@ -1,5 +1,6 @@
 'use client';
 
+import { PAINTING_DISPLAY_VERSION } from '@/lib/painting-window';
 import { useState } from 'react';
 import CleanPaintingImage from './CleanPaintingImage';
 
@@ -29,7 +30,7 @@ export default function HostIsolation({painting}) {
   }
   return <fieldset disabled={pending} className="mt-3 text-xs">
     <button type="button" className="font-semibold text-clay" onClick={()=>save()}>{pending?'Measuring?':'Isolate artwork'}</button>
-    <button type="button" className="ml-3 underline" onClick={()=>setDraft(draft ? null : {...full,...box,points:null,manual:true,version:2})}>{draft?'Cancel':'Re-crop'}</button>
+    <button type="button" className="ml-3 underline" onClick={()=>setDraft(draft ? null : {...full,...box,points:null,displayVersion:PAINTING_DISPLAY_VERSION,manual:true,version:2})}>{draft?'Cancel':'Re-crop'}</button>
     {draft && <div className="mt-2">
       <div className="relative">
         <img src={painting.image_url} alt="Original" className="w-full"/>

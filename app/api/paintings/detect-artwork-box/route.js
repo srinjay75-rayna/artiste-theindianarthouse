@@ -1,3 +1,4 @@
+import { PAINTING_DISPLAY_VERSION } from '@/lib/painting-window';
 import { NextResponse } from 'next/server';
 import { isAdminRequest } from '@/lib/admin-auth';
 import { requireServiceRole } from '@/lib/supabase';
@@ -29,7 +30,7 @@ export async function POST(request) {
         const {xmin,ymin,xmax,ymax} = body.bounds;
         if (!imageUrl || ![xmin,ymin,xmax,ymax].every(n=>Number.isInteger(n) && n>=0 && n<=1000)
           || xmax-xmin<50 || ymax-ymin<50) throw new Error('Invalid crop bounds.');
-        manual = {xmin,ymin,xmax,ymax,version:2,manual:true};
+        manual = {xmin,ymin,xmax,ymax,version:2,displayVersion:PAINTING_DISPLAY_VERSION,manual:true};
       }
       const cleanCropBox = await detectAndSaveCleanCropBox(supabase, paintingId, imageUrl, {manual, retry:body.retry === true});
       return NextResponse.json({ ok: true, paintingId, clean_crop_box: cleanCropBox });

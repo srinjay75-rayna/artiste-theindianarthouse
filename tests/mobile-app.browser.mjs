@@ -32,6 +32,9 @@ try {
   page.on('pageerror', (error) => errors.push(error.message));
   // Keep third-party fonts, analytics and checkout outside this layout check.
   await context.route('**/*', (route) => route.request().url().startsWith(host) ? route.continue() : route.abort());
+  await context.route('**/api/public/announcement-banner', route => route.fulfill({
+    json: { enabled: true, message: 'Christmas exhibition', scroll_duration_seconds: 14 },
+  }));
   await page.goto(host);
   await page.getByLabel('Open navigation', { exact: true }).waitFor();
   await page.evaluate(async () => {
@@ -58,6 +61,11 @@ try {
     assert.ok(menu.width >= 44 && menu.height >= 44);
   }
   await page.setViewportSize({ width: 360, height: 800 });
+  const drawerButton = page.getByLabel('Open navigation menu', { exact: true });
+  await drawerButton.click();
+  assert.equal(await drawerButton.getAttribute('aria-expanded'), 'true');
+  await page.locator('#artiste-collector-drawer').getByLabel('Close navigation menu').click();
+  assert.equal(await drawerButton.getAttribute('aria-expanded'), 'false');
   await page.screenshot({ path: join(tmpdir(), 'artiste-mobile-home.png') });
   assert.ok(await page.locator('.hero-note').isVisible(), 'Mobile retains the hero caption');
   const portrait = page.locator('.rayna-character canvas');
@@ -80,7 +88,7 @@ try {
     window.dispatchEvent(event);
   });
   await page.getByLabel('Open navigation', { exact: true }).tap();
-  await page.getByRole('button', { name: 'Pause animations', exact: true }).waitFor();
+  assert.equal(await page.getByRole('button', { name: /^(Play|Pause) animations$/ }).count(), 0);
   await page.getByRole('button', { name: 'Install Artiste', exact: true }).tap();
   assert.ok(await page.evaluate(() => window.installPromptOpened));
   await page.getByText('Add Artiste to Home Screen', { exact: true }).tap();
@@ -89,9 +97,9 @@ try {
   assert.equal(await page.getByText('Add Artiste to Home Screen', { exact: true }).count(), 0);
 
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  await page.evaluate(() => localStorage.setItem('artiste-motion', 'playing'));
+  await page.evaluate(() => localStorage.setItem('artiste-motion', 'paused'));
   await page.reload();
-  await page.waitForSelector('.site-navbar[data-paused="false"][data-play-reduced="true"]');
+  await page.waitForSelector('.site-navbar');
   assert.equal(await page.locator('.motion-toggle:visible').count(), 0);
   const background = page.locator('[data-art-stage="background"]');
   async function moving() {
@@ -114,23 +122,17 @@ try {
     canvas.dispatchEvent(new Event('contextrestored'));
   });
   await moving();
-  await page.getByLabel('Open navigation', { exact: true }).tap();
-  await page.getByRole('button', { name: 'Pause animations', exact: true }).tap();
-  await page.reload();
-  await page.waitForSelector('.site-navbar[data-paused="true"]');
-  await page.waitForTimeout(200);
-  const still = await background.evaluate(canvas => canvas.toDataURL());
-  await page.waitForTimeout(350);
-  assert.equal(await background.evaluate(canvas => canvas.toDataURL()), still);
-  await page.getByLabel('Open navigation', { exact: true }).tap();
-  await page.getByRole('button', { name: 'Play animations', exact: true }).tap();
-  await moving();
-  await page.reload();
-  await page.waitForSelector('.site-navbar[data-play-reduced="true"]');
-  await moving();
-  await page.evaluate(() => localStorage.removeItem('artiste-motion'));
-  await page.reload();
-  await page.waitForSelector('.site-navbar[data-paused="true"]');
+  for (const width of [360, 1280]) {
+    await page.setViewportSize({ width, height: 800 });
+    for (const selector of ['.occasion-privilege-track', '.site-navbar .artiste-logo-orbit']) {
+      const element = page.locator(selector);
+      const sample = () => element.evaluate(el => el.getBoundingClientRect().x + ':' + getComputedStyle(el).rotate);
+      const before = await sample();
+      await page.waitForTimeout(250);
+      assert.notEqual(await sample(), before, selector + ' must move at ' + width + 'px');
+    }
+  }
+  await page.setViewportSize({ width: 360, height: 800 });
 
   for (const path of ['/collection?tab=all', '/photography', '/artists', '/journal', '/account']) {
     await page.goto(host + path);
@@ -157,8 +159,48 @@ try {
   await iphone.getByLabel('Open navigation', { exact: true }).tap();
   await iphone.getByText('Add Artiste to Home Screen', { exact: true }).tap();
   await iphone.getByText(/On iPhone or iPad, tap Share/).waitFor();
+  const studio = await browser.newPage({ viewport: { width: 900, height: 900 }, serviceWorkers: 'block' });
+  const painting = { id: 'example', title: 'Landscape', category: 'Painting', medium: 'Oil',
+    image_url: host + '/artiste-mark.png', price: 5000, artwork_width_in: 12, artwork_height_in: 8 };
+  await studio.addInitScript(() => {
+    const payload = { profileId: 'fixture', userId: 'fixture', email: 'fixture@example.test',
+      accountType: 'artist', creatorRole: 'Painter', exp: Math.floor(Date.now()/1000) + 3600 };
+    localStorage.setItem('artiste.portal.session.v1', JSON.stringify({ access_token: 'v1.' + btoa(JSON.stringify(payload)) + '.fixture' }));
+    localStorage.setItem('artiste.portal.session.v1.last_activity', String(Date.now()));
+  });
+  await studio.route('**/*', route => {
+    const url = new URL(route.request().url());
+    if (url.origin !== host) return route.abort();
+    if (!url.pathname.startsWith('/api/')) return route.continue();
+    const responses = {
+      '/api/artist/profile': { artist: { id:'fixture', artist_name:'Painter', creator_role:'Painter', is_founding_artist:true }, application:{ status:'approved' } },
+      '/api/artist/paintings': { paintings:[painting] },
+      '/api/artist/paintings/example/master': { url:painting.image_url },
+      '/api/artist/paintings/example': { painting },
+    };
+    return route.fulfill({ json: responses[url.pathname] || {} });
+  });
+  await studio.goto(host + '/artist');
+  await studio.getByRole('button', { name:'Edit Details', exact:true }).first().click();
+  await studio.getByRole('button', { name:'Resize', exact:true }).click();
+  for (const [edge, dx, dy] of [['top',0,12], ['right',-12,0], ['bottom',0,-12], ['left',12,0]]) {
+    const handle = studio.getByLabel('Drag ' + edge + ' edge');
+    await handle.scrollIntoViewIfNeeded();
+    const {x,y,width,height} = await handle.boundingBox();
+    await studio.mouse.move(x + width/2, y + height/2);
+    await studio.mouse.down();
+    await studio.mouse.move(x + width/2 + dx, y + height/2 + dy);
+    await studio.mouse.up();
+  }
+  await studio.getByRole('button', { name:'Apply resize' }).click();
+  const saved = studio.waitForRequest(request => request.method() === 'PATCH');
+  await studio.getByRole('button', { name:'Save Artwork', exact:true }).click();
+  const payload = (await saved).postDataJSON();
+  assert.equal(payload.resize_image_url, painting.image_url);
+  assert.equal(payload.uploads.length, 0);
+  assert.ok(payload.resize.every(point => point.x > 0 && point.x < 1 && point.y > 0 && point.y < 1));
   assert.deepEqual(errors, []);
-  console.log('Mobile checks passed: eight viewport widths, resume events, canvas recovery, persistent motion choices, installation, iPhone guidance, service worker and offline recovery.');
+  console.log('Mobile checks passed: eight viewport widths, resume events, canvas recovery, automatic logo and banner motion, installation, iPhone guidance, service worker and offline recovery.');
 } finally {
   await browser?.close();
   server.kill();

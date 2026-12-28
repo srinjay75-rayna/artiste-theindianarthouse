@@ -1,3 +1,4 @@
+import sharp from 'sharp';
 import { NextResponse } from 'next/server';
 import { getUserFromRequest } from '@/lib/auth-server';
 import { requireServiceRole } from '@/lib/supabase';
@@ -23,10 +24,18 @@ export async function GET(request, { params }) {
     if (!artist || String(artist.user_id) !== String(user.id)) return NextResponse.json({ error: 'This painting is not in your studio.' }, { status: 404, headers });
     const saved = (Array.isArray(painting.master_storage_paths) && painting.master_storage_paths[0]) || painting.high_res_storage_path || '';
     const path = String(saved).replace(/^\/+/, '').replace(/^artist-masters\/(?=artist-masters\/)/, '');
-    // Browsers cannot open TIFF, so those listings re-crop from the preview.
-    if (!path || path.split('/').includes('..') || !/\.(jpe?g|png|webp|avif)$/i.test(path)) return NextResponse.json({ url: '' }, { headers });
+    if (!path || path.split('/').includes('..')) return NextResponse.json({ url: '' }, { headers });
+    if (/\.tiff?$/i.test(path)) {
+      if (new URL(request.url).searchParams.get('format') !== 'png') {
+        return NextResponse.json({ url: `/api/artist/paintings/${id}/master?format=png`, convertTiff: true }, { headers });
+      }
+      const { data: original, error: downloadError } = await supabase.storage.from('artist-masters').download(path);
+      if (downloadError) throw downloadError;
+      const png = await sharp(Buffer.from(await original.arrayBuffer())).autoOrient().png().toBuffer();
+      return new Response(png, { headers: { ...headers, 'Content-Type': 'image/png' } });
+    }
     const { data: signed, error: signedError } = await supabase.storage.from('artist-masters').createSignedUrl(path, 15 * 60);
-    if (signedError) return NextResponse.json({ url: '' }, { headers });
+    if (signedError) throw signedError;
     return NextResponse.json({ url: signed?.signedUrl || '' }, { headers });
   } catch (error) {
     return NextResponse.json({ error: error?.message || 'The master photo is unavailable.' }, { status: 401, headers });

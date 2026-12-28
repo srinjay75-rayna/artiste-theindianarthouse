@@ -181,7 +181,7 @@ function PortalContent({ children, supportPhones }) {
   }
 
   return (
-    <div className="flex min-h-screen flex-col">
+    <div className="flex min-h-screen flex-col" data-home={pathname === '/' || undefined}>
       <ContactBar supportPhones={supportPhones} />
       <SiteNavbar />
       <StorefrontRibbon />

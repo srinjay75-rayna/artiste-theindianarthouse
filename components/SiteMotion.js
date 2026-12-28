@@ -10,12 +10,10 @@ export default function SiteMotion() {
   const pathname = usePathname();
   const spark = useRef(null);
   useEffect(() => {
-    const reduced = matchMedia('(prefers-reduced-motion: reduce)');
     let animation;
     function activate(event) {
       const link = event.target.closest?.('a[href], [role="link"]');
-      if (!link || !spark.current?.animate || (reduced.matches && !document.querySelector('.site-navbar[data-play-reduced="true"]')) ||
-        document.querySelector('.site-navbar[data-paused="true"]')) return;
+      if (!link || !spark.current?.animate) return;
       const rect = link.getBoundingClientRect();
       const x = event.detail ? event.clientX : rect.left + rect.width / 2;
       const y = event.detail ? event.clientY : rect.top + rect.height / 2;
@@ -32,14 +30,12 @@ export default function SiteMotion() {
   }, []);
   useEffect(() => {
     if (!window.IntersectionObserver || !Element.prototype.animate) return;
-    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
     const seen = new WeakSet();
     const observer = new IntersectionObserver((entries) => {
       for (const { target, isIntersecting } of entries) {
         if (!isIntersecting) continue;
         observer.unobserve(target);
         seen.add(target);
-        if ((reduced.matches && !document.querySelector('.site-navbar[data-play-reduced="true"]')) || document.querySelector('.site-navbar[data-paused="true"]')) continue;
         const heading = target.matches('h1,h2,h3,legend,label');
         target.animate(
           [{ opacity: .4, ...(heading ? { translate: '0 19px', rotate: 'x -18deg' } : { scale: .975, rotate: "y -4deg" }) }, { opacity: 1, ...(heading ? { translate: '0 0', rotate: 'x 0deg' } : {}) }],
