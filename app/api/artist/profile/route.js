@@ -55,10 +55,24 @@ export async function GET(request) {
       ]);
       if (payoutError) throw payoutError;
       if (payoutAccountError) throw payoutAccountError;
+      const painterOrders = new Map();
+      if (creatorRole === 'Painter') {
+        const ids = [...new Set((payouts || []).map((row) => row.order_id).filter(Boolean))];
+        for (let offset = 0; offset < ids.length; offset += 100) {
+          const { data, error } = await supabase.from('orders').select('id,is_test_order,items')
+            .in('id', ids.slice(offset, offset + 100));
+          if (error) throw error;
+          for (const order of data || []) painterOrders.set(order.id, order);
+        }
+      }
       // Art O Adda artists see one clean 70/30 split. Merge the separate 15%
       // mentor and 15% Artiste platform allocations before returning the ledger;
       // never expose the internal mentor allocation as a separate field.
-      ledger = (payouts || []).map((row) => {
+      ledger = (payouts || []).filter((row) => !painterOrders.get(row.order_id)?.is_test_order).map((payout) => {
+        const items = painterOrders.get(payout.order_id)?.items;
+        const row = Array.isArray(items) ? { ...payout, painting_titles: items
+          .filter((item) => item?.artist_id === artist.id)
+          .map((item) => item.title || item.painting_title).filter(Boolean) } : payout;
         if (String(row.organization_name || '').trim() !== ART_O_ADDA_NAME) return row;
         const { organization_fee: _organizationFee, organization_name: _organizationName, ...publicRow } = row;
         return { ...publicRow, platform_fee: Number(row.platform_fee || 0) + Number(row.organization_fee || 0) };

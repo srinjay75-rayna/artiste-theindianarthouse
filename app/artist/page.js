@@ -419,6 +419,8 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
   const [verifiedIfsc, setVerifiedIfsc] = useState(null);
 
   const [artworks, setArtworks] = useState([]);
+  const [studioSection, setStudioSection] = useState('');
+  const [openPaintingId, setOpenPaintingId] = useState(null);
   const [artistWorksFilter, setArtistWorksFilter] = useState('Listed Works');
   const [stockDrafts, setStockDrafts] = useState({});
   const [ledger, setLedger] = useState([]);
@@ -583,6 +585,9 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
       setAuthLoading(false);
 
       if (!value) {
+        setStudioSection('');
+        setOpenPaintingId(null);
+        setArtistWorksFilter('Listed Works');
         setArtist(null);
         setApplication(null);
         setArtworks([]);
@@ -918,7 +923,8 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
     const scrollToArtistHash = () => {
       if (authLoading || !artist) return;
       const targetId = window.location.hash.replace(/^#/, '');
-      if (!['profile', 'earnings'].includes(targetId)) return;
+      if (!['profile', 'earnings', 'settings'].includes(targetId)) return;
+      setStudioSection('accounts');
 
       window.requestAnimationFrame(() => {
         document.getElementById(targetId)?.scrollIntoView({
@@ -1768,6 +1774,8 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
     artist?.is_founding_artist === true ||
     String(application?.status || application?.application_status || '').trim().toLowerCase() === 'approved'
   );
+  const painterWorkspace = Boolean(artist && foundingAccessApproved && !photographerStudio);
+  const showAccounts = !painterWorkspace || studioSection === 'accounts';
   const foundingLockMessage = 'Locked — This section will only open once Artiste™ approves your Founding Artist application.';
   const isStudioWorkSold = (painting) => painting?.is_sold === true || Number(painting?.stock_quantity ?? (painting?.is_sold ? 0 : 1)) <= 0;
   const listedStudioWorks = artworks.filter((painting) => !isStudioWorkSold(painting));
@@ -1779,6 +1787,9 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
     { id: 'listing-price', label: 'Price', done: form.presentation_mode === 'both' ? Number(form.unframed_price) > 0 && Number(form.framed_price) > 0 : Number(form.price) > 0 },
   ];
   const visibleStudioWorks = artistWorksFilter === 'Sold Works' ? soldStudioWorks : listedStudioWorks;
+
+  const openPainting = visibleStudioWorks.find((painting) => painting.id === openPaintingId);
+  const detailedWorks = painterWorkspace ? (openPainting ? [openPainting] : []) : visibleStudioWorks;
 
   /* ==========================================
      AUTHENTICATION LOADING SCREEN
@@ -1846,9 +1857,10 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
 
           <div>
             <h1 className="max-w-4xl font-display text-5xl leading-tight md:text-6xl">
-              {!session ? "Your Art Deserves a Collector's Wall—Not an Algorithm." : ((artist?.creator_role || sessionCreatorRole) === 'Photographer' ? 'You Frame the Moment. We Honor Every Edition—And Only Earn When You Do.' : 'You Paint the Story. We Value Every Brushstroke—And Only Earn When You Do.')}
+              {painterWorkspace ? 'Your painting studio' : !session ? "Your Art Deserves a Collector's Wall—Not an Algorithm." : ((artist?.creator_role || sessionCreatorRole) === 'Photographer' ? 'You Frame the Moment. We Honor Every Edition—And Only Earn When You Do.' : 'You Paint the Story. We Value Every Brushstroke—And Only Earn When You Do.')}
             </h1>
 
+            {!painterWorkspace && <>
             <p className="mt-3 max-w-3xl text-sm leading-7 text-muted">
               {!session ? "Join Artiste™ — The Indian Art House, India's curated sanctuary for original painters, fine-art photographers, and independent visual artists. You define what your craft is worth—we honor every brushstroke and every captured frame with museum-grade presentation, gold-sealed provenance, and insured doorstep delivery at ₹0 upfront cost." : ((artist?.creator_role || sessionCreatorRole) === 'Photographer' ? 'Present your fine-art photography as strictly numbered collector editions. Artiste™ coordinates museum-grade archival production, bespoke framing, provenance and insured dispatch, with no upfront listing fee.' : 'Stop underpricing your hours of effort or paying upfront gallery fees. Tell us the exact amount you want in your bank account—we honor your craft, tell the emotional story behind your canvas, and handle buyer trust, insured doorstep shipping, and marketing at ₹0 upfront cost.')}
             </p>
@@ -1870,6 +1882,7 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
                 </>
               )}
             </div>
+            </>}
           </div>
         </div>
 
@@ -1926,7 +1939,23 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
               </button>
             </div>
 
-            {(artist?.creator_role || sessionCreatorRole) !== 'Photographer' && (
+            {painterWorkspace && (
+              <div role="group" aria-label="Painting studio" className="mt-6 grid gap-3 sm:grid-cols-3">
+                {[
+                  ['upload', 'Upload a new painting'],
+                  ['listings', 'My paintings'],
+                  ['accounts', 'Accounts & details'],
+                ].map(([section, label]) => (
+                  <button key={section} type="button" aria-pressed={studioSection === section}
+                    onClick={() => setStudioSection(section)}
+                    className={studioSection === section ? 'btn-primary' : 'btn-secondary'}>
+                    {label}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {(artist?.creator_role || sessionCreatorRole) !== 'Photographer' && (showAccounts || pendingPackingOrderCount > 0) && (
               <div className="mt-3">
                 <button
                   type="button"
@@ -2013,15 +2042,15 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
                   </div>
                 )}
 
-                {!isArtOAdda && <div className="mt-8"><FoundingArtistApplication application={application || (artist?.is_founding_artist ? { status: 'approved' } : null)} discipline={artist?.creator_role || 'Painter'} organizationName={isEmbeddedArtOAdda ? 'Art O Adda' : (typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('org') === 'art-o-adda' ? 'Art O Adda' : '')} /></div>}
+                {!isArtOAdda && showAccounts && <div className="mt-8"><FoundingArtistApplication application={application || (artist?.is_founding_artist ? { status: 'approved' } : null)} discipline={artist?.creator_role || 'Painter'} organizationName={isEmbeddedArtOAdda ? 'Art O Adda' : (typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('org') === 'art-o-adda' ? 'Art O Adda' : '')} /></div>}
 
                 {foundingAccessApproved ? (
                 <>
-                <div className="mt-7 grid grid-cols-1 items-start gap-7 lg:grid-cols-[minmax(0,.9fr)_minmax(0,1.1fr)]">
+                <div className={painterWorkspace ? "mt-7" : "mt-7 grid grid-cols-1 items-start gap-7 lg:grid-cols-[minmax(0,.9fr)_minmax(0,1.1fr)]"}>
 
                   {/* ARTWORK UPLOAD STUDIO */}
 
-                  <section className="rounded-3xl border border-[#D5C5AA] bg-[#F9F4EA] p-6 shadow-soft md:p-7">
+                  <section hidden={painterWorkspace && studioSection !== 'upload'} className="rounded-3xl border border-[#D5C5AA] bg-[#F9F4EA] p-6 shadow-soft md:p-7">
 
                     <p className="eyebrow flex items-center gap-2">
                       <Palette size={13} />
@@ -2600,42 +2629,30 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
                   <section className="min-w-0">
                     {foundingAccessApproved ? (
                       <>
-                        <section className="mb-5 rounded-3xl border border-[#D5C5AA] bg-[#F9F4EA] p-6 shadow-soft md:p-7">
-                          <p className="eyebrow flex items-center gap-2"><BadgeCheck size={14} /> Artist Recognition</p>
-                          <h2 className="mt-2 font-display text-3xl">Achievements, Awards &amp; Exhibitions</h2>
-                          <p className="mt-2 text-xs leading-5 text-muted">Show collectors the recognition, prizes and exhibitions behind your creative practice. Available to both Painters and Photographers.</p>
-                          <form id="artist-achievement-editor" onSubmit={addAchievement} className="mt-4 grid gap-3">
-                            <label className="label">Award / Exhibition Title<input className="field mt-1" required maxLength={180} value={achievementForm.title} onChange={(e) => setAchievementForm((current) => ({ ...current, title: e.target.value }))} placeholder="e.g. State Akademi Award 2025" /></label>
-                            <div className="grid gap-3 sm:grid-cols-2"><label className="label">Year<input className="field mt-1" type="number" min="1900" max={new Date().getFullYear() + 1} required value={achievementForm.year} onChange={(e) => setAchievementForm((current) => ({ ...current, year: e.target.value }))} /></label><label className="label">{`Award / Exhibition Photos (${editingAchievementId ? 'up to 3' : '1–3'})`}<input key={editingAchievementId || 'new-achievement'} className="mt-2 block w-full text-xs" type="file" accept="image/jpeg,image/png,image/webp,image/avif,image/tiff" multiple disabled={achievementBusy || (editingAchievementId && achievementExistingPhotos.length >= 3)} required={!editingAchievementId && achievementPhotos.length === 0} onChange={(e) => { const remaining = editingAchievementId ? Math.max(0, 3 - achievementExistingPhotos.length) : 3; setAchievementPhotos(Array.from(e.target.files || []).slice(0, remaining)); }} /><small className="text-muted">{editingAchievementId ? `${achievementExistingPhotos.length} saved + ${achievementPhotos.length} new · maximum 3` : `${achievementPhotos.length} selected · 1–3 photos`} · JPG, PNG, WEBP or AVIF · 10 MB max each</small></label></div>
-                            {editingAchievementId && achievementExistingPhotos.length > 0 && <div className="rounded-xl border border-[#D5C5AA] bg-white/70 p-3"><p className="mb-2 text-[10px] font-bold uppercase tracking-wider text-muted">Currently saved achievement photos · remove any you no longer want</p><div className="flex flex-wrap gap-3">{achievementExistingPhotos.map((photo, index) => <div key={photo.path} className="relative"><img src={photo.url} alt={`Saved achievement photo ${index + 1}`} className="h-16 w-16 rounded-lg border border-[#D5C5AA] object-cover"/><button type="button" disabled={achievementBusy} onClick={() => removeExistingAchievementPhoto(photo.path)} className="mt-1 block text-[9px] font-bold uppercase text-red-700 underline">Remove photo</button></div>)}</div></div>}
-                            {editingAchievementId && achievementPhotos.length > 0 && <div className="rounded-xl border border-[#D5C5AA] bg-white/70 p-3"><p className="text-[10px] font-bold uppercase tracking-wider text-muted">New photos to add</p><div className="mt-2 flex flex-wrap gap-2">{achievementPhotos.map((file, index) => <span key={`${file.name}-${index}`} className="rounded-lg bg-[#ECE2D0] px-2 py-1 text-xs">{file.name}</span>)}</div></div>}
-                            <label className="label">Short Description<textarea className="field mt-1 min-h-20" maxLength={1600} value={achievementForm.description} onChange={(e) => setAchievementForm((current) => ({ ...current, description: e.target.value }))} placeholder="A few lines about the award, recognition or exhibition." /></label>
-                            <div className="flex flex-wrap gap-2"><button disabled={achievementBusy || isSuspended} aria-busy={achievementBusy} className="btn-primary">{achievementBusy ? <><span className="inline-spinner"/> {editingAchievementId ? 'UPDATING ACHIEVEMENT...' : 'SAVING ACHIEVEMENT...'}</> : (editingAchievementId ? 'Save Achievement Changes' : 'Add Achievement')}</button>{editingAchievementId && <button type="button" disabled={achievementBusy} onClick={cancelEditAchievement} className="rounded-full border border-[#B88746]/60 px-5 py-3 text-[10px] font-bold uppercase tracking-wider text-[#6D5B42]">Cancel Editing</button>}</div>
-                            <InlineActionFeedback feedback={actionFeedback.achievement}/>
-                          </form>
-                          {achievements.length > 0 && <div className="mt-5 grid gap-3">{achievements.map((award) => <article key={award.id} className="rounded-xl border border-[#D5C5AA] bg-white/70 p-3"><div className="flex flex-wrap items-start justify-between gap-2"><div><p className="text-sm font-semibold">{award.title}</p><p className="text-[10px] uppercase tracking-widest text-clay">{award.achievement_year}</p><p className="mt-1 text-xs leading-5 text-muted">{award.description}</p></div><div className="flex items-center gap-3"><button type="button" disabled={achievementBusy || isSuspended} onClick={() => beginEditAchievement(award)} className="text-[10px] font-bold uppercase text-[#8A682F] underline">Edit</button><button type="button" disabled={achievementBusy} onClick={() => removeAchievement(award.id)} className="text-[10px] font-bold uppercase text-red-700 underline">Remove</button></div></div><div className="mt-2 flex gap-2">{(award.photo_urls || []).map((url, index) => <img key={index} src={url} alt={`${award.title} photo ${index + 1}`} className="h-14 w-14 rounded-lg object-cover" />)}</div></article>)}</div>}
-                        </section>
-                        <div className="rounded-3xl border border-[#D5C5AA] bg-[#F9F4EA] p-6 shadow-soft md:p-7">
+                        {(!painterWorkspace || studioSection === 'listings') && <div className="rounded-3xl border border-[#D5C5AA] bg-[#F9F4EA] p-6 shadow-soft md:p-7">
 
                       <p className="eyebrow flex items-center gap-2">
                         <Wallet size={13} />
 
-                        Sales &amp; Payouts •{' '}
+                        {painterWorkspace ? 'Painting inventory' : 'Sales & Payouts'} •{' '}
                         {tierLabel}
                       </p>
 
                       <h2
-                        id="earnings"
+                        id="studio-inventory"
                         className="mt-2 scroll-mt-28 font-display text-3xl"
                       >
-                        My Works &amp; Earnings
+                        {painterWorkspace ? 'My paintings' : 'My Works & Earnings'}
                       </h2>
 
                       <SegmentedToggle
                         className="mt-4"
                         label="My works inventory"
                         value={artistWorksFilter}
-                        onChange={setArtistWorksFilter}
+                        onChange={(filter) => {
+                          setArtistWorksFilter(filter);
+                          setOpenPaintingId(null);
+                        }}
                         options={[
                           { value: 'Listed Works', label: 'Listed', count: listedStudioWorks.length },
                           { value: 'Sold Works', label: 'Sold', count: soldStudioWorks.length },
@@ -2644,7 +2661,25 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
                       <p className="mt-2 text-[10px] leading-5 text-muted">Your available works and completed sales stay organised here. Stock indicators update from the current inventory record.</p>
                       <div className="mt-4 grid gap-3">
 
-                        {visibleStudioWorks.map((painting) => (
+                        {painterWorkspace && (openPainting ? (
+                          <button type="button" className="btn-secondary justify-self-start" onClick={() => setOpenPaintingId(null)}>
+                            Back to {artistWorksFilter === 'Sold Works' ? 'sold' : 'listed'} paintings
+                          </button>
+                        ) : (
+                          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                            {visibleStudioWorks.map((painting) => (
+                              <button key={painting.id} type="button" onClick={() => setOpenPaintingId(painting.id)}
+                                className="flex min-w-0 items-center gap-3 rounded-xl border border-[#D5C5AA] bg-white/70 p-3 text-left hover:border-clay">
+                                <img src={painting.image_url} alt="" loading="lazy" className="h-14 w-14 shrink-0 object-contain" />
+                                <span className="min-w-0">
+                                  <span className="block truncate font-display">{painting.title}</span>
+                                  <span className="block text-xs text-muted">{money(painting.price)}</span>
+                                </span>
+                              </button>
+                            ))}
+                          </div>
+                        ))}
+                        {detailedWorks.map((painting) => (
                           <article
                             key={painting.id}
                             className="flex gap-3 rounded-2xl border border-[#D5C5AA] bg-[#F9F4EA] p-3"
@@ -3146,23 +3181,39 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
                           </article>
                         ))}
 
-                        {!artworks.length && (
+                        {!visibleStudioWorks.length && (
                           <p className="rounded-2xl border border-dashed p-7 text-center text-sm text-muted">
-                            Your published paintings and fine-art
-                            photographs will appear here.
+                            {artistWorksFilter === 'Sold Works' ? 'No sold works yet.' : 'No listed works yet.'}
                           </p>
                         )}
 
                       </div>
-                    </div>
+                    </div>}
 
-                        <ArtistPrivateEarnings
+                        {showAccounts && <ArtistPrivateEarnings
                           isArtOAdda={isArtOAdda}
                           ledger={ledger}
                           creatorRole={artist?.creator_role || 'Painter'}
                           isFoundingArtist={Boolean(artist?.is_founding_artist)}
                           showLedger
-                        />
+                        />}
+                        {showAccounts && (
+                        <section className="mb-5 rounded-3xl border border-[#D5C5AA] bg-[#F9F4EA] p-6 shadow-soft md:p-7">
+                          <p className="eyebrow flex items-center gap-2"><BadgeCheck size={14} /> Artist Recognition</p>
+                          <h2 className="mt-2 font-display text-3xl">Achievements, Awards &amp; Exhibitions</h2>
+                          <p className="mt-2 text-xs leading-5 text-muted">Show collectors the recognition, prizes and exhibitions behind your creative practice. Available to both Painters and Photographers.</p>
+                          <form id="artist-achievement-editor" onSubmit={addAchievement} className="mt-4 grid gap-3">
+                            <label className="label">Award / Exhibition Title<input className="field mt-1" required maxLength={180} value={achievementForm.title} onChange={(e) => setAchievementForm((current) => ({ ...current, title: e.target.value }))} placeholder="e.g. State Akademi Award 2025" /></label>
+                            <div className="grid gap-3 sm:grid-cols-2"><label className="label">Year<input className="field mt-1" type="number" min="1900" max={new Date().getFullYear() + 1} required value={achievementForm.year} onChange={(e) => setAchievementForm((current) => ({ ...current, year: e.target.value }))} /></label><label className="label">{`Award / Exhibition Photos (${editingAchievementId ? 'up to 3' : '1–3'})`}<input key={editingAchievementId || 'new-achievement'} className="mt-2 block w-full text-xs" type="file" accept="image/jpeg,image/png,image/webp,image/avif,image/tiff" multiple disabled={achievementBusy || (editingAchievementId && achievementExistingPhotos.length >= 3)} required={!editingAchievementId && achievementPhotos.length === 0} onChange={(e) => { const remaining = editingAchievementId ? Math.max(0, 3 - achievementExistingPhotos.length) : 3; setAchievementPhotos(Array.from(e.target.files || []).slice(0, remaining)); }} /><small className="text-muted">{editingAchievementId ? `${achievementExistingPhotos.length} saved + ${achievementPhotos.length} new · maximum 3` : `${achievementPhotos.length} selected · 1–3 photos`} · JPG, PNG, WEBP or AVIF · 10 MB max each</small></label></div>
+                            {editingAchievementId && achievementExistingPhotos.length > 0 && <div className="rounded-xl border border-[#D5C5AA] bg-white/70 p-3"><p className="mb-2 text-[10px] font-bold uppercase tracking-wider text-muted">Currently saved achievement photos · remove any you no longer want</p><div className="flex flex-wrap gap-3">{achievementExistingPhotos.map((photo, index) => <div key={photo.path} className="relative"><img src={photo.url} alt={`Saved achievement photo ${index + 1}`} className="h-16 w-16 rounded-lg border border-[#D5C5AA] object-cover"/><button type="button" disabled={achievementBusy} onClick={() => removeExistingAchievementPhoto(photo.path)} className="mt-1 block text-[9px] font-bold uppercase text-red-700 underline">Remove photo</button></div>)}</div></div>}
+                            {editingAchievementId && achievementPhotos.length > 0 && <div className="rounded-xl border border-[#D5C5AA] bg-white/70 p-3"><p className="text-[10px] font-bold uppercase tracking-wider text-muted">New photos to add</p><div className="mt-2 flex flex-wrap gap-2">{achievementPhotos.map((file, index) => <span key={`${file.name}-${index}`} className="rounded-lg bg-[#ECE2D0] px-2 py-1 text-xs">{file.name}</span>)}</div></div>}
+                            <label className="label">Short Description<textarea className="field mt-1 min-h-20" maxLength={1600} value={achievementForm.description} onChange={(e) => setAchievementForm((current) => ({ ...current, description: e.target.value }))} placeholder="A few lines about the award, recognition or exhibition." /></label>
+                            <div className="flex flex-wrap gap-2"><button disabled={achievementBusy || isSuspended} aria-busy={achievementBusy} className="btn-primary">{achievementBusy ? <><span className="inline-spinner"/> {editingAchievementId ? 'UPDATING ACHIEVEMENT...' : 'SAVING ACHIEVEMENT...'}</> : (editingAchievementId ? 'Save Achievement Changes' : 'Add Achievement')}</button>{editingAchievementId && <button type="button" disabled={achievementBusy} onClick={cancelEditAchievement} className="rounded-full border border-[#B88746]/60 px-5 py-3 text-[10px] font-bold uppercase tracking-wider text-[#6D5B42]">Cancel Editing</button>}</div>
+                            <InlineActionFeedback feedback={actionFeedback.achievement}/>
+                          </form>
+                          {achievements.length > 0 && <div className="mt-5 grid gap-3">{achievements.map((award) => <article key={award.id} className="rounded-xl border border-[#D5C5AA] bg-white/70 p-3"><div className="flex flex-wrap items-start justify-between gap-2"><div><p className="text-sm font-semibold">{award.title}</p><p className="text-[10px] uppercase tracking-widest text-clay">{award.achievement_year}</p><p className="mt-1 text-xs leading-5 text-muted">{award.description}</p></div><div className="flex items-center gap-3"><button type="button" disabled={achievementBusy || isSuspended} onClick={() => beginEditAchievement(award)} className="text-[10px] font-bold uppercase text-[#8A682F] underline">Edit</button><button type="button" disabled={achievementBusy} onClick={() => removeAchievement(award.id)} className="text-[10px] font-bold uppercase text-red-700 underline">Remove</button></div></div><div className="mt-2 flex gap-2">{(award.photo_urls || []).map((url, index) => <img key={index} src={url} alt={`${award.title} photo ${index + 1}`} className="h-14 w-14 rounded-lg object-cover" />)}</div></article>)}</div>}
+                        </section>
+                        )}
                       </>
                     ) : (
                       <div className="mt-5 rounded-2xl border border-dashed border-[#C9B99F] bg-[#F9F4EA] p-5 text-sm leading-6 text-[#6C5947]">
@@ -3175,7 +3226,7 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
 
                 {/* ARTIST PROFILE AND BANK DETAILS */}
 
-                <section
+                <section hidden={!showAccounts}
                   id="profile"
                   className="mt-8 scroll-mt-28 rounded-3xl border border-[#D5C5AA] bg-[#F9F4EA] p-6 shadow-soft md:p-8"
                 >
@@ -3747,7 +3798,7 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
           </>
         )}
 
-        {artist && <div className="mt-8"><AccountSettings accountType="artist" stayOnCurrentPath={isEmbeddedArtOAdda} /></div>}
+        {artist && showAccounts && <div className="mt-8"><AccountSettings accountType="artist" stayOnCurrentPath={isEmbeddedArtOAdda} /></div>}
 
 
 

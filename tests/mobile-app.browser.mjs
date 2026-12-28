@@ -17,6 +17,7 @@ const server = spawn(process.execPath, ['node_modules/next/dist/bin/next', 'star
   windowsHide: true, stdio: 'pipe', env: { ...process.env,
     NEXT_PUBLIC_SUPABASE_URL: `http://127.0.0.1:${api.address().port}`,
     SUPABASE_SERVICE_ROLE_KEY: 'fixture', NEXT_PUBLIC_SUPABASE_ANON_KEY: 'fixture',
+    ART_O_ADDA_PASSCODE: 'fixture', ART_O_ADDA_SESSION_SECRET: 'fixture',
   },
 });
 let browser;
@@ -168,19 +169,40 @@ try {
     localStorage.setItem('artiste.portal.session.v1', JSON.stringify({ access_token: 'v1.' + btoa(JSON.stringify(payload)) + '.fixture' }));
     localStorage.setItem('artiste.portal.session.v1.last_activity', String(Date.now()));
   });
+  let paidAmount = 0;
   await studio.route('**/*', route => {
     const url = new URL(route.request().url());
     if (url.origin !== host) return route.abort();
     if (!url.pathname.startsWith('/api/')) return route.continue();
     const responses = {
-      '/api/artist/profile': { artist: { id:'fixture', artist_name:'Painter', creator_role:'Painter', is_founding_artist:true }, application:{ status:'approved' } },
+      '/api/artist/profile': {
+        artist: { id:'fixture', artist_name:'Painter', creator_role:'Painter', is_founding_artist:true, organization_name:'Art O Adda' },
+        application:{ status:'approved' },
+        ledger: [{ id:'payout', order_id:'sale', gross_amount:5000, artist_payout:3500, platform_fee:1500,
+          payout_paid_amount:paidAmount, painting_titles:['Sold landscape'] }],
+      },
       '/api/artist/paintings': { paintings:[painting] },
       '/api/artist/paintings/example/master': { url:painting.image_url },
       '/api/artist/paintings/example': { painting },
     };
     return route.fulfill({ json: responses[url.pathname] || {} });
   });
-  await studio.goto(host + '/artist');
+  const collectiveLogin = await studio.request.post(host + '/api/art-o-adda/verify', { data:{ passcode:'fixture' } });
+  assert.ok(collectiveLogin.ok());
+  await studio.goto(host + '/art-o-adda/artist');
+  await studio.getByRole('button', { name:'Upload a new painting' }).click();
+  await studio.getByRole('heading', { name:'List an Artwork' }).waitFor();
+  paidAmount = 3500;
+  await studio.getByRole('button', { name:'Accounts & details' }).click();
+  await studio.getByRole('heading', { name:'Your sales & net payout ledger' }).waitFor();
+  await studio.getByText('Received / Paid', { exact:true }).waitFor();
+  await studio.getByText('Sold landscape', { exact:true }).waitFor();
+  await studio.locator('#earnings').getByText(/Mentor Sri Pranab Roy/).waitFor();
+  await studio.getByRole('button', { name:'My paintings' }).click();
+  await studio.getByRole('tab', { name:/Sold/ }).click();
+  await studio.getByText('No sold works yet.').waitFor();
+  await studio.getByRole('tab', { name:/Listed/ }).click();
+  await studio.getByRole('button', { name:/Landscape/ }).click();
   await studio.getByRole('button', { name:'Edit Details', exact:true }).first().click();
   await studio.getByRole('button', { name:'Resize', exact:true }).click();
   for (const [edge, dx, dy] of [['top',0,12], ['right',-12,0], ['bottom',0,-12], ['left',12,0]]) {

@@ -1,6 +1,8 @@
 'use client';
 
 import { payoutEligibleAt } from '@/lib/payout-hold';
+import { portalFetch } from '@/lib/client-auth';
+import { ART_O_ADDA_OWNER } from '@/lib/art-o-adda';
 import { useEffect, useState } from 'react';
 import { Package, Wallet } from 'lucide-react';
 
@@ -22,11 +24,12 @@ export default function ArtistPrivateEarnings({ ledger = [], isFoundingArtist = 
     let active = true;
     const refreshLedger = async () => {
       try {
-        const response = await fetch('/api/artist/profile', { credentials: 'same-origin', cache: 'no-store' });
+        const response = await portalFetch('/api/artist/profile', { cache: 'no-store' });
         const data = await response.json().catch(() => ({}));
         if (active && response.ok && Array.isArray(data.ledger)) setLiveLedger(data.ledger);
       } catch {}
     };
+    refreshLedger();
     const timer = setInterval(() => {
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
       refreshLedger();
@@ -42,6 +45,7 @@ export default function ArtistPrivateEarnings({ ledger = [], isFoundingArtist = 
 
   return showLedger ? <section id="earnings" className="mt-8">
     <div className="flex flex-wrap items-end justify-between gap-3"><div><p className="eyebrow flex items-center gap-2"><Wallet size={13}/> Private Creator earnings &amp; payouts</p><h2 className="mt-2 font-display text-3xl">Your sales &amp; net payout ledger</h2></div>{isPhotographer ? <span className="pill">Photographer 75% / Artiste 25% excluding packing</span> : <span className="pill">{isArtOAdda ? 'Artist 70% / Mentor 15% / Artiste 15%' : `Artist share ${isFoundingArtist ? 80 : 75}% · Platform share ${isFoundingArtist ? 20 : 25}%`}</span>}</div>
+    {isArtOAdda && <p className="mt-2 text-sm text-muted">Art O Adda · Mentor {ART_O_ADDA_OWNER}</p>}
     <div className={`mt-4 grid gap-3 ${isPhotographer ? 'sm:grid-cols-2 lg:grid-cols-3' : 'sm:grid-cols-2 lg:grid-cols-4'}`}>
       <div className="rounded-2xl border border-[#D5C5AA] bg-[#F9F4EA] p-5"><p className="eyebrow">Gross artwork sales</p><p className="mt-2 font-display text-3xl">{money(gross)}</p></div>
       {!isPhotographer && <div className="rounded-2xl border border-[#D5C5AA] bg-[#F9F4EA] p-5"><p className="eyebrow">{isArtOAdda ? 'Platform & collective share' : 'Platform share'}</p><p className="mt-2 font-display text-3xl">{money(totalFee)}</p></div>}
@@ -55,7 +59,7 @@ export default function ArtistPrivateEarnings({ ledger = [], isFoundingArtist = 
       const fullyPaid = rowOwed > 0 && rowPending <= 0;
       const partiallyPaid = rowPaid > 0 && rowPending > 0;
       return <tr key={row.id} className="border-t border-[#eee6db]">
-        <td className="p-4">{row.order_ref || row.order_id}</td>
+        <td className="p-4">{row.order_ref || row.order_id}{row.painting_titles?.length > 0 && <small className="mt-1 block text-muted">{row.painting_titles.join(', ')}</small>}</td>
         <td className="p-4">{money(row.gross_amount)}</td>
         {!isPhotographer && <td className="p-4">{money(row.platform_fee ?? (Number(row.gross_amount || 0) * Number(row.commission_rate ?? fallbackCommission)))}</td>}
         <td className="p-4 font-semibold text-clay">{money(row.artist_payout ?? (isPhotographer ? 0 : Number(row.gross_amount || 0) * (1 - Number(row.commission_rate ?? fallbackCommission))))}</td>
