@@ -1,7 +1,9 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { Camera, ImagePlus, X, RotateCcw } from 'lucide-react';
+import WallStage from './WallStage';
+import { createPortal } from 'react-dom';
+import { Camera, ImagePlus, X } from 'lucide-react';
 import ArtworkProtectionOverlay from '@/components/ArtworkProtectionOverlay';
 import CleanPaintingImage from '@/components/CleanPaintingImage';
 
@@ -55,16 +57,13 @@ export default function FrameVisualizer({
   cleanCropBox = null,
   // Optional: (fallbackNode) => node. Adds an interactive 3D inspection view.
   renderStudio = null,
-  surface = 'canvas',
+  surface = 'canvas', wallBuild,
 }) {
   const [open, setOpen] = useState(false);
-  const [wallMode, setWallMode] = useState('upload');
+  const [wallMode, setWallMode] = useState('studio');
   const [wallPhotoUrl, setWallPhotoUrl] = useState('');
   const [cameraError, setCameraError] = useState('');
   const [cameraActive, setCameraActive] = useState(false);
-  const [previewScale, setPreviewScale] = useState(100);
-  const [wallOffset, setWallOffset] = useState({ x: 0, y: 0 });
-  const [dragOrigin, setDragOrigin] = useState(null);
   const videoRef = useRef(null);
   const streamRef = useRef(null);
   const fileInputRef = useRef(null);
@@ -94,12 +93,13 @@ export default function FrameVisualizer({
     stopCamera();
     setOpen(false);
     setCameraError('');
-    setDragOrigin(null);
+    setWallMode('studio'); clearWallPhoto();
   }
 
   async function startCamera() {
     setCameraError('');
     clearWallPhoto();
+    setWallMode('studio');
     stopCamera();
     const cameraRequest = cameraGenerationRef.current;
     if (!navigator.mediaDevices?.getUserMedia) {
@@ -165,7 +165,7 @@ export default function FrameVisualizer({
     if (!open) return undefined;
     const previous = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
-    const onKeyDown = (event) => { if (event.key === 'Escape' && !event.repeat) { closePreview(); } };
+    const onKeyDown = (event) => { if (event.key === 'Escape' && !event.repeat) { event.stopPropagation(); closePreview(); } };
     window.addEventListener('keydown', onKeyDown,true);
     return () => {
       document.body.style.overflow = previous;
@@ -199,6 +199,13 @@ export default function FrameVisualizer({
         <span className="text-right text-[9px] font-semibold uppercase tracking-wider text-[#526057]">{!isOriginalPainting ? formatName : renderStudio ? 'Drag to turn it' : 'The real painting, unretouched'}</span>
       </div>
 
+      <button
+        type="button"
+        onClick={() => { setOpen(true); setCameraError(''); }}
+        className="my-2 inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-full border border-[#B88746] bg-[#2F4239] px-5 py-3 text-[11px] font-bold uppercase tracking-[.14em] text-white shadow-[0_8px_18px_rgba(47,66,57,.16)] transition hover:bg-[#24362E] focus:outline-none focus:ring-2 focus:ring-[#B88746] focus:ring-offset-2 sm:w-auto"
+      >
+        <ImagePlus size={16} /> Place on Wall in 3D
+      </button>
       {isOriginalPainting ? (
         <div className="artwork-stage-motion">{renderStudio ? renderStudio(artworkDisplay) : artworkDisplay}</div>
       ) : (
@@ -207,31 +214,23 @@ export default function FrameVisualizer({
         </div>
       )}
 
-      {!isOriginalPainting && <>
-      <button
-        type="button"
-        onClick={() => { setOpen(true); setCameraError(''); }}
-        className="mt-4 inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-full border border-[#B88746] bg-[#2F4239] px-5 py-3 text-[11px] font-bold uppercase tracking-[.14em] text-white shadow-[0_8px_18px_rgba(47,66,57,.16)] transition hover:bg-[#24362E] focus:outline-none focus:ring-2 focus:ring-[#B88746] focus:ring-offset-2 sm:w-auto"
-      >
-        <ImagePlus size={16} /> + View on Your Wall
-      </button>
-      <p className="mt-2 text-[10px] leading-5 text-[#766756]">Upload a room photo or use your device camera to position this artwork on your wall.</p>
-      </>}
 
-      {open && (
-        <div className="fixed inset-0 z-[120] flex items-center justify-center bg-[#171412]/80 p-2 backdrop-blur-sm sm:p-5" role="dialog" aria-modal="true" data-wall-preview="" aria-label="View artwork on your wall" onMouseDown={(event) => { if (event.target === event.currentTarget) closePreview(); }}>
+
+      {open && createPortal(
+        <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-[#171412]/80 p-2 backdrop-blur-sm sm:p-5" role="dialog" aria-modal="true" data-wall-preview="" aria-label="View artwork on your wall" onMouseDown={(event) => { if (event.target === event.currentTarget) closePreview(); }}>
           <section className="flex max-h-[96dvh] w-full max-w-5xl flex-col overflow-hidden rounded-3xl border border-[#D5C5AA] bg-[#F9F4EA] shadow-2xl">
             <header className="flex items-start justify-between gap-3 border-b border-[#D5C5AA] px-4 py-4 sm:px-6">
               <div>
                 <p className="text-[9px] font-bold uppercase tracking-[.18em] text-[#8A672E]">Artiste™ · Collector preview</p>
                 <h3 className="mt-1 font-display text-2xl text-[#231F1E]">View on Your Wall</h3>
-                <p className="mt-1 text-[10px] text-[#766756]">Move the artwork with touch or mouse. Adjust its scale below.</p>
+                <p className="mt-1 text-[10px] text-[#766756]">Move the artwork with touch or mouse. Pinch or scroll to zoom.</p>
               </div>
               <button type="button" onClick={closePreview} className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[#D5C5AA] bg-white/80 text-[#3E4038]" aria-label="Close wall preview"><X size={18}/></button>
             </header>
 
             <div className="grid min-h-0 gap-3 overflow-y-auto p-3 sm:p-5">
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                <button type="button" className="min-h-11 rounded-xl bg-[#2F4239] text-xs text-white" onClick={()=>{stopCamera();clearWallPhoto();setCameraError('');setWallMode('studio')}}>3D Studio</button>
                 <label className="flex min-h-12 cursor-pointer items-center justify-center gap-2 rounded-xl border border-[#B88746] bg-white px-4 py-3 text-center text-[10px] font-bold uppercase tracking-[.12em] text-[#76552E] transition hover:bg-[#F6ECDD]">
                   <ImagePlus size={16}/> Upload Wall Photo
                   <input ref={fileInputRef} type="file" accept="image/*" onChange={chooseWallPhoto} className="sr-only" />
@@ -239,34 +238,17 @@ export default function FrameVisualizer({
                 <button type="button" onClick={startCamera} className={`flex min-h-12 items-center justify-center gap-2 rounded-xl border px-4 py-3 text-[10px] font-bold uppercase tracking-[.12em] transition ${wallMode === 'camera' && cameraActive ? 'border-[#2F4239] bg-[#2F4239] text-white' : 'border-[#D5C5AA] bg-white text-[#526057] hover:bg-[#F6ECDD]'}`}><Camera size={16}/> Live Camera</button>
               </div>
               {cameraError && <p role="alert" className="rounded-xl bg-[#F8E9E4] px-3 py-2 text-xs leading-5 text-[#7B3E34]">{cameraError}</p>}
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#D8C7AA] bg-white/80 p-3">
-                <label className="min-w-0 flex-1 text-[10px] font-bold uppercase tracking-wider text-[#526057]">Artwork scale · {previewScale}%<input className="mt-2 block w-full accent-[#8A672E]" type="range" min="50" max="150" step="1" value={previewScale} onChange={(event) => setPreviewScale(Number(event.target.value))}/></label>
-                <button type="button" onClick={() => setWallOffset({ x: 0, y: 0 })} className="inline-flex min-h-10 items-center gap-2 rounded-full border border-[#D8C7AA] px-3 py-2 text-[9px] font-bold uppercase tracking-wider text-[#526057]"><RotateCcw size={13}/> Reset position</button>
-                {wallPhotoUrl && <button type="button" onClick={() => { clearWallPhoto(); setWallMode('upload'); }} className="min-h-10 rounded-full px-2 py-2 text-[9px] font-bold uppercase tracking-wider text-[#7B3E34]">Remove photo</button>}
-              </div>
-              <div
-                className="relative flex min-h-[300px] touch-pan-y items-center justify-center overflow-hidden rounded-2xl border border-[#D8C7AA] bg-[#E9E0D4] sm:min-h-[420px]"
-                onPointerMove={(event) => { if (dragOrigin) setWallOffset({ x: dragOrigin.x + event.clientX - dragOrigin.pointerX, y: dragOrigin.y + event.clientY - dragOrigin.pointerY }); }}
-                onPointerUp={() => setDragOrigin(null)}
-                onPointerCancel={() => setDragOrigin(null)}
-                style={{ background: wallMode === 'photo' && wallPhotoUrl ? `center / cover no-repeat url("${wallPhotoUrl}")` : wallMode === 'camera' ? '#272522' : 'linear-gradient(180deg,#E9E0D4 0%,#F1E8DC 78%,#D5C5B2 79%,#D0BCA6 100%)' }}
-              >
-                {wallMode === 'camera' && <video ref={videoRef} muted playsInline className="pointer-events-none absolute inset-0 h-full w-full object-cover" />}
-                {wallMode === 'studio' && <div className="pointer-events-none absolute inset-x-0 top-[79%] h-px bg-[#A98A6C]/45"/>}
-                <div className="relative z-10 cursor-grab active:cursor-grabbing" style={{ transform: `translate(${wallOffset.x}px, ${wallOffset.y}px) scale(${previewScale / 100})`, touchAction: 'none' }} onPointerDown={(event) => { if (event.button !== 0 && event.pointerType !== 'touch') return; event.preventDefault(); event.currentTarget.parentElement?.setPointerCapture?.(event.pointerId); setDragOrigin({ pointerX: event.clientX, pointerY: event.clientY, x: wallOffset.x, y: wallOffset.y }); }}>
-                  {isOriginalPainting
-                    ? <RawOriginalArtwork cropBox={cleanCropBox} image={image} title={title} surface={surface} widthIn={customWidth} heightIn={customHeight}/>
-                    : <ProtectedArtwork image={image} title={title} frameFinish={frameFinish} framed={framed}/>}
-                </div>
-              </div>
+              <WallStage key={wallMode} mode={wallMode} videoRef={videoRef} photo={wallPhotoUrl} image={image} title={title}
+                crop={cleanCropBox} width={Number(customWidth)} height={Number(customHeight)} surface={surface}
+                finish={frameFinish} frame={wallBuild?.mouldingIn ?? (framed ? 1 : 0)} mat={wallBuild?.matIn ?? (presentationFormat==='margin_2_frame'?2:0)}/>
             </div>
             <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-[#D5C5AA] bg-white/50 px-4 py-3 sm:px-6">
-              <p className="text-[10px] leading-5 text-[#766756]">{isOriginalPainting ? 'Preview only · Raw painting pixels are unchanged; no artificial frame is added.' : 'Preview only · Artwork proportions and selected frame finish are preserved.'}</p>
+              <p className="text-[10px] leading-5 text-[#766756]">{isOriginalPainting ? 'Preview only - Original painting pixels are unchanged.' : 'Preview only · Artwork proportions and selected frame finish are preserved.'}</p>
               <button type="button" onClick={closePreview} className="min-h-11 rounded-full bg-[#2F4239] px-6 py-3 text-[10px] font-bold uppercase tracking-[.14em] text-white">Close Preview</button>
             </footer>
           </section>
         </div>
-      )}
+      , document.body)}
     </section>
   );
 }

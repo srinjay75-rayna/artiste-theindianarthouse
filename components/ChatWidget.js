@@ -1,5 +1,6 @@
 "use client";
 
+import Rayna from './Rayna';
 import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
@@ -276,8 +277,8 @@ export default function ChatWidget({ supportPhones = [] }) {
         >
           <header className="sticky top-0 z-10 flex shrink-0 items-center justify-between gap-3 border-b border-[#D5C5AA] bg-[#18221D] px-4 py-3 text-[#F9F4EA]">
             <div className="flex min-w-0 items-center gap-3">
-              <span className="block h-12 w-11 shrink-0 overflow-hidden rounded-xl bg-[#F9F4EA]">
-                {!avatarFailed ? (
+              <span className="relative block h-12 w-11 shrink-0 overflow-hidden rounded-xl bg-[#F9F4EA]">
+                <Rayna fallback={!avatarFailed ? (
                   <img
                     src="/rayna-avatar.png"
                     alt="Rayna"
@@ -289,7 +290,7 @@ export default function ChatWidget({ supportPhones = [] }) {
                     onError={() => setAvatarFailed(true)}
                     className="h-full w-full object-contain mix-blend-multiply"
                   />
-                ) : <AvatarFallback compact />}
+                ) : <AvatarFallback compact />} />
               </span>
               <span className="min-w-0">
                 <b className="block truncate font-serif text-xl leading-none">Rayna</b>
@@ -411,7 +412,7 @@ export default function ChatWidget({ supportPhones = [] }) {
             aria-label="Chat with Rayna, your Artiste™ AI Assistant"
           >
             <span className="relative block h-[clamp(132px,8.4vw,176px)] w-[clamp(132px,8.4vw,176px)] shrink-0">
-              {!avatarFailed ? (
+              <Rayna fallback={!avatarFailed ? (
                 <img
                   src="/rayna-avatar.png"
                   alt="Rayna, your Artiste™ AI Assistant, waving"
@@ -423,7 +424,7 @@ export default function ChatWidget({ supportPhones = [] }) {
                   onError={() => setAvatarFailed(true)}
                   className="rayna-portrait h-full w-full object-contain mix-blend-multiply"
                 />
-              ) : <AvatarFallback />}
+              ) : <AvatarFallback />} />
             </span>
             <span className="mt-0.5 rounded-full border border-[#DCC9AE] bg-[#F9F4EA]/90 px-3.5 py-1.5 font-serif text-[.78rem] font-semibold tracking-wide text-[#18221D] transition group-hover:border-[#A6722E] group-hover:bg-[#FFFDF8]">
               Rayna · AI Assistant

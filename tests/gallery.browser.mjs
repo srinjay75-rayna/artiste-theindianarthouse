@@ -33,8 +33,8 @@ const server = spawn(process.execPath,['node_modules/next/dist/bin/next','start'
 });
 let browser;
 try {
-  browser = await chromium.launch({channel:'chrome',headless:true,args:['--enable-unsafe-swiftshader']});
-  const page = await browser.newPage({deviceScaleFactor:2.5});
+  browser = await chromium.launch({channel:'chrome',headless:true,args:['--enable-unsafe-swiftshader','--use-fake-device-for-media-stream','--use-fake-ui-for-media-stream']});
+  const page = await browser.newPage({deviceScaleFactor:2.5,permissions:['camera']});
   const errors = [];
   page.on('pageerror',e => errors.push(e.message));
   page.on('console',msg => { if(msg.text().includes('3D Painting')) console.log(msg.text()); });
@@ -53,7 +53,7 @@ try {
   }
   async function verifyMotion(locator) {
     await locator.waitFor();
-    await page.waitForFunction(() => document.querySelector('[data-art-stage=rail-left]')?.width > 0);
+    for(let retry=0;retry<50 && !await locator.evaluate(c=>c.width && c.height);retry++) await page.waitForTimeout(100);
     await page.waitForTimeout(100);
     const sample = () => locator.evaluate(canvas => {
       const pixels = canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height).data;
@@ -65,11 +65,19 @@ try {
     await page.waitForTimeout(330);
     assert.notEqual(await sample(),a,'Frozen stage: '+locator);
   }
+  if(process.env.WALL_ONLY) await page.goto(host+'/collection');
+  else {
   for (const path of ['/artist','/studio-vault-owner','/art-o-adda/artist','/art-o-adda/pranab-roy','/verify?serial=ART-PTG-2026-001','/invoice/fixture','/certificate/fixture','/journal','/']) {
     const response = await page.goto(host+path,{waitUntil:'domcontentloaded'});
     console.log(path,response.status());
     assert.ok(response.ok());
-    await page.locator(".rayna-launcher-row").waitFor();
+    await page.locator(".rayna-launcher-row canvas:not([hidden])").waitFor();
+    if(path==='/artist'||path==='/invoice/fixture'){
+      const rayna=page.locator('.rayna-launcher-row canvas');
+      const still=await rayna.screenshot();
+      await page.waitForTimeout(350);
+      assert.ok(!still.equals(await rayna.screenshot()));
+    }
     if(path==='/art-o-adda/artist') await page.waitForURL('**/art-o-adda');
     await verifyMotion(page.locator('[data-art-stage=rail-left]'));
     if(['/artist','/art-o-adda/artist','/art-o-adda/pranab-roy'].includes(path)){
@@ -163,6 +171,7 @@ try {
   await page.getByText('No works match these filters.').waitFor();
   await page.getByRole('button',{name:'Clear all filters'}).click();
   assert.equal(await collective.getAttribute('aria-pressed'),'false');
+  }
   await page.waitForFunction(()=>document.querySelector('.art-card--painting .hung-face')?.style.transform.startsWith('matrix'));
   const cardStage=page.locator('.art-card-media [data-art-stage=card]').first();
   await cardStage.scrollIntoViewIfNeeded();
@@ -185,6 +194,46 @@ try {
   assert.equal(await page.getByText('True Size',{exact:true}).count(),0);
   await page.setViewportSize({width:390,height:844});
   assert.equal(await page.getByText(/View on Your Wall|Show full photo/).count(),0);
+  for(const width of [1280,360,430]){
+    await page.setViewportSize({width,height:844});
+    const wall=page.getByText('Place on Wall in 3D').first();
+    await wall.click();
+    const face=page.locator('.mounted-piece .hung-piece[data-ready=true]');
+    await face.waitFor();
+    const box=await face.boundingBox();
+    assert.ok(box.width>40 && box.height>10);
+    await page.locator('[data-wall-preview]').getByLabel(/Orbit/).press('ArrowRight');
+    await page.getByText('Orbit 1\u00b0',{exact:true}).waitFor();
+    const stage=page.locator('[data-wall-preview] .touch-none');
+    await stage.scrollIntoViewIfNeeded();
+    const before=await face.boundingBox();
+    await page.mouse.move(before.x+10,before.y+10);
+    await page.mouse.down();
+    await page.mouse.move(before.x+30,before.y+10,{steps:3});
+    await page.mouse.up();
+    assert.ok((await face.boundingBox()).x>before.x+10);
+    if(width===360) await page.evaluate(()=>{
+      navigator.mediaDevices.getUserMedia=async()=>{
+        const camera=document.createElement('canvas');
+        camera.width=640; camera.height=480;
+        camera.getContext('2d').fillRect(0,0,640,480);
+        return window.testCamera=camera.captureStream(24);
+      };
+    });
+    await page.getByText('Live Camera',{exact:true}).click();
+    await page.waitForFunction(()=>document.querySelector('[data-wall-preview] video')?.videoWidth>0,null,{timeout:12000}).catch(async err=>{
+      console.log(width,await page.locator('[data-wall-preview]').allTextContents(),await page.evaluate(()=>document.querySelector('[data-wall-preview] video')?.srcObject?.active));
+      throw err;
+    });
+    await page.getByLabel(/Visible wall width/).fill('72');
+    await page.waitForFunction(()=>{
+      const face=document.querySelector('.mounted-piece .hung-piece');
+      return Math.abs(face.offsetWidth*3-document.querySelector('[data-wall-preview] .touch-none').clientWidth)<3;
+    });
+    await page.getByText('3D Studio',{exact:true}).click();
+    if(width<500) await page.waitForFunction(()=>!window.testCamera.active);
+    await page.getByText('Close Preview',{exact:true}).click();
+  }
   await studio.waitFor();
   await page.locator('.modal-backdrop .cursor-zoom-in').first().click();
   await page.getByLabel('Close full-screen artwork').waitFor();
@@ -201,7 +250,7 @@ try {
   const editions=await page.request.get(host+'/api/photography/editions?paintingId='+photograph.id);
   assert.equal(editions.status(),200);
   assert.deepEqual((await editions.json()).editions.slice(0,4).map(row=>row.edition_limit),[30,20,10,5]);
-  await page.getByText(/View on Your Wall/).first().click();
+  await page.getByText('Place on Wall in 3D').first().click();
   await page.locator('[data-wall-preview]').waitFor();
   await page.mouse.click(2,2);
   await page.locator('[data-wall-preview]').waitFor({state:'detached'});

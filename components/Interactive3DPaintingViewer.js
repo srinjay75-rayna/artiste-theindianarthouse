@@ -383,7 +383,6 @@ function createProgram(gl, vertexSource, fragmentSource) {
 /** Creates the renderer. Throws when WebGL is unavailable. */
 function createRenderer(canvas, image, fit, scene, isPaper, area) {
   const options = { alpha: false, antialias: true, depth: true, stencil: false, powerPreference: 'low-power' };
-  // Use the native texture without generating lower-resolution mip levels.
   const gl2 = canvas.getContext('webgl2', options);
   const gl = gl2 || canvas.getContext('webgl', options);
   if (!gl) throw new Error('WebGL is unavailable.');
@@ -419,6 +418,13 @@ function createRenderer(canvas, image, fit, scene, isPaper, area) {
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  if (gl2) {
+    gl.generateMipmap(gl.TEXTURE_2D);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    const ext = gl.getExtension('EXT_texture_filter_anisotropic');
+    if (ext) gl.texParameterf(gl.TEXTURE_2D, ext.TEXTURE_MAX_ANISOTROPY_EXT,
+      gl.getParameter(ext.MAX_TEXTURE_MAX_ANISOTROPY_EXT));
+  }
   if (gl.getError() !== gl.NO_ERROR) throw new Error('Texture upload failed.');
 
   const bindMesh = (shader, buffer) => {
@@ -645,7 +651,7 @@ export default function Interactive3DPaintingViewer({
     const wake = () => { if (!request && !cancelled) request = requestAnimationFrame(tick); };
 
     const resize = () => {
-      const ratio = Math.min(Math.max(window.devicePixelRatio || 1, 2), 3, 4096 / Math.max(host.clientWidth, host.clientHeight, 1));
+      const ratio = Math.max(window.devicePixelRatio || 1, 2);
       const width = Math.max(1, Math.round(host.clientWidth * ratio));
       const height = Math.max(1, Math.round(host.clientHeight * ratio));
       if (canvas.width !== width || canvas.height !== height) {

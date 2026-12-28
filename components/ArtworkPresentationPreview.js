@@ -95,6 +95,7 @@ export default function ArtworkPresentationPreview({ image, title, dimensions, w
         cleanCropBox={cleanCropBox}
         renderStudio={renderStudio}
         surface={piece}
+        wallBuild={surface}
       />
       {separateFrame && (
         <section data-exhibit-motion className="mt-4 grid grid-cols-[minmax(0,38%)_minmax(0,1fr)] items-center gap-4 rounded-2xl border border-[#D8C7AA] bg-[#F5EDDF] p-3" aria-label="Your chosen frame">

@@ -672,8 +672,8 @@ body.artwork-open .rayna-launcher-row { visibility: hidden; }
 .studio-welcome[data-phase="wave"] button { left:auto; right:0; top:calc(50% - 36px); background:transparent }
 body:has(.studio-welcome) .rayna-greeting { display:none }
 @media (max-height:440px) {
-  body:has(.studio-welcome) .rayna-character > span:first-child { display:none }
-  .studio-welcome { bottom:72px; max-height:calc(100dvh - 80px); overflow:auto }
+  body:has(.studio-welcome) .rayna-character > span:first-child { width:64px; height:64px }
+  .studio-welcome { bottom:122px; max-height:calc(100dvh - 130px); overflow:auto }
 }
 body:has(.concierge-widget:not(.rayna-launcher-row)) .studio-welcome { display:none; }
 @keyframes gallery-drift { from { translate:0 10px } to { translate:0 -10px } }
@@ -739,3 +739,7 @@ form:focus-within :is([data-art-stage="atelier"],[data-art-stage="camera"]) { bo
 @media (max-height:640px) {
   :is([data-art-stage="atelier"],[data-art-stage="camera"]) { height:74px }
 }
+
+.mounted-piece .hung-piece { transform: none; }
+.mounted-piece.hung { perspective:none; padding:0; }
+

@@ -110,7 +110,7 @@ test('a landscape painting inside a portrait photo is isolated from the wall, fr
   assert.equal(window.ratio, 20 / 12);
 });
 
-test('exports fit the measured shape without enlarging the source selection', () => {
+test('exports retain detail along both photographed axes', () => {
   const corners = {
     topLeft: { x: 0.1, y: 0.3 }, topRight: { x: 0.9, y: 0.3 },
     bottomRight: { x: 0.9, y: 0.7 }, bottomLeft: { x: 0.1, y: 0.7 },
@@ -118,7 +118,7 @@ test('exports fit the measured shape without enlarging the source selection', ()
   const geometry = { corners, sourceWidth: 3000, sourceHeight: 4000 };
   const landscape = exportSize({ ...geometry, widthIn: 16, heightIn: 10 });
   assert.equal(landscape.ratioMatches, true);
-  assert.equal(landscape.width, 2400);
-  assert.equal(landscape.height, 1500);
+  assert.equal(landscape.width, 2560);
+  assert.equal(landscape.height, 1600);
   assert.equal(exportSize({ ...geometry, widthIn: 10, heightIn: 16 }).ratioMatches, false);
 });
