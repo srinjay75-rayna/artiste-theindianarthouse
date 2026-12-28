@@ -46,10 +46,17 @@ function runStageClock() {
     input.pulse=event.type==='submit'?1.6:event.type==='input'?1:.68;
   }
   for(const event of ['focusin','focusout','input','submit']) document.addEventListener(event,react,options);
-  window.addEventListener('pointermove',event=>{
+  function point(event){
     targetX=event.clientX/innerWidth*2-1;
     targetY=event.clientY/innerHeight*2-1;
-  },options);
+  }
+  function release(event){
+    if(event.pointerType==='touch') targetX=targetY=0;
+  }
+  window.addEventListener('pointerdown',point,options);
+  window.addEventListener('pointermove',point,options);
+  window.addEventListener('pointerup',release,options);
+  window.addEventListener('pointercancel',release,options);
   const pauseObserver=new MutationObserver(restart);
   pauseObserver.observe(document.body,{subtree:true,attributes:true,attributeFilter:['data-paused']});
   document.addEventListener('visibilitychange',restart,options);
@@ -85,6 +92,7 @@ export default function ArtHouse3DStage({kind='hero',motif='leaf'}){
     const host=canvas.parentElement;
     const object=kind==='hero'?host.querySelector('.hero-frame'):kind==='card'?canvas.nextElementSibling:null;
     let width=0,height=0,painted=-Infinity;
+    const touch=matchMedia('(pointer: coarse)');
     const phase=kind==='rail-right'?4:kind==='card'?Math.random()*5:0;
     const stage={
       visible:false,
@@ -94,9 +102,10 @@ export default function ArtHouse3DStage({kind='hero',motif='leaf'}){
         const time=t+phase+scroll*.0008;
         if(object){
           const hero=kind==='hero';
-          const tilt=(hero?11:5)*Math.sin(time*1.18)+px*7;
-          const pitch=(hero?6:3)*Math.cos(time*1.42)-py*5;
-          const lift=(hero?11:4)*Math.sin(time*1.65);
+          const amplitude = touch.matches ? .55 : 1;
+          const tilt=amplitude*((hero?11:5)*Math.sin(time*1.18)+px*7);
+          const pitch=amplitude*((hero?6:3)*Math.cos(time*1.42)-py*5);
+          const lift=amplitude*(hero?11:4)*Math.sin(time*1.65);
           object.style.transform='perspective(950px) translate3d(0,'+lift+'px,0) rotateX('+pitch+'deg) rotateY('+tilt+'deg)';
           if(hero) object.style.setProperty('--brass-light',(50+44*Math.sin(time*1.5+px))+'%');
         }

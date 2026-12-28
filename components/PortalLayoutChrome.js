@@ -153,7 +153,7 @@ function PortalContent({ children, supportPhones }) {
     const artistName = metadata.artist_name || metadata.full_name || artistSession.user?.email || 'Artist';
 
     return (
-      <div className="flex min-h-screen flex-col bg-[#ECE2D0] text-[#18221D]">
+      <div className="flex min-h-screen flex-col text-[#18221D]">
         <header className="sticky top-0 z-50 border-b border-[#D5C5AA] bg-[rgba(236,226,208,.98)] shadow-[0_5px_22px_rgba(38,56,50,.045)]">
           <div className="mx-auto flex min-h-[76px] max-w-7xl flex-wrap items-center justify-between gap-2 px-3 py-2 sm:gap-3 sm:px-5 md:px-10">
             <ArtisteLogo size={46} subtitle="THE INDIAN ART HOUSE" href={studioHref} />

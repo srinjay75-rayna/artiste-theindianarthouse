@@ -67,6 +67,27 @@ try {
   }
   if(process.env.WALL_ONLY) await page.goto(host+'/collection');
   else {
+  const mobile = await browser.newPage({isMobile:true,hasTouch:true,viewport:{width:360,height:800}});
+  mobile.setDefaultTimeout(6500);
+  await mobile.route('**/*',route => route.request().url().startsWith(host) ? route.continue() : route.abort());
+  await mobile.goto(host+'/');
+  await verifyMotion(mobile.locator('[data-art-stage=hero]'));
+  assert.equal(await mobile.evaluate(()=>getComputedStyle(document.body,'::before').animationName),'drift-dots');
+  await mobile.evaluate(()=>{
+    const event = new Event('beforeinstallprompt',{cancelable:true});
+    event.prompt = () => { window.promptOpened = true; };
+    window.dispatchEvent(event);
+  });
+  await mobile.getByLabel('Open navigation',{exact:true}).tap();
+  await mobile.getByText('Install Artiste',{exact:true}).tap();
+  assert.ok(await mobile.evaluate(()=>window.promptOpened));
+  await mobile.getByLabel('Pause animations').filter({visible:true}).tap();
+  await mobile.waitForFunction(()=>getComputedStyle(document.body,'::before').animationPlayState==='paused');
+  await mobile.getByLabel('Play animations').filter({visible:true}).tap();
+  assert.ok(await mobile.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  await mobile.locator('nav[aria-label="Mobile navigation"] a').first().tap();
+  assert.ok(await mobile.locator('.link-dots').evaluate(el=>el.getAnimations().length));
+  await mobile.close();
   for (const path of ['/artist','/studio-vault-owner','/art-o-adda/artist','/art-o-adda/pranab-roy','/verify?serial=ART-PTG-2026-001','/invoice/fixture','/certificate/fixture','/journal','/']) {
     const response = await page.goto(host+path,{waitUntil:'domcontentloaded'});
     console.log(path,response.status());
@@ -120,6 +141,7 @@ try {
   await page.waitForTimeout(250);
   assert.notEqual(await framePose(),pose);
   await page.getByRole('button',{name:'Open navigation menu'}).click();
+  await page.waitForFunction(()=>document.querySelector('#artiste-collector-drawer').getBoundingClientRect().left===0);
   await verifyMotion(page.locator('#artiste-collector-drawer canvas'));
   await page.keyboard.press('Escape');
   await page.setViewportSize({width:390,height:850});
@@ -177,8 +199,6 @@ try {
   await cardStage.scrollIntoViewIfNeeded();
   await verifyMotion(cardStage);
   await page.locator('.art-card-media button').first().click();
-  await page.getByText('Preview gold-sealed certificate').click();
-  await page.locator('.seal-preview').waitFor();
   await page.locator('.modal-backdrop canvas').first().waitFor();
   const studio = page.locator('.modal-backdrop [data-studio3d="ready"]');
   await studio.waitFor();
@@ -244,6 +264,8 @@ try {
   await page.getByLabel('Close details').waitFor({state:'detached'});
   await page.goto(host+'/collection?tab=photography');
   await page.locator('.art-card--photography .art-card-media button').first().click();
+  await page.getByText('Preview gold-sealed certificate').click();
+  await page.locator('.seal-preview').waitFor();
   await page.getByText('Build Your Photography Edition').waitFor();
   const pricing=await page.request.get(host+'/api/photography/prices?paintingId='+photograph.id);
   assert.equal(pricing.status(),200);

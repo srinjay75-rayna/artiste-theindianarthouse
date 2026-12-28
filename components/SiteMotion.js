@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { usePathname } from 'next/navigation';
 import ArtisteGreeter from '@/components/ArtisteGreeter';
 
@@ -8,6 +8,28 @@ const targets = 'h1, h2, h3, form legend, form > label, footer nav, nav[aria-lab
 
 export default function SiteMotion() {
   const pathname = usePathname();
+  const spark = useRef(null);
+  useEffect(() => {
+    const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+    let animation;
+    function activate(event) {
+      const link = event.target.closest?.('a[href], [role="link"]');
+      if (!link || !spark.current?.animate || reduced.matches ||
+        document.querySelector('.site-navbar[data-paused="true"]')) return;
+      const rect = link.getBoundingClientRect();
+      const x = event.detail ? event.clientX : rect.left + rect.width / 2;
+      const y = event.detail ? event.clientY : rect.top + rect.height / 2;
+      animation?.cancel();
+      spark.current.style.left = x + 'px';
+      spark.current.style.top = y + 'px';
+      animation = spark.current.animate([
+        { opacity: 1, transform: 'scale(.5)' },
+        { opacity: 0, transform: 'translateY(-9px) scale(1.55)' }
+      ], { duration: 420, easing: 'ease-out' });
+    }
+    document.addEventListener('click', activate, true);
+    return () => document.removeEventListener('click', activate, true);
+  }, []);
   useEffect(() => {
     if (!window.IntersectionObserver || !Element.prototype.animate) return;
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -47,6 +69,7 @@ export default function SiteMotion() {
     return () => { observer.disconnect(); mutations.disconnect(); };
   }, []);
   return <>
+    <span ref={spark} className="link-dots" aria-hidden="true" />
     <div key={pathname} className="artiste-route-light" aria-hidden="true" />
     <ArtisteGreeter />
   </>;

@@ -44,6 +44,25 @@ export default function SiteNavbar() {
   const router = useRouter();
 
   const [paused, setPaused] = useState(false);
+  const [install, setInstall] = useState(null);
+  const [appleMobile, setAppleMobile] = useState(false);
+  useEffect(() => {
+    if (navigator.standalone || matchMedia('(display-mode: standalone)').matches) return;
+    setAppleMobile(/iPhone|iPad|iPod/.test(navigator.userAgent) ||
+      (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1));
+    function ready(event) {
+      if (!matchMedia('(max-width: 767px)').matches) return;
+      event.preventDefault();
+      setInstall(event);
+    }
+    const installed = () => setInstall(null);
+    window.addEventListener('beforeinstallprompt', ready);
+    window.addEventListener('appinstalled', installed);
+    return () => {
+      window.removeEventListener('beforeinstallprompt', ready);
+      window.removeEventListener('appinstalled', installed);
+    };
+  }, []);
   useEffect(() => {
     try { setPaused(localStorage.getItem('artiste-motion') === 'paused'); } catch {}
   }, []);
@@ -745,6 +764,17 @@ export default function SiteNavbar() {
         >
           <div className="mx-auto grid w-full max-w-none grid-cols-2 gap-1">
             {motionControl}
+            {install ? (
+              <button className="rounded-full bg-[#17382e] text-xs text-white" type="button"
+                onClick={() => { install.prompt(); setInstall(null); }}>
+                Install Artiste
+              </button>
+            ) : appleMobile && (
+              <details className="col-span-2 px-3 text-xs">
+                <summary className="py-4">Add Artiste to Home Screen</summary>
+                In Safari, tap Share, then Add to Home Screen and Add.
+              </details>
+            )}
 
             {navLinks.map((link) => (
               <Link
