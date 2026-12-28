@@ -3,11 +3,15 @@
 import { useEffect, useRef, useState } from 'react';
 import { getPortalSession, portalFetch, subscribePortalSession } from '@/lib/client-auth';
 
+import StudioFigure from './StudioFigure';
+
 const characters = {
+  host: { animal: 'fox', title: 'Art House Concierge' },
+  collective: { animal: 'cat', title: 'Collective Studio Companion' },
   customer: { animal: 'fox', title: 'Your gallery host' },
   artist: { animal: 'cat', title: 'Your studio companion' },
   photographer: { animal: 'owl', title: 'Your photography studio companion' },
-  mentor: { animal: 'elephant', title: 'Art O Adda mentor studio' },
+  mentor: { animal: 'cat', title: 'Collective Studio Companion' },
 };
 
 export default function ArtisteGreeter() {
@@ -20,7 +24,7 @@ export default function ArtisteGreeter() {
     clearTimeout(timer.current);
     setExpanded(true);
     setWave((count) => count + 1);
-    timer.current = setTimeout(() => setExpanded(false), 12000);
+    timer.current = setTimeout(() => setExpanded(false), 5350);
   }
 
   useEffect(() => {
@@ -32,7 +36,9 @@ export default function ArtisteGreeter() {
       const metadata = session?.user?.user_metadata;
       const role = session?.accountType || metadata?.account_type;
       const creatorRole = session?.creatorRole || metadata?.creator_role;
-      const characterRole = role === 'artist' && creatorRole === 'Photographer' ? 'photographer' : role;
+      const collective = role === 'artist' && (location.pathname.startsWith('/art-o-adda/') ||
+        [session?.organization_name,session?.artist?.organization_name,metadata?.organization_name].includes('Art O Adda'));
+      const characterRole = collective ? 'collective' : role === 'artist' && creatorRole === 'Photographer' ? 'photographer' : role;
       const identity = (role === 'customer' || role === 'artist') && session?.user?.id
         ? JSON.stringify([characterRole, session.user.id]) : '';
       if (identity === activeIdentity) return;
@@ -55,6 +61,13 @@ export default function ArtisteGreeter() {
       }).catch(() => {});
     }
 
+    function greetHost(event) {
+      request?.abort();
+      activeIdentity = 'host';
+      setGuest({ role: 'host', name: typeof event.detail === 'string' && event.detail || 'Host' });
+      sayHello();
+    }
+
     function greetMentor() {
       activeIdentity = 'mentor';
       request?.abort();
@@ -70,6 +83,7 @@ export default function ArtisteGreeter() {
     }
 
     greet();
+    window.addEventListener('artiste:host-login', greetHost);
     const unsubscribe = subscribePortalSession(greet);
     window.addEventListener('artiste:mentor-sign-in', greetMentor);
     window.addEventListener('artiste:mentor-sign-out', dismissMentor);
@@ -77,36 +91,25 @@ export default function ArtisteGreeter() {
       activeIdentity = '';
       request?.abort();
       clearTimeout(timer.current);
+      window.removeEventListener('artiste:host-login', greetHost);
       unsubscribe();
       window.removeEventListener('artiste:mentor-sign-in', greetMentor);
       window.removeEventListener('artiste:mentor-sign-out', dismissMentor);
     };
   }, []);
 
-  if (!guest) return null;
+  if (!guest || !expanded) return null;
   const character = characters[guest.role];
   const greeting = guest.name ? `Hello, ${guest.name}!` : 'Hello, welcome back!';
 
   return (
-    <aside className="artiste-greeter" data-character={character.animal} data-expanded={expanded}>
-      <button type="button" className="artiste-greeter-portrait" aria-label={`Wave to your ${character.animal} host`} aria-expanded={expanded} onClick={sayHello}>
-        <span className="artiste-animal" key={wave} aria-hidden="true">
-          <span className="animal-ear animal-ear-left" /><span className="animal-ear animal-ear-right" />
-          <span className="animal-jacket"><i /><i /></span>
-          <span className="animal-wave"><i /></span>
-          <span className="animal-head">
-            <span className="animal-hat" />
-            <span className="animal-eyes"><i /><i /></span>
-            <span className="animal-muzzle"><i /></span>
-            <span className="animal-cheeks"><i /><i /></span>
-          </span>
-        </span>
-      </button>
-      {expanded && <div className="artiste-greeter-ticket">
-        <button type="button" className="artiste-greeter-close" aria-label="Close welcome" onClick={() => { clearTimeout(timer.current); setExpanded(false); }}>×</button>
-        <span className="artiste-greeter-kicker">{character.title}</span>
-        <strong role="status">{greeting}</strong>
-      </div>}
+    <aside className="studio-welcome" role="status" key={wave}>
+      <StudioFigure animal={character.animal} role={guest.role} />
+      <div>
+        <small>{character.title}</small>
+        <strong>{greeting}</strong>
+      </div>
+      <button type="button" aria-label="Dismiss welcome" onClick={() => setExpanded(false)}>&times;</button>
     </aside>
   );
 }

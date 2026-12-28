@@ -1,3 +1,4 @@
+import { MAX_STRIPS, stripPaths } from '@/lib/painting-surface';
 import { NextResponse } from 'next/server';
 import crypto from 'node:crypto';
 import { requireServiceRole } from '@/lib/supabase';
@@ -68,7 +69,18 @@ export async function POST(request) {
       // Store originals and public previews in their existing, separate Storage buckets.
       const masterPath = `artist-masters/${user.id}/${artworkId}/master.${EXTENSIONS[type]}`;
       const previewExtension = !photographer && file.preview_type === 'image/png' ? 'png' : 'jpg';
-      const previewPath = `${artist.id}/${artworkId}/preview.${previewExtension}`;
+      const count = Number(file.strip_count || 0);
+      if (!Number.isInteger(count) || count < 0 || count > MAX_STRIPS ||
+          (count && (photographer || uploads.length || previewExtension !== 'png'))) {
+        return NextResponse.json({ error: 'Invalid painting surface.' }, { status: 400 });
+      }
+      const name = count ? 'preview-native-' + count : 'preview';
+      const previewPath = [artist.id, artworkId, name + '.' + previewExtension].join('/');
+      const strips = await Promise.all(stripPaths(previewPath).map(async path => {
+        const { data, error } = await storage.from(PREVIEW_BUCKET).createSignedUploadUrl(path, { upsert: false });
+        if (error || !data?.token) throw error || new Error('Missing painting surface token.');
+        return { bucket: PREVIEW_BUCKET, path, token: data.token };
+      }));
       const { data: signedMaster, error: masterError } = await storage
         .from(MASTER_BUCKET)
         .createSignedUploadUrl(masterPath, { upsert: false });
@@ -87,6 +99,7 @@ export async function POST(request) {
       if (!preview?.token) throw new Error('Supabase did not return a signed preview upload token.');
 
       uploads.push({
+        strips,
         master: {
           bucket: MASTER_BUCKET,
           path: masterPath,

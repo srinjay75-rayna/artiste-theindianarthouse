@@ -1,5 +1,7 @@
 'use client';
 
+import usePaintingSurface from './usePaintingSurface';
+
 import { paintingWindow, legacyBox } from '@/lib/painting-window';
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
@@ -11,7 +13,7 @@ import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
  * fit="height"  takes the parent's width, up to `maxHeight`.
  */
 export default function CleanPaintingImage({
-  src, cropBox, widthIn, heightIn,
+  src: preview, cropBox, widthIn, heightIn,
   alt = 'Original painting',
   className = '',
   imageClassName = '',
@@ -27,9 +29,11 @@ export default function CleanPaintingImage({
   inspectDetail = false,
   loading = 'lazy',
 }) {
+  const src = usePaintingSurface(preview, inspectDetail);
   const [natural, setNatural] = useState(null);
   const area = useMemo(() => natural?.src === src ? paintingWindow(natural, natural.detected || cropBox, widthIn, heightIn) : null, [natural,src,cropBox,widthIn,heightIn]);
-  const ratio = area ? area.ratio || natural.naturalWidth * area.w / (natural.naturalHeight * area.h) : 0;
+  const physical = widthIn > 0 && heightIn > 0 ? widthIn / heightIn : 0;
+  const ratio = area ? physical || area.ratio || natural.naturalWidth * area.w / (natural.naturalHeight * area.h) : 0;
   const pieceRef = useRef(null);
   useLayoutEffect(() => { onAspectChange?.(ratio); }, [onAspectChange, ratio]);
 
@@ -37,7 +41,7 @@ export default function CleanPaintingImage({
     if (!image?.naturalWidth) return;
     const size = { src, naturalWidth: image.naturalWidth, naturalHeight: image.naturalHeight };
     setNatural(size);
-    if (!cropBox?.manual && cropBox?.detector !== 5) legacyBox(src, image, widthIn, heightIn).then(detected => {
+    if (!cropBox?.manual && cropBox?.detector !== 6) legacyBox(src, image, widthIn, heightIn).then(detected => {
       if (detected) setNatural(current => current === size ? { ...size, detected } : current);
     });
   }, [src, cropBox, widthIn, heightIn]);
@@ -71,7 +75,7 @@ export default function CleanPaintingImage({
 
   // Quotes keep signed Storage addresses safe inside CSS url().
   const picture = `url("${String(src).replace(/["\\\n]/g, (character) => encodeURIComponent(character))}")`;
-  const shape = ratio || 0.8;
+  const shape = ratio || physical || 1;
   const selectedPoints = (natural?.detected || cropBox)?.points;
   const selectedWidth = area?.matrix && selectedPoints
     ? natural.naturalWidth * Math.max(

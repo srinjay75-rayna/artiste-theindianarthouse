@@ -659,64 +659,51 @@ body.artwork-open .rayna-launcher-row { visibility: hidden; }
 .artiste-page-motion span:nth-child(4) { right: 1.1%; top: 20%; background: #668375; animation-delay: -7s !important; }
 .artiste-page-motion span:nth-child(5) { right: .4%; top: 59%; animation-delay: -2s !important; }
 .artiste-page-motion span:nth-child(6) { right: 2%; top: 85%; animation-delay: -11s !important; }
-.artiste-greeter { --fur: #cc713c; --blush: #df8b77; --cloth: #2e5c50; --trim: #f2c476; position: fixed; z-index: 65; inset-inline-start: max(12px,env(safe-area-inset-left)); bottom: max(15px,env(safe-area-inset-bottom)); display: flex; align-items: end; gap: 8px; max-width: calc(100vw - 26px); }
-.artiste-greeter[data-character=cat] { --fur: #8a7b9e; --blush: #e39daa; --cloth: #c28b45; --trim: #f7df9e; }
-.artiste-greeter[data-character=elephant] { --fur: #82929e; --blush: #c99ca2; --cloth: #813f4f; --trim: #efc47e; }
-.artiste-greeter-portrait { position: relative; display: block; flex: none; border-radius: 50%; width: 57px; height: 57px; background: radial-gradient(circle at 36% 23%,#fff5d9,#dfbb84); border: 1px solid #b38c58; box-shadow: 0 4px 14px #452e2238; }
-.artiste-greeter[data-expanded=true] .artiste-greeter-portrait { width: 104px; height: 104px; }
-.artiste-animal { position: absolute; left: 50%; bottom: 0; width: 100px; height: 104px; transform: translateX(-50%) scale(.57); transform-origin: bottom center; pointer-events: none; }
-[data-expanded=true] .artiste-animal { transform: translateX(-50%); }
-.animal-ear,.animal-head,.animal-hat,.animal-jacket,.animal-wave,.animal-muzzle,.animal-cheeks,.animal-eyes { position: absolute; display: block; }
-.animal-ear { top: 9px; width: 24px; height: 34px; border: 1px solid #34263852; background: var(--fur); border-radius: 80% 22% 65% 25%; box-shadow: inset 0 0 0 6px var(--fur), inset 0 0 0 17px var(--blush); }
-.animal-ear-left { left: 16px; rotate: -24deg; }
-.animal-ear-right { right: 18px; rotate: 24deg; scale: -1 1; }
-.animal-head { inset: 21px 19px auto; height: 48px; border-radius: 46% 46% 45% 45%; background: linear-gradient(145deg,#ffffff26,transparent 50%),var(--fur); border: 1px solid #34263850; }
-.animal-jacket { bottom: 8px; left: 27px; width: 48px; height: 32px; border-radius: 38% 38% 26% 26%; background: linear-gradient(58deg,transparent 46%,var(--trim) 47% 52%,transparent 53%),var(--cloth); border: 1px solid #412a2366; }
-.animal-jacket i { position: absolute; right: 10px; top: 11px; width: 4px; height: 4px; border-radius: 50%; background: var(--trim); }
-.animal-jacket i + i { top: 19px; }
-.animal-wave { right: 13px; bottom: 21px; width: 14px; height: 32px; border-radius: 12px; background: var(--cloth); border: 1px solid #412a2355; rotate: 35deg; transform-origin: center bottom; }
-.animal-wave i { position: absolute; top: -7px; inset-inline: -2px; height: 15px; border-radius: 7px; background: var(--fur); border: 1px solid #412a2355; }
-.animal-eyes { top: 16px; inset-inline: 11px; display: flex; justify-content: space-between; }
-.animal-eyes i { width: 6px; height: 8px; border-radius: 50%; background: radial-gradient(circle at 66% 27%,#fff 0 15%,#332530 27%); }
-.animal-muzzle { background: #fce5c6; width: 32px; height: 16px; bottom: 4px; left: 50%; translate: -50% 0; border-radius: 52% 52% 46% 46%; }
-.animal-muzzle i { position: absolute; width: 8px; height: 6px; top: 1px; left: 12px; background: #46303a; border-radius: 50%; }
-.animal-cheeks { inset: 28px 6px auto; display: flex; justify-content: space-between; }
-.animal-cheeks i { width: 10px; height: 6px; border-radius: 50%; background: var(--blush); }
-.animal-hat { width: 29px; height: 15px; border-radius: 48% 48% 22% 22%; background: var(--cloth); border-bottom: 3px solid var(--trim); left: 12px; top: -10px; rotate: -13deg; }
-[data-character=cat] .animal-hat { width: 32px; height: 12px; border-radius: 70% 55% 40% 52%; background: #a14e50; }
-[data-character=cat] .animal-muzzle { width: 23px; height: 13px; }
-[data-character=cat] .animal-muzzle i { left: 8px; background: #e38e9a; }
-[data-character=elephant] .animal-ear { top: 25px; width: 31px; height: 36px; border-radius: 55%; }
-[data-character=elephant] .animal-ear-left { left: 8px; }
-[data-character=elephant] .animal-ear-right { right: 8px; }
-[data-character=elephant] .animal-muzzle { width: 12px; height: 25px; bottom: -9px; border-radius: 5px 5px 45% 50%; background: #71828f; rotate: -12deg; }
-[data-character=elephant] .animal-muzzle i { display: none; }
-[data-character=elephant] .animal-hat { left: 11px; width: 35px; height: 17px; border-radius: 65% 70% 28% 28%; }
-.artiste-greeter-ticket { position: relative; min-width: 0; max-width: 245px; margin-bottom: 10px; padding: 12px 33px 12px 13px; border: 1px solid #d5ab72; border-radius: 15px 15px 15px 3px; color: #203a32; background: #fff5e4; box-shadow: 0 6px 24px #452e222b; }
-.artiste-greeter-ticket strong { overflow-wrap: anywhere; display: block; font: 700 clamp(20px,3.6vw,29px)/1.02 'Cormorant Garamond',Georgia,serif; }
-.artiste-greeter-kicker { font-size: 10px; letter-spacing: .08em; }
-.artiste-greeter-close { position: absolute; right: 4px; top: 3px; width: 26px; height: 26px; font-size: 18px; }
 @keyframes artiste-petal-drift { 0%,100% { transform: translate(-5px,24px) rotate(-25deg); } 50% { transform: translate(9px,-24px) rotate(55deg); } }
-@keyframes artiste-mascot-bow { 0%,100% { translate: 0 0; } 30% { translate: 0 -8px; } 55% { translate: 0 1px; } }
-@keyframes artiste-mascot-wave { 0%,100% { rotate: 35deg; } 36% { rotate: 83deg; } 72% { rotate: 19deg; } }
-@keyframes artiste-mascot-blink { 0%,43%,48%,100% { scale: 1 1; } 45%,46% { scale: 1 .12; } }
 @media (prefers-reduced-motion: no-preference) {
   .artiste-page-motion span { animation: artiste-petal-drift 6.4s ease-in-out infinite; }
-  .artiste-greeter[data-expanded=true] .artiste-animal { animation: artiste-mascot-bow .85s cubic-bezier(.3,.6,.4,1); }
-  .artiste-greeter[data-expanded=true] .animal-wave, .artiste-greeter-portrait:is(:hover,:focus-visible) .animal-wave { animation: artiste-mascot-wave .72s ease-in-out 4; }
-  .artiste-greeter .animal-eyes { animation: artiste-mascot-blink 4.7s linear infinite; }
-  .artiste-greeter-ticket { animation: artiste-welcome-in .38s ease-out both; }
-  body:has(.site-navbar[data-paused="true"]) :is(.artiste-page-motion span,.artiste-greeter *) { animation: none !important; }
 }
 @media (max-width: 640px) {
   .artiste-page-motion span { opacity: .45; }
 }
 @media (prefers-reduced-motion: reduce) { .artiste-page-motion { display: none; } }
-.artiste-greeter[data-character=owl] { --fur: #a6704f; --blush: #d4a382; --cloth: #3f5070; --trim: #e9c184; }
-[data-character=owl] .animal-ear { top: 13px; height: 22px; }
-[data-character=owl] .animal-eyes { inset-inline: 8px; top: 12px; }
-[data-character=owl] .animal-eyes i { width: 16px; height: 16px; border: 3px solid #f4dfaa; }
-[data-character=owl] .animal-muzzle { width: 11px; height: 10px; bottom: 9px; background: #f0b652; clip-path: polygon(0 0,100% 0,50% 100%); }
-[data-character=owl] .animal-muzzle i, [data-character=owl] .animal-cheeks { display: none; }
-[data-character=owl] .animal-jacket i { width: 14px; height: 10px; background: radial-gradient(circle,#92a9be 0 23%,#302b37 28% 45%,#edd3a7 50%); border-radius: 2px; right: 8px; }
-[data-character=owl] .animal-jacket i + i { display: none; }
+
+.studio-welcome {
+  position:fixed; left:12px; bottom:calc(clamp(132px,8.4vw,176px) + 80px + env(safe-area-inset-bottom)); z-index:49;
+  display:flex; align-items:center; max-width:min(390px,94vw); color:#233e34;
+  background:#fffaf0; border:1px solid #cba566; border-radius:24px;
+  box-shadow:0 16px 42px #30220f30; padding:6px 34px 6px 0;
+}
+.studio-welcome canvas { width:clamp(96px,30vw,142px); flex:none; }
+.studio-welcome small { font:600 10px/1.4 system-ui; text-transform:uppercase; letter-spacing:.12em; color:#845727; }
+.studio-welcome strong { display:block; font:700 24px/1.05 Georgia,serif; overflow-wrap:anywhere; }
+.studio-welcome button { position:absolute; right:0; top:0; width:36px; height:36px; font-size:22px; }
+body:has(.studio-welcome) .rayna-greeting { display:none }
+@media (max-height:440px) {
+  body:has(.studio-welcome) .rayna-character > span:first-child { display:none }
+  .studio-welcome { bottom:72px; max-height:calc(100dvh - 80px); overflow:auto }
+}
+body:has(.concierge-widget:not(.rayna-launcher-row)) .studio-welcome { display:none; }
+@keyframes studio-visit {
+  0%,100% { transform:perspective(680px) translateX(-115%) rotateY(32deg); opacity:0 }
+  12%,88% { transform:perspective(680px) translateX(0) rotateY(0); opacity:1 }
+}
+@keyframes gallery-drift { from { translate:0 10px } to { translate:0 -10px } }
+@media screen and (prefers-reduced-motion:no-preference) {
+  .studio-welcome { animation:studio-visit 5.35s cubic-bezier(.22,.75,.28,1) both }
+  :where(button,a[role=button],.site-nav-link,nav[aria-label="Mobile navigation"] a) {
+    transition:translate .24s ease, scale .24s ease, box-shadow .24s ease, color .24s ease, background-color .24s ease;
+  }
+  :where(button:enabled,a[role=button],.site-nav-link,nav[aria-label="Mobile navigation"] a):active { scale:.975 }
+  @media (hover:hover) {
+    :is(.btn-primary,.btn-secondary,.house-action,.site-nav-link,nav[aria-label="Mobile navigation"] a):hover { translate:0 -2px; box-shadow:0 5px 12px #38270d17 }
+    :is(.art-card-media,.portrait-card,.artiste-hero > :last-child) { transition:rotate .5s ease,box-shadow .5s ease }
+    :is(.art-card-media,.portrait-card,.artiste-hero > :last-child):hover { rotate:1 -2 0 3deg; box-shadow:inset 0 2px 0 #ffe3ae,0 12px 26px #60461e24 }
+  }
+  @supports (animation-timeline:view()) {
+    .department-grid > a, .art-card-media { animation:gallery-drift linear both; animation-timeline:view() }
+  }
+}
+@media print { .studio-welcome { display:none } }
+
+body:has(.site-navbar[data-paused="true"]) :is(.artiste-page-motion span,.art-card-media,.department-grid > a) { animation-play-state:paused !important }

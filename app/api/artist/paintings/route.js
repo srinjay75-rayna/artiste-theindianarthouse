@@ -1,3 +1,4 @@
+import { completeSurface, surfaceFiles } from '@/lib/painting-surface';
 import { NextResponse, after } from 'next/server';
 import crypto from 'node:crypto';
 import { requireServiceRole } from '@/lib/supabase';
@@ -96,21 +97,20 @@ export async function POST(request) {
       const masterPath = String(file?.master_path || '');
       const previewPath = String(file?.preview_path || '');
       const masterOk = new RegExp(`^artist-masters/${user.id}/[a-f0-9-]{36}/master\\.(jpg|png|webp|avif|tif)$`, 'i').test(masterPath);
-      const previewOk = new RegExp(`^${artist.id}/[a-f0-9-]{36}/preview\\.(jpg|png)$`, 'i').test(previewPath);
+      const previewOk = new RegExp(`^${artist.id}/[a-f0-9-]{36}/(?:preview\\.(jpg|png)|preview-native-(?:[1-9]|[12][0-9]|3[0-2])\\.png)$`, 'i').test(previewPath);
       if (!masterOk || !previewOk) return NextResponse.json({ error: 'An artwork upload path is invalid. Please upload your images again.' }, { status: 400 });
       uploadedMasterPaths.push(masterPath);
-      uploadedPreviewPaths.push(previewPath);
+      uploadedPreviewPaths.push(...surfaceFiles(previewPath));
       const masterFolder = masterPath.slice(0, masterPath.lastIndexOf('/'));
       const previewFolder = previewPath.slice(0, previewPath.lastIndexOf('/'));
       const [masterList, previewList] = await Promise.all([
         supabase.storage.from('artist-masters').list(masterFolder, { limit: 20 }),
-        supabase.storage.from('artworks').list(previewFolder, { limit: 20 }),
+        supabase.storage.from('artworks').list(previewFolder, { limit: 40 }),
       ]);
       if (masterList.error) throw masterList.error;
       if (previewList.error) throw previewList.error;
       const masterName = masterPath.split('/').pop();
-      const previewName = previewPath.split('/').pop();
-      if (!(masterList.data || []).some((item) => item.name === masterName) || !(previewList.data || []).some((item) => item.name === previewName)) {
+      if (!(masterList.data || []).some((item) => item.name === masterName) || !completeSurface(previewPath, previewList.data)) {
         return NextResponse.json({ error: 'One or more artwork files have not finished uploading. Please retry.' }, { status: 400 });
       }
       const originalBytes = Number(file.size_bytes || 0);

@@ -20,7 +20,7 @@ export default function SiteMotion() {
         if (reduced.matches || document.querySelector('.site-navbar[data-paused="true"]')) continue;
         const heading = target.matches('h1,h2,h3,legend,label');
         target.animate(
-          [{ opacity: .4, ...(heading ? { translate: '0 19px' } : {}) }, { opacity: 1, ...(heading ? { translate: '0 0' } : {}) }],
+          [{ opacity: .4, ...(heading ? { translate: '0 19px', rotate: 'x -18deg' } : { scale: .975, rotate: "y -4deg" }) }, { opacity: 1, ...(heading ? { translate: '0 0', rotate: 'x 0deg' } : {}) }],
           { duration: 650, easing: 'cubic-bezier(.2,.72,.22,1)' },
         );
       }

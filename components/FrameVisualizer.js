@@ -65,7 +65,6 @@ export default function FrameVisualizer({
   const [previewScale, setPreviewScale] = useState(100);
   const [wallOffset, setWallOffset] = useState({ x: 0, y: 0 });
   const [dragOrigin, setDragOrigin] = useState(null);
-  const [expanded,setExpanded] = useState(false);
   const videoRef = useRef(null);
   const streamRef = useRef(null);
   const fileInputRef = useRef(null);
@@ -163,16 +162,16 @@ export default function FrameVisualizer({
   }
 
   useEffect(() => {
-    if (!open && !expanded) return undefined;
+    if (!open) return undefined;
     const previous = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
-    const onKeyDown = (event) => { if (event.key === 'Escape' && !event.repeat) { if (open) closePreview(); else setExpanded(false); } };
+    const onKeyDown = (event) => { if (event.key === 'Escape' && !event.repeat) { closePreview(); } };
     window.addEventListener('keydown', onKeyDown,true);
     return () => {
       document.body.style.overflow = previous;
       window.removeEventListener('keydown', onKeyDown,true);
     };
-  }, [open,expanded]);
+  }, [open]);
 
   useEffect(() => () => {
     cameraGenerationRef.current += 1;
@@ -191,7 +190,7 @@ export default function FrameVisualizer({
 
 
   return (
-    <section className="mt-4 rounded-2xl border border-[#D8C7AA] bg-[#F5EDDF] p-3 sm:p-4" aria-label="View artwork on your wall">
+    <section className="mt-4 rounded-2xl border border-[#D8C7AA] bg-[#F5EDDF] p-3 sm:p-4" aria-label={isOriginalPainting ? "Explore in 3D" : "View artwork on your wall"}>
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <div className="min-w-0">
           <p className="text-[9px] font-bold uppercase tracking-[.18em] text-[#8A672E]">{isOriginalPainting ? 'See it before you own it' : `Artwork preview · ${substrateLabel || `Grade ${grade}`}`}</p>
@@ -201,22 +200,14 @@ export default function FrameVisualizer({
       </div>
 
       {isOriginalPainting ? (
-        <>
-          <div data-stage-expanded={expanded || undefined} className={expanded ? 'fixed inset-0 z-[115] grid place-items-center bg-black/75 p-2 md:p-5' : ''}
-            onClick={event=>{if (expanded && event.target===event.currentTarget) setExpanded(false);}}>
-          <div className={expanded ? 'w-full max-w-[1680px] max-h-[95dvh] overflow-auto rounded-2xl bg-[#F5EDDF] p-4' : ''}>
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-            <p className="eyebrow">Artwork inspection</p>
-            <button type="button" className="btn-secondary" aria-expanded={expanded} onClick={()=>setExpanded(!expanded)}>{expanded ? 'Close Full Stage' : 'Expand Full Stage'}</button>
-          </div>
-          <div className="room-arrival artwork-stage-motion">{renderStudio ? renderStudio(artworkDisplay) : artworkDisplay}</div></div></div>
-        </>
+        <div className="artwork-stage-motion">{renderStudio ? renderStudio(artworkDisplay) : artworkDisplay}</div>
       ) : (
         <div className="flex min-h-[220px] items-center justify-center overflow-hidden rounded-xl bg-[#FFFCF6] p-3 sm:min-h-[280px] sm:p-5">
           {artworkDisplay}
         </div>
       )}
 
+      {!isOriginalPainting && <>
       <button
         type="button"
         onClick={() => { setOpen(true); setCameraError(''); }}
@@ -224,7 +215,8 @@ export default function FrameVisualizer({
       >
         <ImagePlus size={16} /> + View on Your Wall
       </button>
-      <p className="mt-2 text-[10px] leading-5 text-[#766756]">{isOriginalPainting ? 'The same isolated, unaltered artwork is used in each room view. Upload a room photo or use the live camera to place it on your wall.' : 'Upload a room photo or use your device camera to position this artwork on your wall.'}</p>
+      <p className="mt-2 text-[10px] leading-5 text-[#766756]">Upload a room photo or use your device camera to position this artwork on your wall.</p>
+      </>}
 
       {open && (
         <div className="fixed inset-0 z-[120] flex items-center justify-center bg-[#171412]/80 p-2 backdrop-blur-sm sm:p-5" role="dialog" aria-modal="true" data-wall-preview="" aria-label="View artwork on your wall" onMouseDown={(event) => { if (event.target === event.currentTarget) closePreview(); }}>

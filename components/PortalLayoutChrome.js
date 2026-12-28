@@ -26,19 +26,7 @@ function artistAllowedPath(pathname) {
 }
 
 export default function PortalLayoutChrome({ children }) {
-  const pathname = usePathname() || '/';
-  const router = useRouter();
-  const [sessionResolved, setSessionResolved] = useState(false);
-  const [artistSession, setArtistSession] = useState(null);
-  const [signingOut, setSigningOut] = useState(false);
   const [supportPhones, setSupportPhones] = useState([siteConfig.phoneNumber]);
-  const [artistOrganizationName, setArtistOrganizationName] = useState('');
-  const [artistOrganizationResolved, setArtistOrganizationResolved] = useState(false);
-  const artistMetadata = artistSession?.user?.user_metadata || {};
-  const isArtOAddaArtist = pathname.startsWith('/art-o-adda')
-    || String(artistSession?.organization_name || artistSession?.artist?.organization_name || artistOrganizationName || artistMetadata.organization_name || '').trim() === 'Art O Adda';
-  const studioHref = isArtOAddaArtist ? '/art-o-adda/artist' : '/artist';
-
   useEffect(() => {
     let active = true;
     const refreshSupportPhones = () => {
@@ -56,6 +44,26 @@ export default function PortalLayoutChrome({ children }) {
       window.removeEventListener('artiste:support-contacts-updated', refreshSupportPhones);
     };
   }, []);
+  return <>
+    <PortalContent supportPhones={supportPhones}>{children}</PortalContent>
+    <ChatWidget supportPhones={supportPhones} />
+  </>;
+}
+
+function PortalContent({ children, supportPhones }) {
+  const pathname = usePathname() || '/';
+  const router = useRouter();
+  const [sessionResolved, setSessionResolved] = useState(false);
+  const [artistSession, setArtistSession] = useState(null);
+  const [signingOut, setSigningOut] = useState(false);
+  const [artistOrganizationName, setArtistOrganizationName] = useState('');
+  const [artistOrganizationResolved, setArtistOrganizationResolved] = useState(false);
+  const artistMetadata = artistSession?.user?.user_metadata || {};
+  const isArtOAddaArtist = pathname.startsWith('/art-o-adda')
+    || String(artistSession?.organization_name || artistSession?.artist?.organization_name || artistOrganizationName || artistMetadata.organization_name || '').trim() === 'Art O Adda';
+  const studioHref = isArtOAddaArtist ? '/art-o-adda/artist' : '/artist';
+
+
 
   useEffect(() => {
     const syncSession = () => {
@@ -179,7 +187,6 @@ export default function PortalLayoutChrome({ children }) {
       <StorefrontRibbon />
       <div className="flex-1">{children}</div>
       <EditorialFooter supportPhones={supportPhones} />
-      <ChatWidget supportPhones={supportPhones} />
     </div>
   );
 }

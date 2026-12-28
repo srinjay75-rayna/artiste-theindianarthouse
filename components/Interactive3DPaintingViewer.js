@@ -1,5 +1,7 @@
 'use client';
 
+import usePaintingSurface from './usePaintingSurface';
+
 import { paintingWindow, legacyBox } from '@/lib/painting-window';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Minus, Plus, RotateCcw } from 'lucide-react';
@@ -63,14 +65,11 @@ function resolveFinish(frameFinish, choice) {
 function fitArtwork(widthIn, heightIn, imageAspect) {
   let width = Number(widthIn) > 0 ? Number(widthIn) : 0;
   let height = Number(heightIn) > 0 ? Number(heightIn) : 0;
-  if (!width || !height || Math.abs(Math.log(width / height / imageAspect)) > 0.06) {
+  if (!width || !height) {
     width = imageAspect >= 1 ? 16 : 16 * imageAspect;
     height = imageAspect >= 1 ? 16 / imageAspect : 16;
   }
-  const faceAspect = width / height;
-  return imageAspect > faceAspect
-    ? { width, height, imageWidth: width, imageHeight: width / imageAspect }
-    : { width, height, imageWidth: height * imageAspect, imageHeight: height };
+  return { width, height, imageWidth: width, imageHeight: height };
 }
 
 /* ---------- Geometry (inches; x right, y up, z toward the collector) ---------- */
@@ -418,8 +417,8 @@ function createRenderer(canvas, image, fit, scene, isPaper, area) {
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
   if (gl.getError() !== gl.NO_ERROR) throw new Error('Texture upload failed.');
 
   const bindMesh = (shader, buffer) => {
@@ -547,7 +546,7 @@ function loadImage(url) {
 }
 
 export default function Interactive3DPaintingViewer({
-  image,
+  image: preview,
   title = 'Original painting',
   widthIn = null,
   heightIn = null,
@@ -559,6 +558,7 @@ export default function Interactive3DPaintingViewer({
   surfaceLabel = '',
   fallback = null,
 }) {
+  const image = usePaintingSurface(preview, true);
   const hostRef = useRef(null);
   const motionRef = useRef({ yaw: 0, pitch: 0, yawSpeed: 0, pitchSpeed: 0, zoom: 1, zoomTarget: 1, homing: false, intro: null });
   const frameRef = useRef(FRAME_FINISHES.walnut);
@@ -660,7 +660,7 @@ export default function Interactive3DPaintingViewer({
 
     loadImage(image).then(async (photo) => {
       if (cancelled) return;
-      const detected = cropBox?.manual || cropBox?.detector === 5 ? cropBox : await legacyBox(image, photo, widthIn, heightIn) || cropBox;
+      const detected = cropBox?.manual || cropBox?.detector === 6 ? cropBox : await legacyBox(image, photo, widthIn, heightIn) || cropBox;
       if (cancelled) return;
       const area = paintingWindow(photo, detected, widthIn, heightIn);
       const fit = fitArtwork(widthIn, heightIn, area.ratio || photo.naturalWidth * area.w / (photo.naturalHeight * area.h));

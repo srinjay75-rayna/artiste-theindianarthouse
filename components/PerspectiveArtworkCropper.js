@@ -13,10 +13,10 @@ const CORNER_LABELS = {
   bottomLeft: 'Bottom left',
 };
 const INITIAL_CORNERS = {
-  topLeft: { x: 0.08, y: 0.08 },
-  topRight: { x: 0.92, y: 0.08 },
-  bottomRight: { x: 0.92, y: 0.92 },
-  bottomLeft: { x: 0.08, y: 0.92 },
+  topLeft: { x: 0, y: 0 },
+  topRight: { x: 1, y: 0 },
+  bottomRight: { x: 1, y: 1 },
+  bottomLeft: { x: 0, y: 1 },
 };
 
 function clamp(value, min, max) {
@@ -139,6 +139,7 @@ export default function PerspectiveArtworkCropper({
   useEffect(() => {
     releaseRotatedCanvas();
     sourceRef.current = null;
+    setBusy(false);
     dragRef.current = null;
     setQuarterTurns(0);
     setDimensions({ width: 0, height: 0 });
@@ -154,6 +155,7 @@ export default function PerspectiveArtworkCropper({
       localUrlRef.current = url;
       setSourceUrl(url);
       return () => {
+        sourceRef.current = null;
         URL.revokeObjectURL(url);
         if (localUrlRef.current === url) localUrlRef.current = '';
       };
@@ -280,9 +282,11 @@ export default function PerspectiveArtworkCropper({
     try {
       const result = detectArtworkCorners(source, targetRatio);
       const size = sourceDimensions(source);
-      const usable = result.found && isValidQuadrilateral(result.corners, size.width, size.height);
+      const usable = result.found && result.confidence >= 0.85 && isValidQuadrilateral(result.corners, size.width, size.height);
       setCorners(usable ? result.corners : INITIAL_CORNERS);
-      setDetection(usable ? (result.confidence >= 0.8 ? 'found' : 'check') : 'manual');
+      setDetection(usable ? 'found' : 'manual');
+      setActiveCorner(null);
+      if (usable && result.confidence >= .92) return result.corners;
     } catch (detectionError) {
       console.warn('[Artwork edges]', detectionError?.message || detectionError);
       setCorners(INITIAL_CORNERS);
@@ -319,7 +323,8 @@ export default function PerspectiveArtworkCropper({
         setCorners(initialCrop.corners);
         setDetection('previous');
       } else {
-        findEdges(sourceRef.current);
+        const automatic = findEdges(sourceRef.current);
+        if (automatic && file && !initialCrop) applyCrop(automatic);
       }
     } catch (sourceError) {
       showSource(image, 0);
@@ -437,17 +442,23 @@ export default function PerspectiveArtworkCropper({
     });
   }
 
-  async function applyCrop() {
-    if (busy || !sourceRef.current || !dimensions.width || !dimensions.height) return;
+  async function applyCrop(selection = corners) {
+    const source = sourceRef.current;
+    if (busy || !source) return;
+    const size = sourceDimensions(source);
     setBusy(true);
     setError('');
     try {
-      if (!isValidQuadrilateral(corners, dimensions.width, dimensions.height)) {
+      if (!isValidQuadrilateral(selection, size.width, size.height)) {
         throw new Error('Move the four corners so they form a complete, non-crossing quadrilateral around the artwork.');
       }
 
-      const result = await straightenArtwork({ source: sourceRef.current, corners, widthIn, heightIn, file, imageUrl });
-      onApply?.({ ...result, corners, quarterTurns });
+      const result = await straightenArtwork({ source, corners: selection, widthIn, heightIn, file, imageUrl });
+      if (sourceRef.current !== source) {
+        URL.revokeObjectURL(result.previewUrl);
+        return;
+      }
+      onApply?.({ ...result, corners: selection, quarterTurns });
     } catch (cropError) {
       setError(cropError?.message || 'The perspective crop could not be exported.');
       setBusy(false);
@@ -599,7 +610,7 @@ export default function PerspectiveArtworkCropper({
         <p className="max-w-xl text-[13px] leading-5 text-[#71685B]">The background is removed and the painting is straightened on your device. Its colours and brushwork are never retouched.</p>
         <button
           type="button"
-          onClick={applyCrop}
+          onClick={() => applyCrop()}
           disabled={busy || !dimensions.width || !dimensions.height || Boolean(loadError) || Boolean(placedPoints)}
           className="btn-primary"
         >

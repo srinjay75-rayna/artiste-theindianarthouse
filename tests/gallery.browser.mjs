@@ -51,10 +51,11 @@ try {
     assert.equal((await login(passcode)).status(),200);
     await page.context().clearCookies();
   }
-  for (const path of ['/artist','/studio-vault-owner','/art-o-adda/artist','/art-o-adda/pranab-roy','/verify?serial=ART-PTG-2026-001','/']) {
+  for (const path of ['/artist','/studio-vault-owner','/art-o-adda/artist','/art-o-adda/pranab-roy','/verify?serial=ART-PTG-2026-001','/invoice/fixture','/certificate/fixture','/journal','/']) {
     const response = await page.goto(host+path,{waitUntil:'domcontentloaded'});
     console.log(path,response.status());
     assert.ok(response.ok());
+    await page.locator(".rayna-launcher-row").waitFor();
     if(path.startsWith('/verify')) await page.getByText(/Archive match/).waitFor();
   }
   await page.locator('.portrait-card').first().waitFor();
@@ -79,13 +80,22 @@ try {
   await page.waitForTimeout(240);
   assert.notEqual(await petal.evaluate(el=>getComputedStyle(el).transform),petalPosition);
   await page.evaluate(()=>window.dispatchEvent(new Event('artiste:mentor-sign-in')));
-  const elephant = page.getByRole('button',{name:'Wave to your elephant host'});
+  const welcome = page.locator('.studio-welcome');
   await page.getByText('Hello, Pranab Roy!',{exact:true}).waitFor();
-  await page.getByRole('button',{name:'Close welcome'}).click();
-  await elephant.click();
-  await page.getByText('Hello, Pranab Roy!',{exact:true}).waitFor();
-  await page.evaluate(()=>window.dispatchEvent(new Event('artiste:mentor-sign-out')));
-  await elephant.waitFor({state:'detached'});
+  await welcome.locator('canvas').waitFor();
+  await page.waitForTimeout(750);
+  const greetingBox = await welcome.boundingBox();
+  const launcherBox = await page.locator('.rayna-launcher-row').boundingBox();
+  assert.ok(greetingBox.y + greetingBox.height <= launcherBox.y,'Welcome covers Rayna');
+  const figure = welcome.locator('canvas');
+  const firstWave = await figure.screenshot();
+  await page.waitForTimeout(280);
+  assert.ok(!(await figure.screenshot()).equals(firstWave),'3D figure should move');
+  await page.getByRole('button',{name:'Dismiss welcome'}).click();
+  await welcome.waitFor({state:'detached'});
+  await page.evaluate(()=>window.dispatchEvent(new CustomEvent('artiste:host-login',{detail:'Test Host'})));
+  await page.getByText('Hello, Test Host!',{exact:true}).waitFor();
+  await welcome.waitFor({state:'detached',timeout:8500});
   await page.setViewportSize({width:1280,height:850});
   const frameAnimation = () => page.locator('.hero-frame').evaluate(el => getComputedStyle(el).animationName);
   assert.equal(await frameAnimation(),'frame-sway');
@@ -121,10 +131,7 @@ try {
   const studio = page.locator('.modal-backdrop [data-studio3d="ready"]');
   await studio.waitFor();
   await page.waitForFunction(()=>{const c=document.querySelector('[data-studio3d] canvas');return c?.width===Math.round(c?.parentElement.clientWidth*2.5);});
-  await page.getByText('Expand Full Stage').click();
-  await page.locator('[data-stage-expanded]').waitFor();
-  await page.keyboard.press('Escape');
-  await page.locator('[data-stage-expanded]').waitFor({state:'detached'});
+  assert.equal(await page.getByText('Expand Full Stage').count(),0);
   await page.getByLabel('Add a slim profile',{exact:false}).check();
   await page.getByText('Matte black',{exact:true}).click();
   await studio.waitFor();
@@ -133,13 +140,9 @@ try {
   await studio.press('ArrowRight');
   await studio.press('Home');
   assert.equal(await page.getByText('True Size',{exact:true}).count(),0);
-  await page.getByRole('button',{name:'Show full photo',exact:true}).click();
-  await page.getByRole('button',{name:'Show isolated painting',exact:true}).click();
   await page.setViewportSize({width:390,height:844});
-  await page.getByText(/View on Your Wall/).first().click();
-  await page.getByText('Upload Wall Photo',{exact:true}).waitFor();
-  await page.keyboard.press('Escape');
-  await page.locator('[data-wall-preview]').waitFor({state:'detached'});
+  assert.equal(await page.getByText(/View on Your Wall|Show full photo/).count(),0);
+  await studio.waitFor();
   await page.locator('.modal-backdrop .cursor-zoom-in').first().click();
   await page.getByLabel('Close full-screen artwork').waitFor();
   await page.keyboard.press('Escape');
@@ -189,6 +192,28 @@ try {
     const smaller=await makeWebPreview(oversized,true);
     if(smaller.type!=='image/png' || smaller.size>5*1024*1024) throw Error('Fallback preview must remain lossless');
   },upload.split('function directStorageEndpoint')[0].replace(/^import .*$/gm,'')+'\nexport {makeWebPreview}');
+  await page.evaluate(async code => {
+    const mod = await import(URL.createObjectURL(new Blob([code], {type:'text/javascript'})));
+    const canvas=document.createElement('canvas');
+    canvas.width=2101; canvas.height=2962;
+    const ctx=canvas.getContext('2d');
+    ctx.fillStyle='#392538'; ctx.fillRect(0,0,2101,2962);
+    ctx.fillStyle='#ff0000'; ctx.fillRect(2100,2961,1,1);
+    const file=await new Promise(resolve=>canvas.toBlob(resolve));
+    const strips=await mod.splitSurface(file);
+    const src='/work/preview-native-'+strips.length+'.png';
+    const paths=mod.stripPaths(src);
+    const original=window.fetch;
+    try {
+      window.fetch=async url=>new Response(strips[paths.indexOf(url)]);
+      const decoded=await createImageBitmap(await mod.nativeSurface(src));
+      ctx.clearRect(0,0,2101,2962);
+      ctx.drawImage(decoded,0,0);
+      if(decoded.width!==2101 || decoded.height!==2962 || ctx.getImageData(2100,2961,1,1).data[0]!==255)
+        throw Error('Lost native painting detail');
+      decoded.close();
+    } finally { window.fetch=original; }
+  },await readFile('lib/painting-surface.js','utf8'));
   const source = await readFile('lib/artwork-straighten.js','utf8');
   await page.evaluate(async code => {
     const mod = await import(URL.createObjectURL(new Blob([code], {type:'text/javascript'})));
@@ -202,6 +227,18 @@ try {
     if(rotated.width!==80 || rotated.height!==120 || rotated.getContext('2d').getImageData(2,2,1,1).data[2]!==255) throw Error('Quarter turn');
     const {file} = await mod.straightenArtwork({source:canvas,corners,widthIn:24,heightIn:16});
     ctx.drawImage(await createImageBitmap(file),0,0);
+    if(ctx.getImageData(2,2,1,1).data[0]!==255||ctx.getImageData(2,77,1,1).data[2]!==255) throw Error('Crop orientation');
+    canvas.width=2101; canvas.height=2962;
+    ctx.fillStyle='#f00'; ctx.fillRect(0,0,2101,2962);
+    ctx.fillStyle='#00f'; ctx.fillRect(0,40,120,40);
+    ctx.fillRect(2100,2961,1,1);
+    const full = await mod.straightenArtwork({source:canvas,corners,widthIn:2101,heightIn:2962});
+    const native = await createImageBitmap(full.file);
+    ctx.clearRect(0,0,2101,2962);
+    ctx.drawImage(native,0,0);
+    if(native.width!==2101 || native.height!==2962 || ctx.getImageData(2100,2961,1,1).data[2]!==255) throw Error('Native warp failed');
+    native.close();
+    URL.revokeObjectURL(full.previewUrl);
     if(file.type!=='image/png'||ctx.getImageData(2,2,1,1).data[0]!==255||ctx.getImageData(2,77,1,1).data[2]!==255) throw Error('Crop orientation');
   },source.replace(/^import .*$/m,''));
   assert.deepEqual(errors,[]);

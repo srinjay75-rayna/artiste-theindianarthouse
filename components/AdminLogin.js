@@ -25,6 +25,7 @@ export default function AdminLogin() {
       if (!response.ok) throw new Error(data.error || 'Could not sign in.');
       setPassword('');
       window.dispatchEvent(new Event('artiste:admin-session'));
+      window.dispatchEvent(new CustomEvent('artiste:host-login', { detail: data.full_name }));
       router.refresh();
     } catch (err) {
       setError(err.message || 'Could not sign in.');

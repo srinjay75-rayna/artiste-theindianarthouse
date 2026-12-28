@@ -11,7 +11,6 @@ const Interactive3DPaintingViewer = dynamic(() => import('@/components/Interacti
 });
 
 // Mat and moulding widths, in inches, for each presentation a collector can choose.
-const FULL_PHOTO = { manual: true };
 const FRAME_BUILDS = {
   framed: { mat: 2, moulding: 1 },
   frame_1: { mat: 0, moulding: 1 },
@@ -48,12 +47,10 @@ function resolveSurface({ mode, medium, deliveryFormat }) {
   return { presentation: 'canvas', depthIn: 1.5, label: 'Gallery-wrapped canvas, 1.5″ deep' };
 }
 
-export default function ArtworkPresentationPreview({ image, title, dimensions, mode = 'unframed', frameFinish = null, presentationFormat = '', isOriginalPainting = false, cleanCropBox = null, medium = '', deliveryFormat = '', frameOuterSize = '' }) {
+export default function ArtworkPresentationPreview({ image, title, dimensions, widthIn, heightIn, mode = 'unframed', frameFinish = null, presentationFormat = '', isOriginalPainting = false, cleanCropBox = null, medium = '', deliveryFormat = '', frameOuterSize = '' }) {
   const [profile,setProfile] = useState(false);
-  const [fullPhoto, setFullPhoto] = useState(false);
-  const viewCrop = fullPhoto ? FULL_PHOTO : cleanCropBox;
   if (!image) return null;
-  const size = readDimensions(dimensions);
+  const size = isOriginalPainting && widthIn > 0 && heightIn > 0 ? { width: Number(widthIn), height: Number(heightIn) } : readDimensions(dimensions);
   const formats = { unframed: 'only_print', framed: 'print_1_frame', margin_2_frame_1: 'margin_2_frame', photograph: 'only_print' };
   // Keep the studio sample alongside the physical frame simulation.
   const separateFrame = Boolean(frameFinish?.image_url);
@@ -63,7 +60,7 @@ export default function ArtworkPresentationPreview({ image, title, dimensions, m
     ? (fallback) => (
       <Interactive3DPaintingViewer
         image={image}
-        cropBox={viewCrop}
+        cropBox={cleanCropBox}
         frameFinish={frameFinish}
         title={title}
         widthIn={size.width || null}
@@ -80,7 +77,7 @@ export default function ArtworkPresentationPreview({ image, title, dimensions, m
 
   return (
     <div className="mt-4">
-      {isOriginalPainting && <div className="flex flex-wrap items-center gap-3"><button type="button" className="btn-secondary" aria-pressed={fullPhoto} onClick={() => setFullPhoto((full) => !full)}>{fullPhoto ? 'Show isolated painting' : 'Show full photo'}</button><label className="flex items-center gap-2 text-xs font-semibold">
+      {isOriginalPainting && <div className="flex flex-wrap items-center gap-3"><label className="flex items-center gap-2 text-xs font-semibold">
         <input type="checkbox" checked={profile} onChange={event=>setProfile(event.target.checked)}/>
         Add a slim profile in 3D (preview only)
       </label></div>}
@@ -95,7 +92,7 @@ export default function ArtworkPresentationPreview({ image, title, dimensions, m
         customWidth={size.width || null}
         customHeight={size.height || null}
         isOriginalPainting={isOriginalPainting}
-        cleanCropBox={viewCrop}
+        cleanCropBox={cleanCropBox}
         renderStudio={renderStudio}
         surface={piece}
       />

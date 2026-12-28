@@ -1,3 +1,4 @@
+import { completeSurface, surfaceFiles } from '@/lib/painting-surface';
 import { NextResponse, after } from 'next/server';
 import crypto from 'node:crypto';
 import { requireServiceRole } from '@/lib/supabase';
@@ -355,7 +356,7 @@ export async function PATCH(request, { params }) {
         const masterPath = String(file?.master_path || '');
         const previewPath = String(file?.preview_path || '');
         const masterOk = new RegExp(`^artist-masters/${user.id}/[a-f0-9-]{36}/master\.(jpg|png|webp|avif|tif)$`, 'i').test(masterPath);
-        const previewOk = new RegExp(`^${artist.id}/[a-f0-9-]{36}/preview\\.(jpg|png)$`, 'i').test(previewPath);
+        const previewOk = new RegExp(`^${artist.id}/[a-f0-9-]{36}/(?:preview\\.(jpg|png)|preview-native-(?:[1-9]|[12][0-9]|3[0-2])\\.png)$`, 'i').test(previewPath);
         if (!masterOk || !previewOk) return NextResponse.json({ error: 'An artwork upload path is invalid. Please upload your images again.' }, { status: 400 });
         const originalBytes = Number(file.size_bytes || 0);
         const previewBytes = Number(file.preview_size_bytes || 0);
@@ -366,13 +367,13 @@ export async function PATCH(request, { params }) {
         const previewFolder = previewPath.slice(0, previewPath.lastIndexOf('/'));
         const [masterList, previewList] = await Promise.all([
           supabase.storage.from('artist-masters').list(masterFolder, { limit: 20 }),
-          supabase.storage.from('artworks').list(previewFolder, { limit: 20 }),
+          supabase.storage.from('artworks').list(previewFolder, { limit: 40 }),
         ]);
         if (masterList.error) throw masterList.error;
         if (previewList.error) throw previewList.error;
-        if (!(masterList.data || []).some((row) => row.name === masterPath.split('/').pop()) || !(previewList.data || []).some((row) => row.name === previewPath.split('/').pop())) return NextResponse.json({ error: 'One or more artwork files have not finished uploading. Please retry.' }, { status: 400 });
+        if (!(masterList.data || []).some((row) => row.name === masterPath.split('/').pop()) || !completeSurface(previewPath, previewList.data)) return NextResponse.json({ error: 'One or more artwork files have not finished uploading. Please retry.' }, { status: 400 });
         uploadedMasterPaths.push(masterPath);
-        uploadedPreviewPaths.push(previewPath);
+        uploadedPreviewPaths.push(...surfaceFiles(previewPath));
         appendedMasters.push(masterPath);
         appended.push(supabase.storage.from('artworks').getPublicUrl(previewPath).data.publicUrl);
       }
@@ -416,7 +417,7 @@ export async function PATCH(request, { params }) {
         catch (cropError) { console.error(`Automatic raw-painting isolation failed for ${data.id}:`, cropError?.message || cropError); }
       });
     }
-    const removedPaths = previous.filter((url) => !data.gallery_images?.includes(url)).map(storagePathFromUrl).filter(Boolean);
+    const removedPaths = previous.filter((url) => !data.gallery_images?.includes(url)).map(storagePathFromUrl).filter(Boolean).flatMap(surfaceFiles);
     if (removedPaths.length) { try { await supabase.storage.from('artworks').remove(removedPaths); } catch {} }
     const retainedMasterSet = new Set(Array.isArray(data.master_storage_paths) ? data.master_storage_paths.filter(Boolean) : []);
     const removedMasterPaths = [...new Set([redundantMaster, ...previousMasterPaths].filter((path) => path && path.startsWith('artist-masters/') && !retainedMasterSet.has(path)))];
@@ -447,7 +448,7 @@ export async function DELETE(request, { params }) {
     const { error } = await supabase.from('paintings').delete().eq('id', id).eq('artist_id', artist.id);
     if (error) throw error;
     const urls = [...new Set([painting.image_url, ...(Array.isArray(painting.gallery_images) ? painting.gallery_images.map((image) => typeof image === 'string' ? image : image?.url) : [])].filter(Boolean))];
-    const paths = urls.map(storagePathFromUrl).filter(Boolean);
+    const paths = urls.map(storagePathFromUrl).filter(Boolean).flatMap(surfaceFiles);
     if (paths.length) await supabase.storage.from('artworks').remove(paths);
     const masterPaths = [...new Set([...(Array.isArray(painting.master_storage_paths) ? painting.master_storage_paths : []), painting.high_res_storage_path].filter(Boolean))];
     const newMasterPaths = masterPaths.filter((path) => path.startsWith('artist-masters/'));
