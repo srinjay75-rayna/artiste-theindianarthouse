@@ -67,7 +67,7 @@ export default function SiteNavbar() {
     };
   }, []);
   useEffect(() => {
-    const reducedPhone = matchMedia('(max-width:767px) and (prefers-reduced-motion:reduce)');
+    const reducedPhone = matchMedia('(max-width:767px) and (prefers-reduced-motion:reduce), (pointer:coarse) and (prefers-reduced-motion:reduce)');
     function syncMotion() {
       let saved;
       try { saved = localStorage.getItem('artiste-motion'); } catch {}
@@ -84,7 +84,7 @@ export default function SiteNavbar() {
       title={paused ? 'Play animations' : 'Pause animations'}
       onClick={() => {
         setPaused(!paused);
-        setPlayReduced(paused && matchMedia('(max-width:767px) and (prefers-reduced-motion:reduce)').matches);
+        setPlayReduced(paused && matchMedia('(max-width:767px) and (prefers-reduced-motion:reduce), (pointer:coarse) and (prefers-reduced-motion:reduce)').matches);
         try { localStorage.setItem('artiste-motion', paused ? 'playing' : 'paused'); } catch {}
       }}>
       {paused ? <Play size={15}/> : <Pause size={15}/>}
@@ -770,6 +770,9 @@ export default function SiteNavbar() {
         </div>
       </div>
 
+      {paused && !mobileOpen && (
+        <div className="flex justify-center pb-1 md:hidden">{motionControl}</div>
+      )}
       {mobileOpen && (
         <nav
           className="border-t border-[#D5C5AA]/70 bg-[#F9F4EA] px-5 py-3 md:hidden"

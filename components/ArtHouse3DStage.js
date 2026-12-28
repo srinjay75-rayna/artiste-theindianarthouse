@@ -26,8 +26,15 @@ function runStageClock() {
     input.scroll += (scrollY-input.scroll)*follow;
     input.focus += (Number(active)-input.focus)*follow;
     input.pulse *= Math.exp(-dt*2.7);
-    for(const stage of stages) if(stage.visible) stage.render(clock,input,now);
     frame = requestAnimationFrame(draw);
+    for(const stage of stages) {
+      if(!stage.visible || stage.failed) continue;
+      try { stage.render(clock,input,now); }
+      catch(error) {
+        stage.failed=true;
+        console.error('Unable to animate art stage',error);
+      }
+    }
   }
   function restart(){
     cancelAnimationFrame(frame);
@@ -61,6 +68,8 @@ function runStageClock() {
   pauseObserver.observe(document.body,{subtree:true,attributes:true,attributeFilter:['data-paused','data-play-reduced']});
   document.addEventListener('visibilitychange',restart,options);
   window.addEventListener('pageshow',restart,options);
+  window.addEventListener('focus',restart,options);
+  document.addEventListener('resume',restart,options);
   reduced.addEventListener('change',restart,options);
   restart();
   return ()=>{ controls.abort(); pauseObserver.disconnect(); cancelAnimationFrame(frame); };
@@ -97,7 +106,6 @@ export default function ArtHouse3DStage({kind='hero',motif='leaf'}){
     const host=canvas.parentElement;
     const object=kind==='hero'?host.querySelector('.hero-frame'):kind==='card'?canvas.nextElementSibling:null;
     let width=0,height=0,painted=-Infinity;
-    const touch=matchMedia('(pointer: coarse)');
     const phase=kind==='rail-right'?4:kind==='card'?Math.random()*5:0;
     const stage={
       visible:false,
@@ -107,10 +115,9 @@ export default function ArtHouse3DStage({kind='hero',motif='leaf'}){
         const time=t+phase+scroll*.0008;
         if(object){
           const hero=kind==='hero';
-          const amplitude = touch.matches ? .55 : 1;
-          const tilt=amplitude*((hero?11:5)*Math.sin(time*1.18)+px*7);
-          const pitch=amplitude*((hero?6:3)*Math.cos(time*1.42)-py*5);
-          const lift=amplitude*(hero?11:4)*Math.sin(time*1.65);
+          const tilt=((hero?11:5)*Math.sin(time*1.18)+px*7);
+          const pitch=((hero?6:3)*Math.cos(time*1.42)-py*5);
+          const lift=(hero?11:4)*Math.sin(time*1.65);
           object.style.transform='perspective(950px) translate3d(0,'+lift+'px,0) rotateX('+pitch+'deg) rotateY('+tilt+'deg)';
           if(hero) object.style.setProperty('--brass-light',(50+44*Math.sin(time*1.5+px))+'%');
         }
@@ -126,6 +133,7 @@ export default function ArtHouse3DStage({kind='hero',motif='leaf'}){
       }
     };
     function syncBuffer(){
+      stage.failed=false;
       if(!stage.visible) {
         canvas.width=canvas.height=0;
         return;

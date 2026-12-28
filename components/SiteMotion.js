@@ -14,7 +14,7 @@ export default function SiteMotion() {
     let animation;
     function activate(event) {
       const link = event.target.closest?.('a[href], [role="link"]');
-      if (!link || !spark.current?.animate || reduced.matches ||
+      if (!link || !spark.current?.animate || (reduced.matches && !document.querySelector('.site-navbar[data-play-reduced="true"]')) ||
         document.querySelector('.site-navbar[data-paused="true"]')) return;
       const rect = link.getBoundingClientRect();
       const x = event.detail ? event.clientX : rect.left + rect.width / 2;
@@ -39,7 +39,7 @@ export default function SiteMotion() {
         if (!isIntersecting) continue;
         observer.unobserve(target);
         seen.add(target);
-        if (reduced.matches || document.querySelector('.site-navbar[data-paused="true"]')) continue;
+        if ((reduced.matches && !document.querySelector('.site-navbar[data-play-reduced="true"]')) || document.querySelector('.site-navbar[data-paused="true"]')) continue;
         const heading = target.matches('h1,h2,h3,legend,label');
         target.animate(
           [{ opacity: .4, ...(heading ? { translate: '0 19px', rotate: 'x -18deg' } : { scale: .975, rotate: "y -4deg" }) }, { opacity: 1, ...(heading ? { translate: '0 0', rotate: 'x 0deg' } : {}) }],

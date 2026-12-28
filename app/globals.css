@@ -79,7 +79,7 @@ button, input, select, textarea { font: inherit; }
 .profile-menu { box-shadow: 0 18px 55px rgba(38,56,50,.16); }
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
-  *, *::before, *::after { transition-duration: .01ms !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; }
+  html:not(:has(.site-navbar[data-play-reduced="true"])) :is(*), html:not(:has(.site-navbar[data-play-reduced="true"])) *::before, html:not(:has(.site-navbar[data-play-reduced="true"])) *::after { transition-duration: .01ms !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; }
 }
 
 @media print {
@@ -551,7 +551,7 @@ body.artwork-open .rayna-launcher-row { visibility: hidden; }
 .hero-word svg { position:absolute; left:0; width:100%; bottom:-.025em; fill:none; stroke:#a36226; stroke-width:3; stroke-linecap:round; }
 .motion-toggle { display:flex; align-items:center; justify-content:center; gap:.4rem; min-width:36px; min-height:36px; border:1px solid #b29869; border-radius:999px; color:#17382e; font-size:12px; }
 .motion-toggle:hover { background:#fff4d9; }
-@media (min-width:768px) and (prefers-reduced-motion:reduce) { .motion-toggle { display:none; } }
+@media (min-width:768px) and (pointer:fine) and (prefers-reduced-motion:reduce) { .motion-toggle { display:none; } }
 @media (min-width:768px) and (max-width:1023px) {
   .site-nav-links { gap:.75rem; letter-spacing:.08em; }
   .site-navbar>div:first-child { width:98vw; gap:.4rem; }
@@ -801,4 +801,19 @@ body:has([data-art-stage="atelier"]) [data-art-stage="background"] { opacity:.23
   [data-art-stage^="rail"] { width:10px; opacity:.65 }
   nav[aria-label="Mobile navigation"] { max-height:60dvh; overflow-y:auto; overscroll-behavior:contain }
   nav[aria-label="Mobile navigation"] :is(button,a) { min-height:44px }
+}
+
+/* Explicit mobile Play also restores CSS motion while the OS requests less motion. */
+@media screen and (prefers-reduced-motion:reduce) {
+  body:has(.site-navbar[data-play-reduced="true"]) {
+    & .artiste-hero > :last-child { animation:artiste-hero-tilt 5.5s ease-in-out infinite alternate }
+    & .hero-sun { animation:sun-path 6s ease-in-out infinite alternate }
+    & .hero-flock { animation:bird-flight 9s -2s linear infinite }
+    & .hero-word path { stroke-dasharray:1; animation:ink-line 5s ease-in-out infinite }
+    & .passing-gallery [aria-hidden=true].flex { display:flex }
+    & .passing-gallery > div { animation:gallery-pass 68s linear infinite }
+    & .passing-gallery:focus-within > div { animation-play-state:paused }
+    & .artist-invite::before { animation:house-light 11s ease-in-out infinite alternate }
+    & .house-action:not(.nav-cart), & .artist-invite .btn-primary { animation:brass-pass 4.8s ease-in-out infinite }
+  }
 }

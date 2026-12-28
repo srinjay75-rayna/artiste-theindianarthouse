@@ -71,10 +71,11 @@ function mountPortrait(T, canvas, portrait) {
   mesh.frustumCulled = false;
   scene.add(mesh);
   const motion = matchMedia('(prefers-reduced-motion: reduce)');
+  let still = false;
   let lastBlink = -1;
 
   function render(ms) {
-    const t = motion.matches ? 0 : ms / 1000;
+    const t = still ? 0 : ms / 1000;
     const phase = t % 5.4;
     const wave = smooth(phase, 0, .4) * (1 - smooth(phase, 1.85, 2.45));
     const wrist = wave * (.27 * Math.sin(phase * 8) - .035);
@@ -111,14 +112,19 @@ function mountPortrait(T, canvas, portrait) {
   function start() {
     renderer.setAnimationLoop(null);
     if (document.hidden) return;
-    if (motion.matches) render(0);
+    const nav = document.querySelector('.site-navbar');
+    still = nav?.dataset.paused === 'true' || (motion.matches && nav?.dataset.playReduced !== 'true');
+    if (still) render(0);
     else renderer.setAnimationLoop(render);
   }
+  const controls = new MutationObserver(start);
+  controls.observe(document.body,{subtree:true,attributes:true,attributeFilter:['data-paused','data-play-reduced']});
   motion.addEventListener('change', start);
   document.addEventListener('visibilitychange', start);
   start();
   return () => {
     document.removeEventListener('visibilitychange', start);
+    controls.disconnect();
     motion.removeEventListener('change', start);
     renderer.setAnimationLoop(null);
     geometry.dispose();
