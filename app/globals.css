@@ -709,7 +709,17 @@ body:has(.site-navbar[data-paused="true"]) :is(.art-card-media,.department-grid 
 form:focus-within [data-art-stage="atelier"] { box-shadow:0 8px 24px #ad772f45 }
 @media print { [data-art-stage], .art-rails { display:none !important } }
 
-body:has([data-art-stage="atelier"]) .art-rails { display:none }
+.atelier-space { position:relative; min-width:0 }
+[data-art-stage^="wing"] { display:none }
+@media screen and (min-width:960px) {
+  [data-art-stage^="wing"] {
+    display:block; position:absolute; top:50%; transform:translateY(-50%);
+    width:min(18vw,248px); aspect-ratio:4/5; height:auto;
+  }
+  [data-art-stage="wing-left"] { right:calc(100% + 3vw) }
+  [data-art-stage="wing-right"] { left:calc(100% + 3vw) }
+}
+body:has([data-art-stage="atelier"]) .art-rails { opacity:.62 }
 body:has([data-art-stage="atelier"]) [data-art-stage="background"] { opacity:.23 }
 @media (max-width:1023px) {
   .artiste-hero { row-gap:14px }

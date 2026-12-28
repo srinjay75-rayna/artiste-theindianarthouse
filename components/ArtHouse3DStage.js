@@ -79,7 +79,12 @@ export function GlobalArtMotionLayer(){
 }
 
 export function AtelierScene({paintingOnly=false}) {
-  return <ArtHouse3DStage kind="atelier" motif={paintingOnly?'painting':'mixed'} />;
+  const motif=paintingOnly?'painting':'mixed';
+  return <div className="atelier-space">
+    <ArtHouse3DStage kind="wing-left" motif={motif} />
+    <ArtHouse3DStage kind="atelier" motif={motif} />
+    <ArtHouse3DStage kind="wing-right" motif={motif} />
+  </div>;
 }
 
 export default function ArtHouse3DStage({kind='hero',motif='leaf'}){
