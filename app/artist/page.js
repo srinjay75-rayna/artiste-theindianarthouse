@@ -1774,8 +1774,8 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
     artist?.is_founding_artist === true ||
     String(application?.status || application?.application_status || '').trim().toLowerCase() === 'approved'
   );
-  const painterWorkspace = Boolean(artist && foundingAccessApproved && !photographerStudio);
-  const showAccounts = !painterWorkspace || studioSection === 'accounts';
+  const approvedWorkspace = Boolean(artist && foundingAccessApproved);
+  const showAccounts = !approvedWorkspace || studioSection === 'accounts';
   const foundingLockMessage = 'Locked — This section will only open once Artiste™ approves your Founding Artist application.';
   const isStudioWorkSold = (painting) => painting?.is_sold === true || Number(painting?.stock_quantity ?? (painting?.is_sold ? 0 : 1)) <= 0;
   const listedStudioWorks = artworks.filter((painting) => !isStudioWorkSold(painting));
@@ -1789,7 +1789,7 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
   const visibleStudioWorks = artistWorksFilter === 'Sold Works' ? soldStudioWorks : listedStudioWorks;
 
   const openPainting = visibleStudioWorks.find((painting) => painting.id === openPaintingId);
-  const detailedWorks = painterWorkspace ? (openPainting ? [openPainting] : []) : visibleStudioWorks;
+  const detailedWorks = approvedWorkspace ? (openPainting ? [openPainting] : []) : visibleStudioWorks;
 
   /* ==========================================
      AUTHENTICATION LOADING SCREEN
@@ -1857,10 +1857,10 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
 
           <div>
             <h1 className="max-w-4xl font-display text-5xl leading-tight md:text-6xl">
-              {painterWorkspace ? 'Your painting studio' : !session ? "Your Art Deserves a Collector's Wall—Not an Algorithm." : ((artist?.creator_role || sessionCreatorRole) === 'Photographer' ? 'You Frame the Moment. We Honor Every Edition—And Only Earn When You Do.' : 'You Paint the Story. We Value Every Brushstroke—And Only Earn When You Do.')}
+              {approvedWorkspace ? (photographerStudio ? 'Your photography studio' : 'Your painting studio') : !session ? "Your Art Deserves a Collector's Wall—Not an Algorithm." : ((artist?.creator_role || sessionCreatorRole) === 'Photographer' ? 'You Frame the Moment. We Honor Every Edition—And Only Earn When You Do.' : 'You Paint the Story. We Value Every Brushstroke—And Only Earn When You Do.')}
             </h1>
 
-            {!painterWorkspace && <>
+            {!approvedWorkspace && <>
             <p className="mt-3 max-w-3xl text-sm leading-7 text-muted">
               {!session ? "Join Artiste™ — The Indian Art House, India's curated sanctuary for original painters, fine-art photographers, and independent visual artists. You define what your craft is worth—we honor every brushstroke and every captured frame with museum-grade presentation, gold-sealed provenance, and insured doorstep delivery at ₹0 upfront cost." : ((artist?.creator_role || sessionCreatorRole) === 'Photographer' ? 'Present your fine-art photography as strictly numbered collector editions. Artiste™ coordinates museum-grade archival production, bespoke framing, provenance and insured dispatch, with no upfront listing fee.' : 'Stop underpricing your hours of effort or paying upfront gallery fees. Tell us the exact amount you want in your bank account—we honor your craft, tell the emotional story behind your canvas, and handle buyer trust, insured doorstep shipping, and marketing at ₹0 upfront cost.')}
             </p>
@@ -1939,18 +1939,23 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
               </button>
             </div>
 
-            {painterWorkspace && (
-              <div role="group" aria-label="Painting studio" className="mt-6 grid gap-3 sm:grid-cols-3">
+            {approvedWorkspace && (
+              <div role="group" aria-label="Studio sections" className="mt-6 grid w-full gap-5">
                 {[
-                  ['upload', 'Upload a new painting'],
-                  ['listings', 'My paintings'],
-                  ['accounts', 'Accounts & details'],
-                ].map(([section, label]) => (
-                  <button key={section} type="button" aria-pressed={studioSection === section}
-                    onClick={() => setStudioSection(section)}
-                    className={studioSection === section ? 'btn-primary' : 'btn-secondary'}>
-                    {label}
-                  </button>
+                  ['upload', photographerStudio ? 'Upload a new photograph' : 'Upload a new painting',
+                    photographerStudio ? 'Add a photograph and set up its print editions.' : 'Add your painting, its dimensions, story and price.'],
+                  ['listings', photographerStudio ? 'My photography editions' : 'My paintings',
+                    photographerStudio ? 'Review listed and sold editions and edit your listings.' : 'View listed and sold paintings and edit their details.'],
+                  ['accounts', 'Accounts & details', 'View your sales, track payouts and manage your studio profile.'],
+                ].map(([section, label, description]) => (
+                  <div key={section}>
+                    <button type="button" aria-pressed={studioSection === section} aria-describedby={`studio-hint-${section}`}
+                      onClick={() => setStudioSection(section)}
+                      className="house-action w-full !justify-between aria-pressed:ring-2 aria-pressed:ring-clay aria-pressed:ring-offset-2">
+                      {label}<ArrowUpRight size={15} aria-hidden="true" />
+                    </button>
+                    <p id={`studio-hint-${section}`} className="mt-2 px-4 text-sm text-muted">{description}</p>
+                  </div>
                 ))}
               </div>
             )}
@@ -2046,11 +2051,11 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
 
                 {foundingAccessApproved ? (
                 <>
-                <div className={painterWorkspace ? "mt-7" : "mt-7 grid grid-cols-1 items-start gap-7 lg:grid-cols-[minmax(0,.9fr)_minmax(0,1.1fr)]"}>
+                <div className={approvedWorkspace ? "mt-7" : "mt-7 grid grid-cols-1 items-start gap-7 lg:grid-cols-[minmax(0,.9fr)_minmax(0,1.1fr)]"}>
 
                   {/* ARTWORK UPLOAD STUDIO */}
 
-                  <section hidden={painterWorkspace && studioSection !== 'upload'} className="rounded-3xl border border-[#D5C5AA] bg-[#F9F4EA] p-6 shadow-soft md:p-7">
+                  <section hidden={approvedWorkspace && studioSection !== 'upload'} className="rounded-3xl border border-[#D5C5AA] bg-[#F9F4EA] p-6 shadow-soft md:p-7">
 
                     <p className="eyebrow flex items-center gap-2">
                       <Palette size={13} />
@@ -2066,7 +2071,7 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
                     <p className="mt-2 text-xs leading-5 text-muted">
                       {artist?.creator_role === 'Photographer'
                         ? 'Your verified Photographer studio can publish strictly numbered fine-art photography editions with archival print-lab production and bespoke framing managed by Artiste™.'
-                        : 'Your verified Artist studio can publish original paintings and fine-art photography directly to the Artiste™ gallery.'}
+                        : 'Your verified Artist studio can publish original paintings directly to the Artiste™ gallery.'}
                     </p>
 
                     {foundingAccessApproved ? (
@@ -2629,12 +2634,12 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
                   <section className="min-w-0">
                     {foundingAccessApproved ? (
                       <>
-                        {(!painterWorkspace || studioSection === 'listings') && <div className="rounded-3xl border border-[#D5C5AA] bg-[#F9F4EA] p-6 shadow-soft md:p-7">
+                        {(!approvedWorkspace || studioSection === 'listings') && <div className="rounded-3xl border border-[#D5C5AA] bg-[#F9F4EA] p-6 shadow-soft md:p-7">
 
                       <p className="eyebrow flex items-center gap-2">
                         <Wallet size={13} />
 
-                        {painterWorkspace ? 'Painting inventory' : 'Sales & Payouts'} •{' '}
+                        {photographerStudio ? 'Edition inventory' : 'Painting inventory'} •{' '}
                         {tierLabel}
                       </p>
 
@@ -2642,7 +2647,7 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
                         id="studio-inventory"
                         className="mt-2 scroll-mt-28 font-display text-3xl"
                       >
-                        {painterWorkspace ? 'My paintings' : 'My Works & Earnings'}
+                        {photographerStudio ? 'My photography editions' : 'My paintings'}
                       </h2>
 
                       <SegmentedToggle
@@ -2661,9 +2666,9 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
                       <p className="mt-2 text-[10px] leading-5 text-muted">Your available works and completed sales stay organised here. Stock indicators update from the current inventory record.</p>
                       <div className="mt-4 grid gap-3">
 
-                        {painterWorkspace && (openPainting ? (
+                        {approvedWorkspace && (openPainting ? (
                           <button type="button" className="btn-secondary justify-self-start" onClick={() => setOpenPaintingId(null)}>
-                            Back to {artistWorksFilter === 'Sold Works' ? 'sold' : 'listed'} paintings
+                            Back to {artistWorksFilter === 'Sold Works' ? 'sold' : 'listed'} {photographerStudio ? 'editions' : 'paintings'}
                           </button>
                         ) : (
                           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
