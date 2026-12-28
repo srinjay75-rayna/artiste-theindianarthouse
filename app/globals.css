@@ -742,4 +742,3 @@ form:focus-within :is([data-art-stage="atelier"],[data-art-stage="camera"]) { bo
 
 .mounted-piece .hung-piece { transform: none; }
 .mounted-piece.hung { perspective:none; padding:0; }
-
