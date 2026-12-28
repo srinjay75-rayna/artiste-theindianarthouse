@@ -60,7 +60,7 @@ export default function ArtOAddaPortalClient() {
 
         {!unlocked ? (
           <form onSubmit={unlock} className="mx-auto max-w-md rounded-3xl border border-[#D5C5AA] bg-[#F9F4EA] p-7 shadow-soft">
-          <AtelierScene />
+          <AtelierScene paintingOnly />
           <p className="eyebrow">Collective access</p>
             <h2 className="mt-2 font-display text-3xl">Members’ Portal</h2>
             <label className="label mt-6 block">

@@ -493,7 +493,7 @@ export default function EmailOtpAuth({ accountType = 'customer', onSent, organiz
         )}
 
         <form onSubmit={submit} className="mt-5 grid gap-4">
-          <AtelierScene />
+          <AtelierScene paintingOnly={isOrganizationArtist} />
           {mode === 'signup' && (
             <>
               <label className="label">

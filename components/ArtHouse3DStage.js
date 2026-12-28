@@ -38,7 +38,7 @@ function runStageClock() {
   function react(event){
     const field=event.target;
     const form=field.closest?.('form');
-    const studio=form?.querySelector('[data-art-stage="atelier"],[data-art-stage="camera"]');
+    const studio=form?.querySelector('[data-art-stage="atelier"]');
     if(event.type==='focusout') { active=false; return; }
     if(!studio) return;
     // No keystrokes, text, field lengths or credentials are read.
@@ -78,12 +78,8 @@ export function GlobalArtMotionLayer(){
   </>;
 }
 
-export function AtelierScene() {
-  return <div className="atelier-space">
-    <ArtHouse3DStage kind="wing-left" />
-    <ArtHouse3DStage kind="atelier" />
-    <ArtHouse3DStage kind="wing-right" />
-  </div>;
+export function AtelierScene({paintingOnly=false}) {
+  return <ArtHouse3DStage kind="atelier" motif={paintingOnly?'painting':'mixed'} />;
 }
 
 export default function ArtHouse3DStage({kind='hero',motif='leaf'}){
@@ -120,7 +116,7 @@ export default function ArtHouse3DStage({kind='hero',motif='leaf'}){
       rest(){
         canvas.style.removeProperty('transform');
         if(object) object.style.removeProperty('transform');
-        if(width && height) paintStage(ctx,kind,width,height,phase,{px:0,py:0,scroll:0,pulse:0,focus:0});
+        if(width && height) paintStage(ctx,kind,width,height,phase,{px:0,py:0,scroll:0,pulse:0,focus:0},motif);
       }
     };
     function syncBuffer(){
@@ -148,5 +144,5 @@ export default function ArtHouse3DStage({kind='hero',motif='leaf'}){
     stages.add(stage);
     return ()=>{ resize.disconnect(); visibility.disconnect(); stages.delete(stage); object?.style.removeProperty('transform'); };
   },[kind,motif]);
-  return <canvas ref={ref} data-art-stage={kind} aria-hidden="true" />;
+  return <canvas ref={ref} data-art-stage={kind} data-motif={motif} aria-hidden="true" />;
 }

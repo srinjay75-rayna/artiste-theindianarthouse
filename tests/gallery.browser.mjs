@@ -106,13 +106,13 @@ try {
       assert.ok(!still.equals(await rayna.screenshot()));
     }
     if(path==='/art-o-adda/artist') await page.waitForURL('**/art-o-adda');
-    await verifyMotion(page.locator('[data-art-stage=rail-left]'));
+    if(!await page.locator('[data-art-stage=atelier]').count()) await verifyMotion(page.locator('[data-art-stage=rail-left]'));
     if(['/account','/artist','/art-o-adda/artist','/art-o-adda/pranab-roy'].includes(path)){
       const stage=page.locator('[data-art-stage=atelier]').first();
       await stage.scrollIntoViewIfNeeded();
       await verifyMotion(stage);
-      assert.equal(await page.locator('[data-art-stage^=wing]').count(),2);
-      assert.equal(await page.locator('[data-art-stage=camera]').count(),0);
+      assert.equal(await page.locator('[data-art-stage^=wing]').count(),0);
+      assert.equal(await stage.getAttribute('data-motif'),path.startsWith('/art-o-adda')?'painting':'mixed');
     }
     if(path==='/studio-vault-owner'){
       const studio=page.locator('[data-art-stage=atelier]');
