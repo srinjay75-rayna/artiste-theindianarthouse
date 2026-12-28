@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef } from 'react';
+import { startMotionLoop } from '@/lib/motion-lifecycle';
 
 // Landmarks are in the original transparent portrait's 1024px coordinate system.
 function drawLids(ctx, portrait, amount) {
@@ -70,12 +71,11 @@ function mountPortrait(T, canvas, portrait) {
   const mesh = new T.Mesh(geometry, material);
   mesh.frustumCulled = false;
   scene.add(mesh);
-  const motion = matchMedia('(prefers-reduced-motion: reduce)');
-  let still = false;
+  let time = 0;
   let lastBlink = -1;
 
   function render(ms) {
-    const t = still ? 0 : ms / 1000;
+    const t = ms / 1000;
     const phase = t % 5.4;
     const wave = smooth(phase, 0, .4) * (1 - smooth(phase, 1.85, 2.45));
     const wrist = wave * (.27 * Math.sin(phase * 8) - .035);
@@ -109,24 +109,13 @@ function mountPortrait(T, canvas, portrait) {
     canvas.previousElementSibling.hidden = true;
   }
 
-  function start() {
-    renderer.setAnimationLoop(null);
-    if (document.hidden) return;
-    const nav = document.querySelector('.site-navbar');
-    still = nav?.dataset.paused === 'true' || (motion.matches && nav?.dataset.playReduced !== 'true');
-    if (still) render(0);
-    else renderer.setAnimationLoop(render);
-  }
-  const controls = new MutationObserver(start);
-  controls.observe(document.body,{subtree:true,attributes:true,attributeFilter:['data-paused','data-play-reduced']});
-  motion.addEventListener('change', start);
-  document.addEventListener('visibilitychange', start);
-  start();
+  const stop = startMotionLoop({ canvas,
+    draw: (_now, dt) => { time += dt * 1000; render(time); },
+    rest: () => render(0),
+    recover: () => { lastBlink = -1; texture.needsUpdate = true; },
+  });
   return () => {
-    document.removeEventListener('visibilitychange', start);
-    controls.disconnect();
-    motion.removeEventListener('change', start);
-    renderer.setAnimationLoop(null);
+    stop();
     geometry.dispose();
     texture.dispose();
     material.dispose();

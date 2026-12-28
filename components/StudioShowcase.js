@@ -3,6 +3,7 @@
 import { useEffect, useRef } from 'react';
 import * as T from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
+import { startMotionLoop } from '@/lib/motion-lifecycle';
 
 function build(scene) {
   const ink=0x202328, brass=0xdca454, wood=0xa95a29, ivory=0xffefd3;
@@ -127,14 +128,10 @@ export default function StudioShowcase(){
     objects[2].scale.setScalar(.65);
     objects[3].scale.setScalar(.58);
     const anchors=[[2.25,1.42,.4],[-2.27,-1.35,.2],[-2.48,3.15,-1],[2.18,-3.12,-.65]];
-    const motion=matchMedia('(prefers-reduced-motion: reduce)');
     const host=canvas.parentElement;
-    let frame, pulse=0, time=0, last=0;
-    function draw(now){
-      const dt=Math.min(.05,(now-last)/1000);
-      last=now;
-      const paused=motion.matches || document.querySelector('.site-navbar[data-paused="true"]');
-      if(!paused) time+=dt;
+    let pulse=0, time=0;
+    function draw(now, dt){
+      time+=dt;
       const t=time;
       objects.forEach((obj,i)=>{
         const a=i*Math.PI/2+t*.32;
@@ -145,10 +142,8 @@ export default function StudioShowcase(){
       });
       pulse*=Math.exp(-dt*3);
       renderer.render(scene,camera);
-      if(!paused) frame=requestAnimationFrame(draw);
     }
-    function restart(){cancelAnimationFrame(frame);frame=requestAnimationFrame(draw);}
-    function react(){if(!motion.matches) pulse=Math.min(1,pulse+.42);}
+    function react(){pulse=Math.min(1,pulse+.42);}
     const size=new ResizeObserver(()=>{
       const {clientWidth:w,clientHeight:h}=canvas;
       if(!w || !h) return;
@@ -156,20 +151,15 @@ export default function StudioShowcase(){
       camera.aspect=w/h;
       camera.position.z=Math.max(17,17/camera.aspect);
       camera.updateProjectionMatrix();
-      restart();
+      draw(0,0);
     });
     size.observe(canvas);
-    const nav=document.querySelector('.site-navbar');
-    const observer=new MutationObserver(restart);
-    if(nav) observer.observe(nav,{attributes:true,attributeFilter:['data-paused']});
+    const stop = startMotionLoop({ canvas, draw, rest: () => { pulse=0; draw(0,0); } });
     host.addEventListener('input',react);
     host.addEventListener('pointerdown',react);
-    motion.addEventListener('change',restart);
     return ()=>{
-      cancelAnimationFrame(frame);
+      stop();
       size.disconnect();
-      observer.disconnect();
-      motion.removeEventListener('change',restart);
       host.removeEventListener('input',react);
       host.removeEventListener('pointerdown',react);
       scene.traverse(m=>{m.geometry?.dispose();m.material?.dispose();});

@@ -84,7 +84,7 @@ try {
   await mobile.getByLabel('Open navigation',{exact:true}).tap();
   await mobile.getByText('Install Artiste',{exact:true}).tap();
   assert.ok(await mobile.evaluate(()=>window.promptOpened));
-  assert.equal(await mobile.locator('.motion-toggle:visible').count(),0);
+  assert.equal(await mobile.locator('.motion-toggle:visible').count(),1);
   assert.ok(await mobile.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   await mobile.locator('nav[aria-label="Mobile navigation"] a').first().tap();
   assert.ok(await mobile.locator('.link-dots').evaluate(el=>el.getAnimations().length));
@@ -176,6 +176,7 @@ try {
   assert.notEqual(await framePose(),pose);
   await page.getByRole('button',{name:'Open navigation menu'}).click();
   await page.waitForFunction(()=>document.querySelector('#artiste-collector-drawer').getBoundingClientRect().left===0);
+  await page.locator('#artiste-collector-drawer canvas').scrollIntoViewIfNeeded();
   await verifyMotion(page.locator('#artiste-collector-drawer canvas'));
   await page.keyboard.press('Escape');
   await page.setViewportSize({width:390,height:850});

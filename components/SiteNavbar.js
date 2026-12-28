@@ -66,20 +66,19 @@ export default function SiteNavbar() {
     };
   }, []);
   useEffect(() => {
-    const mobile = matchMedia('(max-width:1023px)');
     const reducedPhone = matchMedia('(prefers-reduced-motion:reduce)');
     function syncMotion() {
       let saved;
       try { saved = localStorage.getItem('artiste-motion'); } catch {}
-      setPaused(reducedPhone.matches || (!mobile.matches && saved === 'paused'));
-      setPlayReduced(false);
+      setPaused(saved === 'paused' || (saved !== 'playing' && reducedPhone.matches));
+      setPlayReduced(saved === 'playing');
     }
     syncMotion();
     reducedPhone.addEventListener('change',syncMotion);
-    mobile.addEventListener('change',syncMotion);
+    window.addEventListener('storage',syncMotion);
     return () => {
       reducedPhone.removeEventListener('change',syncMotion);
-      mobile.removeEventListener('change',syncMotion);
+      window.removeEventListener('storage',syncMotion);
     };
   }, []);
   const motionControl = (
@@ -88,7 +87,7 @@ export default function SiteNavbar() {
       title={paused ? 'Play animations' : 'Pause animations'}
       onClick={() => {
         setPaused(!paused);
-        setPlayReduced(paused && matchMedia('(max-width:1023px) and (prefers-reduced-motion:reduce), (pointer:coarse) and (prefers-reduced-motion:reduce)').matches);
+        setPlayReduced(paused);
         try { localStorage.setItem('artiste-motion', paused ? 'playing' : 'paused'); } catch {}
       }}>
       {paused ? <Play size={15}/> : <Pause size={15}/>}
@@ -827,7 +826,7 @@ export default function SiteNavbar() {
                 {link.label}
               </Link>
             ))}
-
+            <div className="col-span-2 border-t border-[#D5C5AA]/70 pt-3">{motionControl}</div>
           </div>
         </nav>
       )}

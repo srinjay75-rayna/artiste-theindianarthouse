@@ -427,7 +427,10 @@ body.artwork-open .rayna-launcher-row { visibility: hidden; }
   .modal-backdrop + aside { animation:gallery-drawer .42s cubic-bezier(.2,.8,.2,1); }
   :is([role=radio],[role=tab],.artist-invite) { transition:color .3s,background-color .3s,box-shadow .3s,transform .45s; }
   .passing-gallery>div { animation:gallery-pass 68s linear infinite; }
-  .passing-gallery:is(:hover,:focus-within,:active)>div { animation-play-state:paused; }
+  .passing-gallery:focus-within>div { animation-play-state:paused; }
+  @media (hover:hover) and (pointer:fine) {
+    .passing-gallery:hover>div { animation-play-state:paused; }
+  }
   #top::before { content:''; position:absolute; inset:6% 0; pointer-events:none;
     background:radial-gradient(ellipse at 45% 65%,#e7c48440,transparent 55%); }
   .art-card,.portrait-card { position:relative; }
@@ -740,7 +743,7 @@ body:has([data-art-stage="atelier"]) [data-art-stage="background"] { opacity:.23
   .artiste-hero > :last-child { order:1; max-width:510px }
   .artiste-hero > :last-child > :has(>[data-art-stage="hero"]) { aspect-ratio:1.35; border-width:6px }
   .artiste-hero .hero-frame { width:auto; height:78%; top:9%; aspect-ratio:400/540; left:29% }
-  .artiste-hero .hero-note { display:none }
+  .artiste-hero .hero-note { position:static; display:block; margin-top:16px; padding:0; background:transparent; box-shadow:none; transform:none; text-align:center }
   .artiste-hero > :last-child > :has(>[data-art-stage="hero"]) > span { font-size:16px; left:12px; bottom:6px }
 }
 
@@ -828,6 +831,7 @@ body:has([data-art-stage="atelier"]) [data-art-stage="background"] { opacity:.23
   .site-navbar .nav-cart > span.hidden { display:none; }
   .site-navbar .nav-cart > span:not(.hidden) { position:absolute; top:-5px; right:-4px; }
   .site-navbar .motion-toggle { display:none; }
+  .site-navbar nav[aria-label="Mobile navigation"] .motion-toggle { display:flex; width:100%; min-height:44px; border-color:transparent; }
   .site-contact-bar-inner { width:100%; padding-inline:16px 60px; height:44px; }
   .site-contact-bar-inner > span { max-width:100%; white-space:normal; font-size:9px !important; letter-spacing:.1em; line-height:1.4; }
   .site-contact-bar-inner > div { display:none; }
@@ -847,6 +851,19 @@ body:has([data-art-stage="atelier"]) [data-art-stage="background"] { opacity:.23
   #collection .label { min-width:0; max-width:100%; }
   #collection h2 { font-size:clamp(2rem, 9vw, 3rem); }
   .site-footer { padding-bottom:max(24px, env(safe-area-inset-bottom)); }
+  .artiste-hero > :last-child { animation:none; justify-self:center; }
+  .hero-actions { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); width:100%; }
+  .hero-actions > * { min-width:0; padding-inline:12px; }
+  .hero-actions > :last-child:nth-child(odd) { grid-column:1 / -1; }
+  nav[aria-label="Mobile navigation"] { max-height:calc(100dvh - 100px - env(safe-area-inset-top)); }
+  .profile-menu { max-height:calc(100dvh - 110px - env(safe-area-inset-top)); overflow-y:auto; overscroll-behavior:contain; }
+  .concierge-widget { bottom:max(12px, env(safe-area-inset-bottom)); right:max(12px, env(safe-area-inset-right)); }
+  .rayna-character > span:first-child { width:88px; height:88px; }
+  .rayna-character > span:last-child { font-size:11px; padding:6px 8px; }
+  .rayna-greeting { width:min(220px, calc(100vw - 160px)); min-width:0; max-width:calc(100vw - 160px); margin-bottom:36px; padding:10px; font-size:12px; }
+  .rayna-greeting button { min-width:32px; min-height:32px; }
+  .studio-welcome { bottom:calc(140px + env(safe-area-inset-bottom)); }
+  .site-footer { padding-bottom:calc(150px + env(safe-area-inset-bottom)); }
 }
 @media (display-mode:standalone) {
   body { min-height:100svh; }

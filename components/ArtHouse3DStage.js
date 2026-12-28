@@ -3,6 +3,7 @@
 import {useEffect, useRef} from 'react';
 import {usePathname} from 'next/navigation';
 import {paintStage} from '@/lib/art-house-scene';
+import {startMotionLoop} from '@/lib/motion-lifecycle';
 
 const stages = new Set();
 const input = { px:0, py:0, scroll:0, pulse:0, focus:0 };
@@ -10,15 +11,10 @@ let clock = 0;
 
 // All visible stages share one frame clock and one set of passive inputs.
 function runStageClock() {
-  const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   const controls = new AbortController();
   const options = {signal:controls.signal, passive:true, capture:true};
-  let frame, last, targetX=0, targetY=0, active=false;
-  const paused = () => (reduced.matches && !document.querySelector('.site-navbar[data-play-reduced="true"]')) || document.hidden ||
-    !!document.querySelector('.site-navbar[data-paused="true"]');
-  function draw(now) {
-    const dt = Math.min(.05, (now-(last || now))/1000);
-    last = now;
+  let targetX=0, targetY=0, active=false;
+  function draw(now, dt) {
     clock += dt;
     const follow = 1-Math.exp(-dt*6);
     input.px += (targetX-input.px)*follow;
@@ -26,21 +22,15 @@ function runStageClock() {
     input.scroll += (scrollY-input.scroll)*follow;
     input.focus += (Number(active)-input.focus)*follow;
     input.pulse *= Math.exp(-dt*2.7);
-    frame = requestAnimationFrame(draw);
     for(const stage of stages) {
-      if(!stage.visible || stage.failed) continue;
-      try { stage.render(clock,input,now); }
+      if(!stage.visible || stage.lost || (stage.failed && now < stage.retryAt)) continue;
+      try { stage.render(clock,input,now); stage.failed=false; }
       catch(error) {
         stage.failed=true;
+        stage.retryAt=now+2000;
         console.error('Unable to animate art stage',error);
       }
     }
-  }
-  function restart(){
-    cancelAnimationFrame(frame);
-    last = 0;
-    if(!paused()) frame=requestAnimationFrame(draw);
-    else for(const stage of stages) stage.rest();
   }
   function react(event){
     const field=event.target;
@@ -64,15 +54,13 @@ function runStageClock() {
   window.addEventListener('pointermove',point,options);
   window.addEventListener('pointerup',release,options);
   window.addEventListener('pointercancel',release,options);
-  const pauseObserver=new MutationObserver(restart);
-  pauseObserver.observe(document.body,{subtree:true,attributes:true,attributeFilter:['data-paused','data-play-reduced']});
-  document.addEventListener('visibilitychange',restart,options);
-  window.addEventListener('pageshow',restart,options);
-  window.addEventListener('focus',restart,options);
-  document.addEventListener('resume',restart,options);
-  reduced.addEventListener('change',restart,options);
-  restart();
-  return ()=>{ controls.abort(); pauseObserver.disconnect(); cancelAnimationFrame(frame); };
+  const stop = startMotionLoop({ draw,
+    rest: () => { for (const stage of stages) if (!stage.failed) stage.rest(); },
+    recover: () => { for (const stage of stages) {
+      try { if (!stage.lost) stage.recover(); } catch { stage.failed=true; stage.retryAt=performance.now()+2000; }
+    } },
+  });
+  return ()=>{ controls.abort(); stop(); };
 }
 
 export function GlobalArtMotionLayer(){
@@ -144,6 +132,16 @@ export default function ArtHouse3DStage({kind='hero',motif='leaf'}){
       ctx.setTransform(ratio,0,0,ratio,0,0);
       stage.rest();
     }
+    stage.recover = () => {
+      const rect = canvas.getBoundingClientRect();
+      stage.visible = rect.width > 0 && rect.height > 0 && rect.bottom > 0 && rect.top < innerHeight && rect.right > 0 && rect.left < innerWidth;
+      painted = -Infinity;
+      syncBuffer();
+    };
+    function contextLost(event) { event.preventDefault(); stage.lost = true; }
+    function contextRestored() { stage.lost = false; stage.recover(); }
+    canvas.addEventListener('contextlost', contextLost);
+    canvas.addEventListener('contextrestored', contextRestored);
     const resize=new ResizeObserver(([entry])=>{
       width=entry.contentRect.width;
       height=entry.contentRect.height;
@@ -156,7 +154,7 @@ export default function ArtHouse3DStage({kind='hero',motif='leaf'}){
     resize.observe(canvas);
     visibility.observe(canvas);
     stages.add(stage);
-    return ()=>{ resize.disconnect(); visibility.disconnect(); stages.delete(stage); object?.style.removeProperty('transform'); };
+    return ()=>{ resize.disconnect(); visibility.disconnect(); stages.delete(stage); canvas.removeEventListener('contextlost', contextLost); canvas.removeEventListener('contextrestored', contextRestored); object?.style.removeProperty('transform'); };
   },[kind,motif]);
   return <canvas ref={ref} data-art-stage={kind} data-motif={motif} aria-hidden="true" />;
 }
