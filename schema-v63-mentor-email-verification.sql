@@ -1,4 +1,14 @@
-begin;
+﻿begin;
+
+alter table public.artists alter column user_id drop not null;
+create table if not exists public.art_o_adda_pending_claims (
+  artist_id uuid primary key references public.artists(id) on delete cascade,
+  claim_email text not null
+);
+alter table public.art_o_adda_pending_claims enable row level security;
+revoke all on public.art_o_adda_pending_claims from public, anon, authenticated;
+grant select,insert,delete on public.art_o_adda_pending_claims to service_role;
+
 alter table public.email_otps drop constraint if exists email_otps_purpose_check;
 alter table public.email_otps add constraint email_otps_purpose_check check (purpose in ('login','signup','mentor_upload'));
 create unique index if not exists art_o_adda_claim_email_unique on public.art_o_adda_pending_claims (lower(claim_email));
@@ -37,4 +47,20 @@ begin
   return member.id;
 end $$;
 
+create or replace function public.claim_mentor_artist(p_name text,p_email text,p_user uuid,p_phone text)
+returns boolean language plpgsql set search_path = public as $$
+declare target uuid;
+begin
+  perform pg_advisory_xact_lock(hashtextextended('Art O Adda/' || p_name,0));
+  select a.id into strict target from public.artists a join public.art_o_adda_pending_claims c on c.artist_id=a.id
+    where a.organization_name='Art O Adda' and a.creator_role='Painter' and a.artist_name=p_name and a.user_id is null
+      and c.claim_email=p_email for update;
+  update public.artists set user_id=p_user,email=p_email,phone=p_phone where id=target;
+  delete from public.art_o_adda_pending_claims where artist_id=target;
+  return true;
+exception when no_data_found then return false;
+end $$;
+
+revoke all on function public.add_mentor_painting(text,text,jsonb), public.claim_mentor_artist(text,text,uuid,text) from public,anon,authenticated;
+grant execute on function public.add_mentor_painting(text,text,jsonb), public.claim_mentor_artist(text,text,uuid,text) to service_role;
 commit;
