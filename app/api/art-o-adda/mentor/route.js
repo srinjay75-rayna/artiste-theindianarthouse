@@ -146,6 +146,7 @@ async function getDashboardData(supabase) {
   return {
     organization: ORGANIZATION,
     mentor: 'Sri Pranab Roy',
+    artist_names: artists.filter(a => a.creator_role !== 'Photographer').map(a => a.artist_name),
     mentor_contact: safeMentorContact(mentorContact),
     paintings,
     payouts,
@@ -288,7 +289,7 @@ export async function POST(request) {
         if (error) console.warn('Mentor painting preview cleanup failed:', error.message);
       }
       if (masterPaths.length) {
-        const { error } = await supabase.storage.from('artist-masters').remove([...new Set(masterPaths.map((path) => path.replace(/^artist-masters\//, '')))]);
+        const { error } = await supabase.storage.from('artist-masters').remove([...new Set(masterPaths.flatMap((path) => path.startsWith('artist-masters/mentor/') ? [path] : [path.replace(/^artist-masters\//, '')]))]);
         if (error) console.warn('Mentor painting master cleanup failed:', error.message);
       }
       return NextResponse.json({ ok: true, message: 'Unsold painting deleted.' });

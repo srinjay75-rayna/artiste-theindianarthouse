@@ -421,11 +421,11 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
   const [artworks, setArtworks] = useState([]);
   const [studioSection, setStudioSection] = useState('');
   const [openPaintingId, setOpenPaintingId] = useState(null);
-  const [artistWorksFilter, setArtistWorksFilter] = useState('Listed Works');
+  const [artistWorksFilter, setArtistWorksFilter] = useState('');
   const [stockDrafts, setStockDrafts] = useState({});
   const [ledger, setLedger] = useState([]);
   const [fulfilmentOrders, setFulfilmentOrders] = useState([]);
-  const [ordersExpanded, setOrdersExpanded] = useState(false);
+
   const [packingBusyId, setPackingBusyId] = useState('');
   const [trackingSyncBusyId, setTrackingSyncBusyId] = useState('');
   const [achievements, setAchievements] = useState([]);
@@ -1775,7 +1775,7 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
     String(application?.status || application?.application_status || '').trim().toLowerCase() === 'approved'
   );
   const approvedWorkspace = Boolean(artist && foundingAccessApproved);
-  const showAccounts = !approvedWorkspace || studioSection === 'accounts';
+  const showAccounts = studioSection === 'accounts';
   const foundingLockMessage = 'Locked — This section will only open once Artiste™ approves your Founding Artist application.';
   const isStudioWorkSold = (painting) => painting?.is_sold === true || Number(painting?.stock_quantity ?? (painting?.is_sold ? 0 : 1)) <= 0;
   const listedStudioWorks = artworks.filter((painting) => !isStudioWorkSold(painting));
@@ -1939,18 +1939,22 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
               </button>
             </div>
 
-            {approvedWorkspace && (
+            {artist && studioSection && !(studioSection === 'listings' && artistWorksFilter) && (
+              <button type="button" className="btn-secondary mt-6" onClick={() => { setStudioSection(''); setOpenPaintingId(null); }}>Back to studio options</button>
+            )}
+            {artist && !studioSection && (
               <div role="group" aria-label="Studio sections" className="mt-6 grid w-full gap-5">
                 {[
                   ['upload', photographerStudio ? 'Upload a new photograph' : 'Upload a new painting',
                     photographerStudio ? 'Add a photograph and set up its print editions.' : 'Add your painting, its dimensions, story and price.'],
-                  ['listings', photographerStudio ? 'My photography editions' : 'My paintings',
-                    photographerStudio ? 'Review listed and sold editions and edit your listings.' : 'View listed and sold paintings and edit their details.'],
+                  ...(approvedWorkspace ? [['listings', photographerStudio ? 'My photography editions' : 'My paintings',
+                    photographerStudio ? 'Review listed and sold editions and edit your listings.' : 'View listed and sold paintings and edit their details.']] : []),
+                  ...(!photographerStudio ? [['orders', `Orders (${pendingPackingOrderCount} pending)`, 'View orders and arrange dispatch.']] : []),
                   ['accounts', 'Accounts & details', 'View your sales, track payouts and manage your studio profile.'],
                 ].map(([section, label, description]) => (
                   <div key={section}>
                     <button type="button" aria-pressed={studioSection === section} aria-describedby={`studio-hint-${section}`}
-                      onClick={() => setStudioSection(section)}
+                      onClick={() => { setArtistWorksFilter(''); setOpenPaintingId(null); setStudioSection(section); }}
                       className="house-action w-full !justify-between aria-pressed:ring-2 aria-pressed:ring-clay aria-pressed:ring-offset-2">
                       {label}<ArrowUpRight size={15} aria-hidden="true" />
                     </button>
@@ -1960,20 +1964,8 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
               </div>
             )}
 
-            {(artist?.creator_role || sessionCreatorRole) !== 'Photographer' && (showAccounts || pendingPackingOrderCount > 0) && (
+            {!photographerStudio && studioSection === 'orders' && (
               <div className="mt-3">
-                <button
-                  type="button"
-                  aria-expanded={ordersExpanded}
-                  aria-controls="packing-courier-pickup"
-                  onClick={() => setOrdersExpanded((current) => !current)}
-                  className="inline-flex items-center gap-2 rounded-full border border-[#B88746]/55 bg-white/85 px-4 py-2 text-xs font-bold uppercase tracking-wider text-[#2F4239] shadow-sm transition hover:bg-[#F5EAD5]"
-                >
-                  Orders ({pendingPackingOrderCount} Pending)
-                  {pendingPackingOrderCount > 0 && <span className="inline-flex min-w-5 items-center justify-center rounded-full bg-[#B88746] px-1.5 py-0.5 text-[10px] font-bold text-white">{pendingPackingOrderCount}</span>}
-                  <span aria-hidden="true">{ordersExpanded ? '−' : '+'}</span>
-                </button>
-            {(artist?.creator_role || sessionCreatorRole) !== 'Photographer' && ordersExpanded && (
               <ArtistOrdersErrorBoundary key={sessionUserId}>
                     <section id="packing-courier-pickup" className="mt-4 scroll-mt-6 rounded-2xl border border-[#D5C5AA] bg-[#F9F4EA] p-5">
                       <p className="eyebrow">Paid orders · Dispatch action</p>
@@ -2020,7 +2012,6 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
                       )}
                     </section>
               </ArtistOrdersErrorBoundary>
-            )}
               </div>
             )}
 
@@ -2650,7 +2641,7 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
                         {photographerStudio ? 'My photography editions' : 'My paintings'}
                       </h2>
 
-                      <SegmentedToggle
+                      {!artistWorksFilter && <SegmentedToggle
                         className="mt-4"
                         label="My works inventory"
                         value={artistWorksFilter}
@@ -2662,16 +2653,17 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
                           { value: 'Listed Works', label: 'Listed', count: listedStudioWorks.length },
                           { value: 'Sold Works', label: 'Sold', count: soldStudioWorks.length },
                         ]}
-                      />
+                      />}
                       <p className="mt-2 text-[10px] leading-5 text-muted">Your available works and completed sales stay organised here. Stock indicators update from the current inventory record.</p>
                       <div className="mt-4 grid gap-3">
 
-                        {approvedWorkspace && (openPainting ? (
+                        {artistWorksFilter && (openPainting ? (
                           <button type="button" className="btn-secondary justify-self-start" onClick={() => setOpenPaintingId(null)}>
                             Back to {artistWorksFilter === 'Sold Works' ? 'sold' : 'listed'} {photographerStudio ? 'editions' : 'paintings'}
                           </button>
                         ) : (
                           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                            <button type="button" className="btn-secondary justify-self-start sm:col-span-2 lg:col-span-4" onClick={() => setArtistWorksFilter('')}>Back to inventory options</button>
                             {visibleStudioWorks.map((painting) => (
                               <button key={painting.id} type="button" onClick={() => setOpenPaintingId(painting.id)}
                                 className="flex min-w-0 items-center gap-3 rounded-xl border border-[#D5C5AA] bg-white/70 p-3 text-left hover:border-clay">
@@ -3186,7 +3178,7 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
                           </article>
                         ))}
 
-                        {!visibleStudioWorks.length && (
+                        {artistWorksFilter && !visibleStudioWorks.length && (
                           <p className="rounded-2xl border border-dashed p-7 text-center text-sm text-muted">
                             {artistWorksFilter === 'Sold Works' ? 'No sold works yet.' : 'No listed works yet.'}
                           </p>
@@ -3790,9 +3782,9 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
                 </section>
                 </>
                 ) : (
-                  <div className="mt-8 grid gap-5 lg:grid-cols-2">
-                    <section className="rounded-3xl border border-[#D5C5AA] bg-[#F9F4EA] p-6 shadow-soft"><h2 className="font-display text-2xl">List an Artwork</h2><p className="mt-4 rounded-2xl border border-dashed border-[#C9B99F] bg-[#F9F4EA] p-5 text-sm leading-6 text-[#6C5947]">{foundingLockMessage}</p></section>
-                    <section id="profile" className="scroll-mt-28 rounded-3xl border border-[#D5C5AA] bg-[#F9F4EA] p-6 shadow-soft"><h2 className="font-display text-2xl">Studio &amp; Payout Profile</h2><p className="mt-4 rounded-2xl border border-dashed border-[#C9B99F] bg-[#F9F4EA] p-5 text-sm leading-6 text-[#6C5947]">{foundingLockMessage}</p></section>
+                  <div className="mt-8 grid gap-5">
+                    {studioSection === 'upload' && <section className="rounded-3xl border border-[#D5C5AA] bg-[#F9F4EA] p-6 shadow-soft"><h2 className="font-display text-2xl">List an Artwork</h2><p className="mt-4 rounded-2xl border border-dashed border-[#C9B99F] bg-[#F9F4EA] p-5 text-sm leading-6 text-[#6C5947]">{foundingLockMessage}</p></section>}
+                    {showAccounts && <section id="profile" className="scroll-mt-28 rounded-3xl border border-[#D5C5AA] bg-[#F9F4EA] p-6 shadow-soft"><h2 className="font-display text-2xl">Studio &amp; Payout Profile</h2><p className="mt-4 rounded-2xl border border-dashed border-[#C9B99F] bg-[#F9F4EA] p-5 text-sm leading-6 text-[#6C5947]">{foundingLockMessage}</p></section>}
                   </div>
                 )}
               </>

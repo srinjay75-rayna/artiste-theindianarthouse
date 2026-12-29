@@ -5,6 +5,7 @@ import { payoutEligibleAt } from '@/lib/payout-hold';
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, CheckCircle2, LogOut, RefreshCw, ShieldCheck, Trash2 } from 'lucide-react';
+import MentorPaintingUpload from '@/components/MentorPaintingUpload';
 import SegmentedToggle from '@/components/SegmentedToggle';
 
 const money = (value) => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 2 }).format(Number(value || 0));
@@ -27,6 +28,7 @@ const paintingFilters = [
 
 export default function PranabRoyMentorClient() {
   const [passcode, setPasscode] = useState('');
+  const [section, setSection] = useState('');
   const [dashboard, setDashboard] = useState(null);
   const [loading, setLoading] = useState(true);
   const [busyKey, setBusyKey] = useState('');
@@ -60,6 +62,7 @@ export default function PranabRoyMentorClient() {
     const response = await fetch('/api/art-o-adda/mentor', { credentials: 'same-origin', cache: 'no-store' });
     const data = await response.json().catch(() => ({}));
     if (response.status === 401) {
+      setSection('');
       setDashboard(null);
       setMentorContactForm(emptyContact);
       setMentorContactEditing(false);
@@ -93,6 +96,7 @@ export default function PranabRoyMentorClient() {
     const response = await fetch('/api/art-o-adda/mentor', { credentials: 'same-origin', cache: 'no-store' });
     const data = await response.json().catch(() => ({}));
     if (response.status === 401) {
+      setSection('');
       setDashboard(null);
       return false;
     }
@@ -247,6 +251,7 @@ export default function PranabRoyMentorClient() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'logout' }),
       });
+      setSection('');
       setDashboard(null);
       setMentorContactForm(emptyContact);
       setMentorContactEditing(false);
@@ -299,7 +304,15 @@ export default function PranabRoyMentorClient() {
               </div>
             </div>
 
-            <section className="rounded-3xl border border-[#D5C5AA] bg-[#F9F4EA] p-5 md:p-6">
+            {section ? <button type="button" className="btn-secondary" onClick={() => setSection('')}>Back to mentor options</button> : (
+              <div className="grid gap-4">
+                {[['upload', 'Upload a painting'], ['paintings', 'Collective paintings'], ['payouts', 'Mentor payouts'], ['settings', 'Mentor & order email settings']].map(([key, label]) => (
+                  <button type="button" key={key} className="house-action" onClick={() => setSection(key)}>{label}</button>
+                ))}
+              </div>
+            )}
+            {section === 'upload' && <MentorPaintingUpload names={dashboard.artist_names} onSaved={refreshDashboardOnly} />}
+            {section === 'settings' && <section className="rounded-3xl border border-[#D5C5AA] bg-[#F9F4EA] p-5 md:p-6">
               <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
                 <div>
                   <p className="eyebrow">Private mentor coordination · Kolkata</p>
@@ -391,9 +404,9 @@ export default function PranabRoyMentorClient() {
                   </div>
                 </form>
               )}
-            </section>
+            </section>}
 
-            <section>
+            {section === 'payouts' && <section>
               <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
                 <div>
                   <h2 className="font-display text-3xl">Your 15% share</h2>
@@ -435,9 +448,9 @@ export default function PranabRoyMentorClient() {
                 </table>
                 {!dashboard.payouts?.length && <p className="p-6 text-center text-sm text-muted">No Art O Adda mentor share entries have been recorded yet.</p>}
               </div>
-            </section>
+            </section>}
 
-            <section>
+            {section === 'paintings' && <section>
               <div className="mb-4"><p className="eyebrow">Collective catalogue · original works</p><h2 className="mt-1 font-display text-3xl">All Art O Adda Paintings</h2><p className="mt-1 text-xs text-muted">Review contributing artists, remaining inventory, listing status and original artwork details. Sold works remain visible for records.</p></div>
               <SegmentedToggle
                 className="mb-4"
@@ -476,7 +489,7 @@ export default function PranabRoyMentorClient() {
                 })}
               </div>
               {!filteredPaintings.length && <p className="rounded-2xl border border-dashed border-[#D5C5AA] p-8 text-center text-sm text-muted">No paintings match this filter.</p>}
-            </section>
+            </section>}
             <p className="text-center text-[9px] uppercase tracking-[.18em] text-muted">Private mentor workspace · Artiste™ — The Indian Art House</p>
           </div>
         )}

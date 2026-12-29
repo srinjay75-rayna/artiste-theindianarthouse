@@ -1,3 +1,4 @@
+import { isArtOAddaSessionRequest } from '@/lib/art-o-adda-session';
 import { NextResponse } from 'next/server';
 import crypto from 'node:crypto';
 import { requireServiceRole } from '@/lib/supabase';
@@ -294,7 +295,8 @@ async function createArtistDraft(
   user,
   payload,
   email,
-  creatorRole
+  creatorRole,
+  collectiveSignup
 ) {
   const artistName = String(
     payload.artist_name ||
@@ -306,6 +308,14 @@ async function createArtistDraft(
 
   const phoneDigits = normaliseIndianPhone(payload.phone || '');
   const phone = /^[6-9]\d{9}$/.test(phoneDigits) ? `+91${phoneDigits}` : '';
+
+  if (creatorRole === 'Painter' && collectiveSignup) {
+    const claim = await supabase.rpc('claim_mentor_artist', {
+      p_name: artistName, p_email: email.toLowerCase(), p_user: user.id, p_phone: phone,
+    });
+    if (claim.error) throw claim.error;
+    if (claim.data) return;
+  }
 
   const { error } = await supabase
     .from('artists')
@@ -672,7 +682,8 @@ export async function POST(request) {
           user,
           payload,
           email,
-          activeCreatorRole
+          activeCreatorRole,
+          isArtOAddaSessionRequest(request)
         );
       }
 
