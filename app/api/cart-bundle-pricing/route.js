@@ -10,6 +10,15 @@ import { calculateMasterGradationPrice, sanitiseMasterGradationMatrix, resolveMa
 import { validatePaintingPresentationOptions } from '@/lib/artist-presentation';
 import { ART_O_ADDA_NAME, artOAddaOptionPrice, artOAddaSizeKey, internationalExportPrice } from '@/lib/art-o-adda';
 
+import { loadHostOffer, priceHostOffer } from '@/lib/host-offers';
+import { inclusiveCheckoutConfig } from '@/lib/inclusive-checkout-config';
+import { priceInclusiveUnit } from '@/lib/inclusive-domestic-quote';
+import { groupPaintingsByPickup } from '@/lib/shiprocket';
+import { calculatePainterShipmentParcel, calculatePhotographyShipmentParcel } from '@/lib/shipping-parcel-resolution';
+import { fitPhotographWithinSizeCap } from '@/lib/photography-ratio';
+import { photographyPartnerForGrade } from '@/lib/photography-partners';
+import { expandArtOAddaDimensions } from '@/lib/art-o-adda';
+
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
@@ -27,7 +36,13 @@ export async function GET() {
     const offers = (data || [])
       .filter((rule) => isBundleRuleActive(rule, now))
       .map(serializeActiveBundleOffer);
-    return NextResponse.json({ offers, server_time: now.toISOString() }, { headers: { 'Cache-Control': 'no-store, max-age=0' } });
+    let hostOffers = [];
+    if (inclusiveCheckoutConfig().active) {
+      const result = await supabase.from('host_collaborative_offers').select('id,name').eq('enabled', true);
+      if (result.error) throw result.error;
+      hostOffers = result.data;
+    }
+    return NextResponse.json({ offers, hostOffers, server_time: now.toISOString() }, { headers: { 'Cache-Control': 'no-store, max-age=0' } });
   } catch (error) {
     console.error('Public bundle offer load failed:', error.message);
     return NextResponse.json({ offers: [], error: 'Current curatorial offers are temporarily unavailable.' }, { status: 200, headers: { 'Cache-Control': 'no-store, max-age=0' } });
@@ -44,10 +59,12 @@ export async function POST(request) {
     }
     const requestMap = new Map(requested.map((item) => [String(item.paintingId || item.id || '').trim(), item]));
     const isInternational = String(body.destinationCountry || 'IN').trim().toUpperCase() !== 'IN';
+    const config = inclusiveCheckoutConfig();
+    if (config.active && isInternational) return NextResponse.json({ quoteRequired: true, error: 'Request a custom delivered quote before payment.' }, { status: 409 });
     const unframedPhotoFormats = new Set(['', 'only_print', 'gallery_wrap', 'rolled', 'unframed', 'unframed_rolled']);
     const supabase = requireServiceRole();
     const [{ data: paintings, error: paintingsError }, { data: global, error: globalError }, { data: bundles, error: bundlesError }] = await Promise.all([
-      supabase.from('paintings').select('id,title,price,is_approved,is_sold,stock_quantity,artist_id,category,artist_fee_grade_1,grade_1_artist_fee,host_profit_markup_pct,presentation_options,framed_status,delivery_format,delivery_format_other').in('id', ids),
+      supabase.from('paintings').select('id,title,price,is_approved,is_sold,stock_quantity,artist_id,category,artist_fee_grade_1,grade_1_artist_fee,host_profit_markup_pct,presentation_options,framed_status,delivery_format,delivery_format_other,dimensions,artwork_width_in,artwork_height_in,artwork_width_cm,artwork_height_cm,weight_kg,length_cm,breadth_cm,height_cm,photo_aspect_ratio').in('id', ids),
       supabase.from('photography_global_settings').select('*').eq('id', 1).maybeSingle(),
       supabase.from('curated_bundle_discounts').select('*').eq('enabled', true),
     ]);
@@ -58,7 +75,7 @@ export async function POST(request) {
 
     const artistIds = [...new Set(paintings.map((painting) => painting.artist_id).filter(Boolean))];
     const [{ data: artists, error: artistsError }, { data: photoSettings, error: photoSettingsError }, { data: paintingSettings, error: paintingSettingsError }] = await Promise.all([
-      artistIds.length ? supabase.from('artists').select('id,creator_role,is_approved,grade_1_artist_fee,experience_years_15_plus,commission_rate,is_founding_artist,organization_name').in('id', artistIds) : Promise.resolve({ data: [], error: null }),
+      artistIds.length ? supabase.from('artists').select('id,creator_role,is_approved,grade_1_artist_fee,experience_years_15_plus,commission_rate,is_founding_artist,organization_name,organization_commission_rate,pickup_pincode,pickup_location').in('id', artistIds) : Promise.resolve({ data: [], error: null }),
       supabase.from('photography_artwork_settings').select('*').in('painting_id', ids),
       supabase.from('painting_discount_settings').select('*').in('painting_id', ids),
     ]);
@@ -137,24 +154,65 @@ export async function POST(request) {
     const now = new Date();
     const activeBundleRules = (bundles || []).filter((rule) => isBundleRuleActive(rule, now));
     const bundleProgress = getBundleOfferProgress(enriched, activeBundleRules, now);
-    let priced = applyCuratedBundleDiscounts(enriched, activeBundleRules, now, { enforceBundleOnly: false });
+    const hostOffer = config.active ? await loadHostOffer(supabase, body.offerId) : null;
+    let priced = applyCuratedBundleDiscounts(enriched, activeBundleRules, now, { enforceBundleOnly: false, hostOffer });
     let couponSummary = null;
     const couponCode = String(body.coupon_code || '').trim().toUpperCase();
     if (couponCode) {
       const { data: coupon, error: couponError } = await supabase.from('host_coupon_codes').select('*').ilike('code', couponCode).maybeSingle();
       if (couponError) throw couponError;
       if (!coupon) throw new Error('This coupon code was not recognised.');
-      const applied = applyHostCoupon(priced, coupon, now);
+      const applied = applyHostCoupon(priced, coupon, now, hostOffer);
       priced = applied.items;
       couponSummary = { code: applied.code, discount_amount: money(applied.discount), eligible_count: applied.eligible_count, discount_percent: Number(coupon.discount_percent || 0) };
     }
+    const offerItems = [];
+    const offerParcels = [];
     const result = {};
     let subtotal = 0;
     for (const item of priced) {
       const isPainting = item.category !== 'Photography' && item.creator_role !== 'Photographer';
       const artworkPrice = money(item.price);
       const packingCharge = isPainting ? money(item.presentation_options?.self_packing_cost || 0) : 0;
-      const finalPrice = money(artworkPrice + packingCharge);
+      let finalPrice = money(artworkPrice + packingCharge);
+      if (config.active) {
+        const selection = requestMap.get(item.id);
+        const work = { ...item, price: finalPrice, artwork_price_excluding_packing: artworkPrice, self_packing_cost: packingCharge,
+          pickup_pincode: artistMap.get(item.artist_id)?.pickup_pincode };
+        if (isPainting) {
+          if (item.art_o_adda_presentation_key) {
+            const dimensions = expandArtOAddaDimensions(item, item.art_o_adda_presentation_key);
+            Object.assign(work, { framed_status: dimensions.framed_status, delivery_format: dimensions.delivery_format,
+              framed_outer_width_in: dimensions.framedOuterWidthIn, framed_outer_height_in: dimensions.framedOuterHeightIn });
+            if (item.presentation_options?.pickup_origin === 'art_o_adda_studio') work.pickup_pincode = global.art_o_adda_studio_pickup?.pincode;
+          }
+          Object.assign(work, calculatePainterShipmentParcel(work));
+        } else {
+          const grade = photographyGrade(selection.edition_grade);
+          if (grade.grade === 5 || !selection.photography_substrate_key) throw new Error('Delivered price on request');
+          const variant = resolveMasterSizeVariant({ matrix: sanitiseMasterGradationMatrix(global.photography_master_gradation_matrix),
+            substrateKey: selection.photography_substrate_key, sizeKey: selection.edition_size_option, exactSizeLabel: selection.edition_size, grade: grade.grade });
+          const fitted = fitPhotographWithinSizeCap(item.photo_aspect_ratio, variant.width, variant.height) || variant;
+          const parcel = calculatePhotographyShipmentParcel({ grade, widthIn: fitted.width, heightIn: fitted.height,
+            presentationFormat: selection.photography_presentation_format, substrateKey: selection.photography_substrate_key });
+          Object.assign(work, parcel, { weight_kg: parcel.weight, print_lab_managed: true, edition_grade: grade.grade,
+            photography_presentation_format: selection.photography_presentation_format, edition_size_option: selection.edition_size_option,
+            pickup_pincode: photographyPartnerForGrade(global, grade.grade).pincode });
+        }
+        const parcel = groupPaintingsByPickup([work])[0].package;
+        const unit = await priceInclusiveUnit(supabase, work, parcel, config.feeRate);
+        if (!unit) throw new Error('Delivered price on request');
+        finalPrice = unit.price.customer_total;
+        if (hostOffer) {
+          const artist = artistMap.get(item.artist_id);
+          const quantity = Number(selection.quantity ?? 1);
+          if (!Number.isSafeInteger(quantity) || quantity < 1 || quantity > 20 || quantity > Number(item.stock_quantity)) throw new Error('Offer quantity unavailable.');
+          offerItems.push({ ...work, quantity, pickup_location: work.print_lab_managed ? 'print_lab' : artist.pickup_location,
+            commission_rate: artist.organization_name === ART_O_ADDA_NAME ? .30 : artist.commission_rate,
+            organization_commission_rate: artist.organization_name === ART_O_ADDA_NAME ? .15 : 0, is_founding_artist: artist.is_founding_artist });
+          for (let i = 0; i < quantity; i++) offerParcels.push({ work_id: item.id, allowance_rupees: unit.allowance.allowance });
+        }
+      }
       const originalArtworkPrice = isPainting
         ? Number(item.paintingPricing?.original_price ?? item.paintingPricing?.collector_price ?? item.price)
         : Number(item.photographyPricing?.original_collector_price ?? item.photographyPricing?.collector_price ?? item.price);
@@ -178,9 +236,17 @@ export async function POST(request) {
         framed_status: item.framed_status || '',
         delivery_format: item.delivery_format || '',
       };
-      subtotal += finalPrice;
+      subtotal += finalPrice * (config.active ? Number(requestMap.get(item.id)?.quantity ?? 1) : 1);
     }
-    return NextResponse.json({ items: result, subtotal: money(subtotal), coupon: couponSummary, active_bundle_offers: activeBundleRules.map(serializeActiveBundleOffer), bundle_progress: bundleProgress }, { headers: { 'Cache-Control': 'no-store, max-age=0' } });
+    if (hostOffer) {
+      const quote = priceHostOffer(hostOffer, offerItems, offerParcels, config.feeRate);
+      subtotal = quote.captured_sale;
+      for (const allocation of quote.allocations) {
+        result[allocation.work_id].price = allocation.gross_allocation;
+        result[allocation.work_id].total_mrp = allocation.gross_allocation;
+      }
+    }
+    return NextResponse.json({ shipping_included: config.active, items: result, subtotal: money(subtotal), coupon: couponSummary, active_bundle_offers: activeBundleRules.map(serializeActiveBundleOffer), bundle_progress: bundleProgress }, { headers: { 'Cache-Control': 'no-store, max-age=0' } });
   } catch (error) {
     return NextResponse.json({ error: error.message || 'Could not calculate current cart offers.' }, { status: 400, headers: { 'Cache-Control': 'no-store, max-age=0' } });
   }

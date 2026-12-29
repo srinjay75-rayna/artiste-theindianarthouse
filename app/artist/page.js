@@ -387,6 +387,8 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '', mentorUpload 
   const [session, setSession] = useState(null);
   const [authLoading, setAuthLoading] = useState(true);
   const [profileChecking, setProfileChecking] = useState(false);
+  const [offerReviews, setOfferReviews] = useState([]);
+  const [offerFeedback, setOfferFeedback] = useState('');
   const [artist, setArtist] = useState(null);
   const photographerStudio = artist?.creator_role === 'Photographer';
   const isArtOAdda = !photographerStudio && (isEmbeddedArtOAdda || isArtOAddaArtist(artist));
@@ -1414,6 +1416,7 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '', mentorUpload 
           ...framedOuterDimensions,
           frame_margin_in: form.frame_margin_in || '2',
           frame_border_in: form.frame_border_in || '1',
+          delivered_price_on_request: form.delivered_price_on_request === true,
           self_packing_cost: Number(form.self_packing_cost || 0),
           ...(isArtOAdda ? { pickup_origin: form.pickup_origin === 'art_o_adda_studio' ? 'art_o_adda_studio' : 'artist_personal' } : {}),
           packaging_method: form.packaging_method || getDefaultPainterPackagingMethod({ framedStatus: form.framed_status, deliveryFormat: form.delivery_format }),
@@ -1691,6 +1694,7 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '', mentorUpload 
       length_cm: painting.length_cm == null ? '' : String(painting.length_cm),
       breadth_cm: painting.breadth_cm == null ? '' : String(painting.breadth_cm),
       height_cm: painting.height_cm == null ? '' : String(painting.height_cm),
+      delivered_price_on_request: painting.presentation_options?.delivered_price_on_request === true,
       self_packing_cost: String(painting.presentation_options?.self_packing_cost ?? 0),
       stock_quantity: String(painting.stock_quantity ?? (painting.is_sold ? 0 : 1)),
       price: String(painting.price || ''),
@@ -1971,6 +1975,7 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '', mentorUpload 
           />
         </label>
 
+        <label className="text-sm"><input type="checkbox" checked={!!form.delivered_price_on_request} onChange={event => setForm(current => ({ ...current, delivered_price_on_request: event.target.checked }))}/> Oversized or museum-grade work requiring a custom delivered quote</label>
         {/* LISTING PRICE */}
         <EarningsEstimate creator={saleCreator} packing={previewSelfPackingCost} price={previewArtworkPrice} framed={form.presentation_mode === 'both' ? form.framed_price : 0} />
         <div id="listing-price" className="step-anchor" aria-hidden="true" />
@@ -2316,6 +2321,20 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '', mentorUpload 
           </a>
         </div>
 
+        {artist && !mentorUpload && <section className="mb-4">
+          <button type="button" className="btn-secondary" onClick={async () => {
+            try { const data = await api('/api/artist/offers'); setOfferReviews(data.offers); setOfferFeedback(data.offers.length ? '' : 'No offers for your works.'); }
+            catch (error) { setOfferFeedback(error.message); }
+          }}>Review promotional payouts</button>
+          {offerReviews.map(offer => <div key={offer.id} className="mt-3 rounded-xl border p-3">
+            <b>{offer.name}</b><p>{offer.terms} ? {offer.titles.join(', ')} ? {offer.stacking ? 'Stacking allowed' : 'Single offer'}</p>
+            <p>Guaranteed minimum artwork payout per unit INR {offer.minimum}. Approved self-packing is paid separately.</p>
+            <button type="button" className="underline" onClick={async () => {
+              try { await api('/api/artist/offers', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...offer, accept: true }) }); setOfferFeedback('Accepted ' + offer.name); }
+              catch (error) { setOfferFeedback(error.message); }
+            }}>Accept these terms</button>
+          </div>)}<p role="status">{offerFeedback}</p>
+        </section>}
         {isEmbeddedArtOAdda && (
           <p className="mb-3 text-[10px] font-bold uppercase tracking-[.16em] text-[#9A6B2F]">
             Presented by Art O Adda, Kolkata · Founder &amp; Mentor: Sri Pranab Roy
@@ -3030,6 +3049,7 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '', mentorUpload 
                                           <label className="label">Height (in)<input className="field mt-1" type="number" min="0.2" max="118.11" step="0.01" value={paintingEditForm.manual_packed_height_in || ''} onChange={(event) => setPaintingEditForm((current) => ({ ...current, manual_packed_height_in: event.target.value }))} placeholder="in"/></label>
                                         </div>
                                       </div>
+                                      <label className="text-sm"><input type="checkbox" checked={!!paintingEditForm.delivered_price_on_request} onChange={event => setPaintingEditForm(current => ({ ...current, delivered_price_on_request: event.target.checked }))}/> Custom delivered quote required</label>
                                       {(() => { try { const previewFramedStatus = paintingEditForm.framed_status === 'Framed' ? 'Framed' : 'Unframed'; const framedOuterDimensions = resolveFramedOuterDimensions(paintingEditForm); const parcel = calculatePainterParcel({ artworkWidthIn: paintingEditForm.artwork_width_in, artworkHeightIn: paintingEditForm.artwork_height_in, framedStatus: previewFramedStatus, outerFramedWidthIn: framedOuterDimensions.framed_outer_width_in, outerFramedHeightIn: framedOuterDimensions.framed_outer_height_in, packagingMethod: previewFramedStatus === 'Framed' ? 'reinforced_framed_box' : paintingEditForm.packaging_method, packagingDepthIn: previewFramedStatus === 'Framed' ? 2.2 : paintingEditForm.packaging_depth_in, manualPackedWeightKg: paintingEditForm.manual_packed_weight_kg, legacyPackedWeightKg: paintingEditForm.legacy_packed_weight_kg, manualPackedDimensionsCm: { length_cm: inchesAsCentimetres(paintingEditForm.manual_packed_length_in), breadth_cm: inchesAsCentimetres(paintingEditForm.manual_packed_breadth_in), height_cm: inchesAsCentimetres(paintingEditForm.manual_packed_height_in) } }); return <div className="mt-2 rounded-lg border border-[#B88746]/45 bg-white p-2 text-xs leading-5"><b>Calculated packed parcel:</b> {centimetresAsInches(parcel.length_cm)} × {centimetresAsInches(parcel.breadth_cm)} × {centimetresAsInches(parcel.height_cm)} in · Dimensional estimate {parcel.volumetric_weight_kg.toFixed(3)} kg · Shiprocket gross-weight input {parcel.weight_kg.toFixed(3)} kg · Indicative billable {parcel.billable_weight_kg.toFixed(3)} kg</div>; } catch (error) { return <p className="mt-2 text-xs text-muted">Enter valid artwork dimensions and packaging details to preview the courier parcel. {error.message}</p>; } })()}<small className="mt-2 block text-[11px] leading-5 text-muted">For an exact packed parcel, enter the measured gross weight and all three outside dimensions of the sealed carton. Dimensions are shown in inches throughout the Artist Studio. Artiste converts them automatically for the courier service; the live courier quote is authoritative because carrier-specific dimensional and chargeable-weight rules can vary.</small>
                                     </section>}
                                     {artist?.creator_role !== 'Photographer' && <>

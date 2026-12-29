@@ -3,6 +3,7 @@ import crypto from 'node:crypto';
 import { requireServiceRole } from '@/lib/supabase';
 import { getUserFromRequest } from '@/lib/auth-server';
 import { processCapturedOrder } from '@/lib/order-processing';
+import { verifyInclusiveOrderSnapshot } from '@/lib/inclusive-order-snapshot';
 
 export const runtime = 'nodejs';
 
@@ -51,6 +52,7 @@ export async function POST(request) {
     if (['Payment conflict', 'Cancelled', 'Setup failed'].includes(order.status)) return NextResponse.json({ error: 'This order needs manual review. Please contact Artiste™ with your payment ID.' }, { status: 409 });
     if (order.razorpay_payment_id && order.razorpay_payment_id !== paymentId) return NextResponse.json({ error: 'A different payment has already been recorded for this order.' }, { status: 409 });
 
+    if (order.shipping_included === true) await verifyInclusiveOrderSnapshot(supabase, order);
     // Razorpay settles artwork, courier delivery and separately listed insured studio packing.
     const artworkAmount = Number(order.artwork_price || 0);
     const courierShipping = Number(order.shipping_amount ?? order.shipping_price ?? 0);

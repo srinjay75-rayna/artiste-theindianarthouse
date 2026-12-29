@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import crypto from 'node:crypto';
 import { requireServiceRole } from '@/lib/supabase';
 import { processCapturedOrder } from '@/lib/order-processing';
+import { verifyInclusiveOrderSnapshot } from '@/lib/inclusive-order-snapshot';
 
 export const runtime = 'nodejs';
 
@@ -34,6 +35,8 @@ export async function POST(request) {
       return NextResponse.json({ error: 'Captured payment amount or currency does not match the Artiste™ order.' }, { status: 409 });
     }
     if (order.razorpay_payment_id && order.razorpay_payment_id !== payment.id) return NextResponse.json({ error: 'A different payment has already been recorded for this order.' }, { status: 409 });
+
+    if (order.shipping_included === true) await verifyInclusiveOrderSnapshot(supabase, order);
 
     const result = await processCapturedOrder({ order, paymentId: payment.id });
     if (result.needsManualReview) return NextResponse.json({ received: true, needsManualReview: true });

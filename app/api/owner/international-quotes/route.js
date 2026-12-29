@@ -1,0 +1,34 @@
+import { NextResponse } from 'next/server';
+import { isAdminRequest } from '@/lib/admin-auth';
+import { requireServiceRole } from '@/lib/supabase';
+import { prepareInternationalDeliveredQuote } from '@/lib/international-delivered-quote.mjs';
+
+const reply = (body, status = 200) => NextResponse.json(body, { status, headers: { 'Cache-Control': 'private, no-store' } });
+
+export async function GET(request) {
+  if (!(await isAdminRequest(request))) return reply({ error: 'Host authentication required.' }, 401);
+  const { data, error } = await requireServiceRole().from('international_delivered_quotes')
+    .select('*').in('status', ['draft','approved','accepted']).order('created_at', { ascending: false });
+  return error ? reply({ error: error.message }, 500) : reply({ quotes: data });
+}
+
+export async function POST(request) {
+  if (!(await isAdminRequest(request))) return reply({ error: 'Host authentication required.' }, 401);
+  try {
+    const body = await request.json();
+    const db = requireServiceRole();
+    const { data: draft, error } = await db.from('international_delivered_quotes').select('*').eq('id', body.id).eq('status', 'draft').single();
+    if (error) throw error;
+    const selections = draft.selections.map(selection => selection.paintingId).sort();
+    const reviewed = body.works.map(work => work.id).sort();
+    if (JSON.stringify(selections) !== JSON.stringify(reviewed)) throw new Error('Review every requested work.');
+    const price = prepareInternationalDeliveredQuote({ ...body, destination: draft.destination, now: new Date() });
+    const row = { measured_parcels: body.parcels, carrier_evidence: body.parcels.map(parcel => parcel.carrierQuoteId),
+      customs_classification: body.works.map(work => ({ id: work.id, classification: work.customsClassification })),
+      customer_total_rupees: price.customer_total, cost_allocation: { ...price, works: body.works, fee_rate: body.gatewayFeeRate },
+      expires_at: price.expires_at, status: 'approved' };
+    const result = await db.from('international_delivered_quotes').update(row).eq('id', draft.id).eq('status','draft').select('id,status').single();
+    if (result.error) throw result.error;
+    return reply({ quote: result.data });
+  } catch (error) { return reply({ error: error.message }, 400); }
+}

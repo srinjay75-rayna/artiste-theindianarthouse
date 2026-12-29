@@ -1,3 +1,4 @@
+import { inclusiveCheckoutConfig } from '@/lib/inclusive-checkout-config';
 import Link from 'next/link';
 import { ArrowLeft, Clock3, PackageCheck, ShieldCheck, Truck } from 'lucide-react';
 
@@ -30,6 +31,11 @@ const policies = [
 ];
 
 export default function ShippingReturnsPage() {
+  const inclusive = inclusiveCheckoutConfig().active;
+  const displayedPolicies = inclusive ? policies.map(policy => policy.icon === Truck ? {
+    ...policy, title: 'Insured dispatch within 72 hours',
+    body: 'Free Insured Shipping Included applies to eligible Indian deliveries. We verify the PIN at checkout. Oversized and museum-grade works receive a custom delivered quote. International quotes use measured parcels and insured carrier rates. Under DAP, the recipient pays destination import duties and taxes. Couriered frames require acrylic glazing.',
+  } : policy) : policies;
   return (
     <main className="paper-grain min-h-screen px-5 py-12 md:px-10 md:py-16">
       <div className="mx-auto max-w-5xl">
@@ -38,7 +44,7 @@ export default function ShippingReturnsPage() {
         <h1 className="mt-3 max-w-4xl font-display text-4xl leading-tight md:text-6xl">Shipping, Cancellation &amp; Returns Policy</h1>
         <p className="mt-5 max-w-3xl text-sm leading-7 text-muted">Please read these terms before placing an order. The cancellation option is available only before packing or production begins. The order status in Account → My Orders shows when that window has closed.</p>
         <div className="mt-9 grid gap-4">
-          {policies.map(({ icon: Icon, title, body }, index) => (
+          {displayedPolicies.map(({ icon: Icon, title, body }, index) => (
             <section key={title} className="rounded-2xl border border-[#D5C5AA] bg-[#F9F4EA] p-6 md:p-7">
               <div className="flex items-start gap-4">
                 <span className="mt-1 rounded-full border border-[#D5C5AA] bg-white/70 p-3 text-clay"><Icon size={20}/></span>

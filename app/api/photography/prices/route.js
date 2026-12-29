@@ -3,7 +3,15 @@ import { requireServiceRole } from '@/lib/supabase';
 import { calculatePhotographyPricing, calculatePhotographySizePricing, calculateSovereignPhotographyPricing, validateGradeOneArtistFee } from '@/lib/pricingEngine';
 import { PHOTOGRAPHY_SIZE_OPTIONS } from '@/lib/photography-pricing';
 import { GRADE_II_FRAME_FINISHES, GRADE_IV_FRAME_FINISHES } from '@/lib/photography-pricing';
-import { publicMasterGradationCatalogue, publicFrameCatalogue } from '@/lib/photography-master-gradation';
+import { photographyGrade } from '@/lib/photography-pricing';
+import { inclusiveCheckoutConfig } from '@/lib/inclusive-checkout-config';
+import { inclusiveUnitFromAllowance } from '@/lib/inclusive-domestic-quote';
+import { chooseDomesticAllowance } from '@/lib/domestic-delivery-allowance';
+import { photographyPartnerForGrade } from '@/lib/photography-partners';
+import { fitPhotographWithinSizeCap } from '@/lib/photography-ratio';
+import { calculatePhotographyShipmentParcel } from '@/lib/shipping-parcel-resolution';
+import { groupPaintingsByPickup } from '@/lib/shiprocket';
+import { resolveMasterSizeVariant, sanitiseMasterGradationMatrix, publicMasterGradationCatalogue, publicFrameCatalogue } from '@/lib/photography-master-gradation';
 import { cleanPublicArtworkCopy } from '@/lib/public-copy';
 import {
   applyConfiguredPhotographyRetail,
@@ -72,6 +80,28 @@ export async function GET(request) {
       discountPercent: discountActive ? discount.percent : 0,
       hostProfitMarkupPercent: painting.host_profit_markup_pct,
     });
+    const config = inclusiveCheckoutConfig();
+    if (config.active) {
+      const pickupPincode = photographyPartnerForGrade(commerce.global, 1).pincode;
+      const { data: rows, error } = await supabase.from('domestic_delivery_allowances').select('*')
+        .eq('enabled', true).eq('pickup_pincode', pickupPincode);
+      if (error) throw error;
+      const matrix = sanitiseMasterGradationMatrix(commerce.global.photography_master_gradation_matrix);
+      for (const substrate of masterMatrix) for (const size of substrate.sizes) for (const format of size.formats) {
+        if (!format.available) continue;
+        format.delivered_prices = {};
+        for (const label of size.variants) {
+          const variant = resolveMasterSizeVariant({ matrix, substrateKey: substrate.key, sizeKey: size.key, exactSizeLabel: label, grade: substrate.grade });
+          const fitted = fitPhotographWithinSizeCap(painting.photo_aspect_ratio, variant.width, variant.height) || variant;
+          const box = calculatePhotographyShipmentParcel({ grade: photographyGrade(substrate.grade), widthIn: fitted.width, heightIn: fitted.height, presentationFormat: format.key, substrateKey: substrate.key });
+          const item = { ...box, weight_kg: box.weight, pickup_pincode: pickupPincode, print_lab_managed: true,
+            edition_grade: substrate.grade, price: format.collector_price, artwork_price_excluding_packing: format.collector_price };
+          const parcel = groupPaintingsByPickup([item])[0].package;
+          const allowance = chooseDomesticAllowance(rows, { pickupPincode, presentationKey: 'photo:' + substrate.grade + ':' + size.key + ':' + format.key, parcel });
+          format.delivered_prices[label] = inclusiveUnitFromAllowance(item, parcel, config.feeRate, allowance)?.price.customer_total ?? null;
+        }
+      }
+    }
     const safeMasterMatrix = masterMatrix.map((row) => ({ ...row, name: cleanPublicArtworkCopy(row.name), specs: cleanPublicArtworkCopy(row.specs), framing_specs: cleanPublicArtworkCopy(row.framing_specs), description: cleanPublicArtworkCopy(row.description) }));
     const cleanPublicConfig = (value) => {
       if (typeof value === 'string') return cleanPublicArtworkCopy(value);
@@ -115,6 +145,7 @@ export async function GET(request) {
       ? commerce.global.grade_5_frame_finishes.filter((item) => item && /^[a-z0-9_-]{1,60}$/i.test(String(item.id || '')) && String(item.name || '').trim() && /^#[0-9a-f]{6}$/i.test(String(item.color || ''))).map((item) => ({ id: String(item.id), name: cleanPublicArtworkCopy(String(item.name).slice(0, 80)), color: String(item.color), ...( /^#[0-9a-f]{6}$/i.test(String(item.innerLip || '')) ? { innerLip: String(item.innerLip) } : {}) }))
       : [];
     return NextResponse.json({
+      shipping_included: config.active,
       prices,
       original_image_url: originalImageUrl,
       photo_aspect_ratio: String(painting.photo_aspect_ratio || ''),

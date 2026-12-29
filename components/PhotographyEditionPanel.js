@@ -108,7 +108,9 @@ export default function PhotographyEditionPanel({ painting, onAdd, onBuy, onWish
   const frameCategory = isCanvasFloatingPresentation ? 'floating_canvas' : 'standard';
   const visibleFrames = needsFrame ? (frames[frameCategory] || []) : [];
   const selectedFrame = visibleFrames.find((row) => row.id === selectedFrameId) || null;
-  const currentPrice = selectionReady ? format : null;
+  const delivered = format?.delivered_prices;
+  const onRequest = selectionReady && delivered && delivered[effectiveVariant] == null;
+  const currentPrice = selectionReady && !onRequest ? (delivered ? { ...format, collector_price: delivered[effectiveVariant], discount_active: false } : format) : null;
   const edition = editionCounts[Number(substrate?.grade)] || {};
   const editionLimit = Number(edition.limit || 0);
   const soldCount = Number(edition.sold || 0);
@@ -148,7 +150,7 @@ export default function PhotographyEditionPanel({ painting, onAdd, onBuy, onWish
   const frameRequired = needsFrame;
   const frameReady = !frameRequired || Boolean(selectedFrame);
   const soldOut = remaining === 0;
-  const selectedPrice = currentPrice ? money(currentPrice.collector_price) : 'Price unavailable';
+  const selectedPrice = onRequest ? 'Delivered price on request' : currentPrice ? money(currentPrice.collector_price) : 'Price unavailable';
 
   const framingText = useMemo(() => {
     if (!substrate) return '';
@@ -503,7 +505,7 @@ export default function PhotographyEditionPanel({ painting, onAdd, onBuy, onWish
               <div className="mt-3 flex flex-wrap items-end justify-between gap-2 border-t border-[#E6D9C7] pt-3">
                 <div>
                   <span className="text-[9px] font-bold uppercase tracking-wider text-muted">
-                    Collector price
+                    {delivered ? 'Free Insured Shipping Included' : 'Collector price'}
                   </span>
                   {currentPrice?.discount_active && (
                     <del className="ml-2 text-xs text-muted">
@@ -525,7 +527,7 @@ export default function PhotographyEditionPanel({ painting, onAdd, onBuy, onWish
               </div>
 
               <p className="mt-3 text-[10px] leading-5 text-muted">
-                {framingText} All substrates receive Artiste™'s center gold-sealed Certificate of Authenticity and white cotton art-handling gloves. Shipping is quoted separately.
+                {framingText} All substrates receive Artiste™'s center gold-sealed Certificate of Authenticity and white cotton art-handling gloves. {delivered ? (onRequest ? 'Request a delivered quote for this presentation.' : 'Insured shipping is included.') : 'Shipping is quoted separately.'}
               </p>
             </section>
 

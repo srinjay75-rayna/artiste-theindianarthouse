@@ -19,6 +19,11 @@ import { findCheckoutTotalMismatch } from '@/lib/checkout-totals';
 import { loadPhotographyEditionAvailability, photographyEditionIsUnavailable } from '@/lib/photography-edition-availability';
 import { ART_O_ADDA_NAME, ART_O_ADDA_OWNER, ART_O_ADDA_PRESENTATIONS, artOAddaOptionPrice, expandArtOAddaDimensions, internationalExportPrice, internationalShippingRate, artOAddaSizeKey } from '@/lib/art-o-adda';
 import { registerArtOAddaStudioPickup } from '@/lib/art-o-adda-pickup';
+import { freezeParcelAccounts } from '@/lib/inclusive-refund.mjs';
+import { allocateProRata } from '@/lib/inclusive-order-economics.mjs';
+import { loadHostOffer, priceHostOffer } from '@/lib/host-offers';
+import { quoteInclusiveDomestic } from '@/lib/inclusive-domestic-quote';
+import { signCheckoutPrice, verifyCheckoutPrice } from '@/lib/checkout-pricing-signature.mjs';
 import { inclusiveCheckoutConfig } from '@/lib/inclusive-checkout-config';
 
 export const runtime = 'nodejs';
@@ -65,22 +70,34 @@ export async function POST(request) {
   try {
     const body = await request.json();
     const destinationZone = String(body.destinationCountry || 'IN').trim().toUpperCase();
-    const isInternational = destinationZone !== 'IN';
-    if (inclusiveCheckoutConfig().active && isInternational) {
-      return NextResponse.json({ error: 'International delivery requires a confirmed delivered quote before payment.', quoteRequired: true }, { status: 409 });
+    const config = inclusiveCheckoutConfig();
+    const quoteOnly = config.active && body.action === 'inclusive_quote';
+    const user = await getUserFromRequest(request, { accountType: 'customer' });
+    let deliveredQuote = null;
+    if (config.active && body.deliveredQuoteId) {
+      const result = await requireServiceRole().from('international_delivered_quotes').select('*')
+        .eq('id', body.deliveredQuoteId).eq('customer_id', user.id).eq('status', 'accepted').eq('dap_accepted', true)
+        .gt('expires_at', new Date().toISOString()).single();
+      if (result.error) throw new Error('Request or accept a current delivered quote.');
+      deliveredQuote = result.data;
+      body.items = deliveredQuote.selections;
+      body.offerId = null;
+      body.coupon_code = '';
     }
-    const internationalAddress = body.internationalAddress && typeof body.internationalAddress === 'object' ? body.internationalAddress : {};
+    const isInternational = destinationZone !== 'IN' && !deliveredQuote;
+    if (config.active && isInternational) return NextResponse.json({ error: 'Request a delivered quote before payment.', quoteRequired: true }, { status: 409 });
+    const overseas = Boolean(deliveredQuote || isInternational);
+    const internationalAddress = deliveredQuote?.destination || (body.internationalAddress && typeof body.internationalAddress === 'object' ? body.internationalAddress : {});
     const internationalPostalCode = String(internationalAddress.postalCode || '').trim();
     const internationalCountryName = String(internationalAddress.country || '').trim();
     if (isInternational && (!internationalCountryName || !String(internationalAddress.address || '').trim() || !String(internationalAddress.city || '').trim() || !internationalPostalCode || !String(internationalAddress.phone || '').trim())) {
       return NextResponse.json({ error: 'Complete the international street address, city, postal code, country and contact number.' }, { status: 400 });
     }
     if (isInternational && !internationalShippingRate(destinationZone)) return NextResponse.json({ error: 'Choose a supported international shipping zone.' }, { status: 400 });
-    if (body?.copyrightConsent !== true) {
+    if ((!quoteOnly || deliveredQuote) && body?.copyrightConsent !== true) {
       return NextResponse.json({ error: 'Accept the Collector Copyright & Personal Acquisition Consent before proceeding to Razorpay.' }, { status: 400 });
     }
     const copyrightConsentAcceptedAt = new Date().toISOString();
-    const user = await getUserFromRequest(request, { accountType: 'customer' });
     const requestedItems = Array.isArray(body.items) ? body.items : [{ paintingId: body.paintingId || '' }];
     const requestedQuantityById = new Map();
     for (const item of requestedItems) {
@@ -119,15 +136,15 @@ export async function POST(request) {
     ]);
     if (profileError) throw profileError;
     if (paintingError) throw paintingError;
-    const requestedDeliveryPincode = isInternational ? internationalPostalCode : (body.deliveryPincode === undefined ? '' : String(body.deliveryPincode || '').trim());
-    if (!isInternational && body.deliveryPincode !== undefined && !/^\d{6}$/.test(requestedDeliveryPincode)) {
+    const requestedDeliveryPincode = overseas ? internationalPostalCode : (body.deliveryPincode === undefined ? '' : String(body.deliveryPincode || '').trim());
+    if (!overseas && body.deliveryPincode !== undefined && !/^\d{6}$/.test(requestedDeliveryPincode)) {
       return NextResponse.json({ error: 'Enter a valid 6-digit delivery PIN code.' }, { status: 400 });
     }
     // The Cart Drawer may supply an order-specific delivery PIN without
     // overwriting the customer's default address saved in My Details.
     const destinationPincode = requestedDeliveryPincode || String(profile?.pincode || '').trim();
-    const internationalProfile = isInternational ? { ...(profile || {}), full_name: String(internationalAddress.fullName || profile?.full_name || ''), phone: String(internationalAddress.phone || ''), address: String(internationalAddress.address || ''), landmark: String(internationalAddress.landmark || 'N/A'), locality: String(internationalAddress.locality || internationalAddress.city || ''), city: String(internationalAddress.city || ''), state: String(internationalAddress.state || ''), pincode: destinationPincode } : profile ? { ...profile, pincode: destinationPincode } : profile;
-    const profileErrorText = validateProfile(internationalProfile, { international: isInternational });
+    const internationalProfile = overseas ? { ...(profile || {}), full_name: String(internationalAddress.fullName || profile?.full_name || ''), phone: String(internationalAddress.phone || ''), address: String(internationalAddress.address || ''), landmark: String(internationalAddress.landmark || 'N/A'), locality: String(internationalAddress.locality || internationalAddress.city || ''), city: String(internationalAddress.city || ''), state: String(internationalAddress.state || ''), pincode: destinationPincode } : profile ? { ...profile, pincode: destinationPincode } : profile;
+    const profileErrorText = validateProfile(internationalProfile, { international: overseas });
     if (profileErrorText) return NextResponse.json({ error: profileErrorText }, { status: 400 });
     if (!paintings || paintings.length !== ids.length) return NextResponse.json({ error: 'One or more artworks have already sold or are unavailable.' }, { status: 409 });
     // Resolve each work's private pickup origin from the Artist profile or migrated legacy-origin table.
@@ -406,7 +423,8 @@ export async function POST(request) {
       if (requestedQuantity > Number(painting.stock_quantity ?? 1)) throw new Error(`Only ${Number(painting.stock_quantity ?? 1)} unit(s) of “${painting.title}” remain in stock.`);
       return { ...painting, quantity: requestedQuantity, creator_role: 'Painter', artist_name: painting.artist_name || 'Artiste™ Studio', pickup_pincode: pickupPincode, pickup_location: pickupLocation, dispatchSnapshot: { artist_id: null, artist_name: 'Artiste™ Studio', pickup_contact_name: 'Artiste™ Studio', pickup_phone: process.env.PICKUP_PHONE || '', pickup_address: process.env.PICKUP_ADDRESS || '', pickup_landmark: '', pickup_locality: process.env.PICKUP_LOCALITY || '', pickup_city: process.env.PICKUP_CITY || '', pickup_state: process.env.PICKUP_STATE || '', pickup_pincode: pickupPincode, pickup_location: pickupLocation, payout_info: null } };
     }));
-    const bundleAdjusted = applyCuratedBundleDiscounts(enrichedPaintings, bundleRules || []);
+    const hostOffer = config.active ? await loadHostOffer(supabase, body.offerId) : null;
+    const bundleAdjusted = applyCuratedBundleDiscounts(enrichedPaintings, bundleRules || [], new Date(), { hostOffer });
     enrichedPaintings.splice(0, enrichedPaintings.length, ...bundleAdjusted);
     const couponCode = String(body.coupon_code || '').trim().toUpperCase();
     let couponDiscountTotal = 0;
@@ -414,7 +432,7 @@ export async function POST(request) {
       const { data: coupon, error: couponError } = await supabase.from('host_coupon_codes').select('*').ilike('code', couponCode).maybeSingle();
       if (couponError) throw couponError;
       if (!coupon) throw new Error('This coupon code was not recognised.');
-      const applied = applyHostCoupon(enrichedPaintings, coupon, new Date());
+      const applied = applyHostCoupon(enrichedPaintings, coupon, new Date(), hostOffer);
       enrichedPaintings.splice(0, enrichedPaintings.length, ...applied.items);
       couponDiscountTotal = money(applied.discount);
     }
@@ -436,8 +454,66 @@ export async function POST(request) {
       painting.price = money(painting.price + painting.self_packing_cost);
     }
 
-    const groups = groupPaintingsByPickup(enrichedPaintings);
-    const rawLiveRateGroups = isInternational
+    let inclusive = null;
+    let parcelGroups;
+    if (deliveredQuote) {
+      const costs = deliveredQuote.cost_allocation;
+      const works = costs.works;
+      const parcels = deliveredQuote.measured_parcels;
+      const byId = new Map(enrichedPaintings.map(item => [item.id, item]));
+      const shares = allocateProRata(deliveredQuote.customer_total_rupees, works.map(work => Number(work.artworkPrice) + Number(work.artistPackingPayout || 0)));
+      const lines = works.map((work, i) => {
+        const item = byId.get(work.id);
+        if (!item || Number(item.quantity || 1) !== 1 || money(item.price) !== money(Number(work.artworkPrice) + Number(work.artistPackingPayout || 0))) throw new Error('Selection price changed. Request a refreshed delivered quote.');
+        return { work_id: work.id, customer_allocation_rupees: shares[i] };
+      });
+      inclusive = { public: { customer_total: Number(deliveredQuote.customer_total_rupees) }, private: {
+        parcels: lines, artwork_amount: costs.artwork_amount, artist_packing_payout: costs.artist_packing_payout,
+        delivery_allowance: costs.insured_carrier_cost, courier_quote: costs.insured_carrier_cost,
+        gateway_provision: costs.gateway_provision, fee_rate: costs.fee_rate, host_logistics_reserve: 0 } };
+      parcelGroups = parcels.map((parcel, i) => {
+        const members = parcel.workIds.map(id => byId.get(id));
+        const origins = groupPaintingsByPickup(members);
+        if (origins.length !== 1) throw new Error('A measured parcel must have one dispatch origin.');
+        return { ...origins[0], groupKey: 'export-' + (i+1), groupIndex: i+1,
+          package: { weight: parcel.weightKg, length_cm: parcel.lengthCm, breadth_cm: parcel.breadthCm, height_cm: parcel.heightCm },
+          parcel: { courier_id: -200, courier_name: 'Insured international delivery', courier_quote_rupees: parcel.insuredCarrierCost } };
+      });
+    } else if (config.active) {
+      enrichedPaintings.sort((a, b) => a.id.localeCompare(b.id));
+      const items = enrichedPaintings.map(item => ({ ...item,
+        artwork_price_excluding_packing: money(item.price - (item.print_lab_managed ? 0 : item.self_packing_cost || 0)) }));
+      inclusive = await quoteInclusiveDomestic(supabase, items, destinationPincode, config.feeRate);
+      if (inclusive.status !== 'priced') return NextResponse.json({ error: inclusive.reason }, { status: 409 });
+      if (hostOffer) {
+        const promo = priceHostOffer(hostOffer, items, inclusive.private.parcels, config.feeRate);
+        inclusive.promotion = promo;
+        inclusive.public.customer_total = promo.captured_sale;
+        inclusive.private.gateway_provision = promo.gateway_provision;
+        for (const allocation of promo.allocations) {
+          const parcels = inclusive.private.parcels.filter(parcel => parcel.work_id === allocation.work_id);
+          const shares = allocateProRata(allocation.gross_allocation, parcels.map(() => 1));
+          parcels.forEach((parcel, index) => { parcel.customer_allocation_rupees = shares[index]; });
+        }
+      }
+      const binding = [hostOffer?.id, hostOffer?.version, user.id, destinationPincode, couponCode, config.feeRate,
+        items.map(item => [item.id, item.quantity, item.presentation_key, item.art_o_adda_presentation_key,
+          item.photographySubstrateKey, item.photographyPresentationFormat, item.photographySizeOption,
+          item.photographyFrameFinish?.id, item.art_o_adda_frame?.id, item.artwork_price_excluding_packing, item.self_packing_cost]),
+        inclusive.private.parcels.map(parcel => [parcel.work_id, parcel.allowance_id, parcel.package, parcel.pickup_pincode,
+          parcel.allowance_rupees, parcel.customer_allocation_rupees])];
+      const secret = process.env.ARTISTE_CHECKOUT_SIGNING_SECRET;
+      if (quoteOnly) return NextResponse.json({ ...inclusive.public, token: signCheckoutPrice(binding, secret) },
+        { headers: { 'Cache-Control': 'private, no-store' } });
+      if (!verifyCheckoutPrice(body.pricingToken, binding, secret)) return NextResponse.json({ error: 'Review the current delivered price before payment.', refreshRequired: true }, { status: 409 });
+      const byId = new Map(items.map(item => [item.id, item]));
+      parcelGroups = inclusive.private.parcels.map((parcel, index) => {
+        const group = groupPaintingsByPickup([{ ...byId.get(parcel.work_id), quantity: 1 }])[0];
+        return { ...group, groupIndex: index + 1, groupKey: group.groupKey + '-' + (index + 1), parcel };
+      });
+    }
+    const groups = parcelGroups || groupPaintingsByPickup(enrichedPaintings);
+    const rawLiveRateGroups = inclusive ? groups.map(group => ({ groupKey: group.groupKey, couriers: [{ courier_company_id: group.parcel.courier_id, courier_name: group.parcel.courier_name, rate: group.parcel.courier_quote_rupees }] })) : isInternational
       ? groups.map((group) => ({ groupKey: group.groupKey, artistId: group.artist_id || null, artistName: group.artist_name || 'Artist Studio', dispatchType: 'international_export', pickupPincode: '', pickupLocation: '', printLabManaged: false, itemCount: group.items.length, package: group.package, couriers: [{ courier_company_id: -200, courier_name: 'International Air Courier · DDU', rate: internationalShippingRate(destinationZone), description: 'Flat zone-based international air-courier rate; customs and import duties payable by recipient (DDU).' }] }))
       : await getCourierRatesByPickup(enrichedPaintings, destinationPincode);
     const liveRateGroups = rawLiveRateGroups.map((rateGroup, index) => {
@@ -464,7 +540,7 @@ export async function POST(request) {
           && (group.print_lab_managed || String(rateGroup.artistId || '') === String(group.artist_id || ''))
           && (!rateGroup.pickupLocation || !group.pickupLocation || String(rateGroup.pickupLocation).trim().toLowerCase() === String(group.pickupLocation).trim().toLowerCase())
         );
-      const selected = requestedSelections.find((choice) => choice.groupKey === group.groupKey)
+      const selected = inclusive ? { courierId: group.parcel.courier_id } : requestedSelections.find((choice) => choice.groupKey === group.groupKey)
         || requestedSelections.find((choice) =>
           String(choice.pickupPincode || '') === String(group.pickupPincode || '')
           && Boolean(choice.printLabManaged ?? (choice.dispatchType === 'photography')) === Boolean(group.print_lab_managed)
@@ -485,14 +561,14 @@ export async function POST(request) {
       // changed by more than ₹5. The complete fresh shipping and payable totals
       // are checked against the collector's expected totals below; differences
       // up to ₹5 are accepted, larger overall changes are safely rejected.
-      shippingAmount = money(shippingAmount + Number(courier.rate));
+      if (!inclusive) shippingAmount = money(shippingAmount + Number(courier.rate));
       const snapshot = group.items[0].dispatchSnapshot || {};
       shipmentRows.push({
         group_key: group.groupKey,
         group_index: group.groupIndex,
         artist_id: group.artist_id,
         artist_name: group.print_lab_managed ? 'Fine-Art Photography' : group.artist_name,
-        dispatch_type: isInternational ? 'international_export' : (group.print_lab_managed ? 'print_lab' : 'artist'),
+        dispatch_type: overseas ? 'international_export' : (group.print_lab_managed ? 'print_lab' : 'artist'),
         pickup_contact_name: snapshot.shiprocket_pickup_contact_name || snapshot.pickup_contact_name || '',
         pickup_phone: snapshot.shiprocket_pickup_phone || snapshot.pickup_phone || '',
         pickup_address: snapshot.shiprocket_pickup_address || snapshot.pickup_address || '',
@@ -502,7 +578,7 @@ export async function POST(request) {
         pickup_state: snapshot.shiprocket_pickup_state || snapshot.pickup_state || '',
         pickup_pincode: group.pickupPincode,
         pickup_location: group.pickupLocation,
-        pickup_instructions: isInternational ? 'International export dispatch: original unframed painting packed rolled in a heavy-duty protective tube. DDU: recipient pays applicable import customs and duties.' : (group.print_lab_managed ? 'Print partner dispatch. Customer collection from the Artist studio is not available for photography.' : 'Please contact the Artist / studio using the details below to agree a private collection appointment. Bring your order reference and handle the artwork with care.'),
+        pickup_instructions: deliveredQuote ? 'Measured insured shipment. DAP recipient duties. Use approved glazing and carrier quote.' : isInternational ? 'International export dispatch: original unframed painting packed rolled in a heavy-duty protective tube. DDU: recipient pays applicable import customs and duties.' : (group.print_lab_managed ? 'Print partner dispatch. Customer collection from the Artist studio is not available for photography.' : 'Please contact the Artist / studio using the details below to agree a private collection appointment. Bring your order reference and handle the artwork with care.'),
         payout_info: snapshot.payout_info || {},
         items: group.items.map((item) => ({
           id: item.id, title: item.title, category: item.category || 'Painting', quantity: Number(item.quantity || 1), capture_year: item.capture_year ?? null,
@@ -528,7 +604,7 @@ export async function POST(request) {
           packaging_method: item.print_lab_managed ? '' : (item.packaging_method || ''),
           packaging_method_label: item.print_lab_managed ? '' : (item.packaging_method_label || ''),
           packaging_depth_in: item.print_lab_managed ? null : (item.packaging_depth_in || null),
-          partner_packing_amount: 0, price: money(item.price),
+          partner_packing_amount: 0, price: (deliveredQuote ? inclusive.private.parcels.find(line => line.work_id === item.id)?.customer_allocation_rupees : group.parcel?.customer_allocation_rupees) ?? money(item.price),
           bundle_discount_amount: money(item.bundleDiscountAmount), bundle_discount_percent: money(item.bundleDiscountPercent), bundle_discount_rule_id: item.bundleDiscountRuleId || null, bundle_discount_name: item.bundleDiscountName || '', coupon_discount_amount: money(item.couponDiscountAmount || 0), coupon_code: item.couponCode || '',
         })),
         partner_packing_amount: money(group.items.reduce((sum, item) => sum + Number(item.partner_packing_amount || 0), 0)),
@@ -544,7 +620,7 @@ export async function POST(request) {
       });
     }
 
-    const artworkPrice = money(enrichedPaintings.reduce((sum, item) => sum + Number(item.price) * Number(item.quantity || 1), 0));
+    const artworkPrice = inclusive?.public.customer_total ?? money(enrichedPaintings.reduce((sum, item) => sum + Number(item.price) * Number(item.quantity || 1), 0));
     const orderItems = enrichedPaintings.map((painting) => {
       const price = money(painting.price);
       const creatorRole = painting.creator_role === 'Photographer' ? 'Photographer' : 'Painter';
@@ -585,7 +661,7 @@ export async function POST(request) {
         partner_packing_amount: 0,
         pickup_snapshot: { pickup_contact_name: painting.dispatchSnapshot?.pickup_contact_name || painting.artist_name || 'Artiste™ Studio', artist_name: painting.artist_name || 'Artiste™ Studio', pickup_phone: painting.dispatchSnapshot?.pickup_phone || '', pickup_address: painting.dispatchSnapshot?.pickup_address || '', pickup_landmark: painting.dispatchSnapshot?.pickup_landmark || '', pickup_locality: painting.dispatchSnapshot?.pickup_locality || '', pickup_city: painting.dispatchSnapshot?.pickup_city || '', pickup_state: painting.dispatchSnapshot?.pickup_state || '', pickup_pincode: painting.pickup_pincode, pickup_location: painting.pickup_location || '', partner_type: painting.dispatchSnapshot?.partner_type || '' },
         certificate_id: isPhotographerPrint ? (painting.certificate_id || '') : '',
-        price: money(price * quantity),
+        price: inclusive ? money(inclusive.private.parcels.filter(parcel => parcel.work_id === painting.id).reduce((sum, parcel) => sum + parcel.customer_allocation_rupees, 0)) : money(price * quantity),
         self_packing_cost: money(selfPackingCost * quantity),
         platform_fee: money(platformFee * quantity),
         organization_name: painting.organization_name || '',
@@ -654,6 +730,12 @@ export async function POST(request) {
         quantity,
       };
     });
+    if (inclusive?.promotion) {
+      for (const item of orderItems) {
+        const share = inclusive.promotion.allocations.find(row => row.work_id === item.id);
+        Object.assign(item, { artist_payout: share.artist_payout, organization_fee: share.mentor_payout, platform_fee: share.host_share });
+      }
+    }
     const platformFee = money(orderItems.reduce((sum, item) => sum + item.platform_fee, 0));
     const artistPayout = money(orderItems.reduce((sum, item) => sum + item.artist_payout, 0));
     const insuredPackingAmount = money(orderItems.reduce((sum, item) => sum + Number(item.partner_packing_amount || 0), 0));
@@ -663,13 +745,16 @@ export async function POST(request) {
     if (!expectedTotals) {
       return NextResponse.json({ error: 'Checkout totals must be verified against the current cart and live courier quote before payment can be created. Refresh your basket and delivery rates.', refreshRequired: true }, { status: 409 });
     }
+    if (inclusive && (Math.round(Number(expectedTotals.totalPayable) * 100) !== Math.round(totalAmount * 100)
+      || Math.round(Number(expectedTotals.artworkSubtotal) * 100) !== Math.round(artworkPrice * 100)
+      || expectedTotals.shippingTotal !== 0 || expectedTotals.packingTotal !== 0)) return NextResponse.json({ error: 'Review the updated delivered price.', refreshRequired: true }, { status: 409 });
     const expectedTotalsForComparison = { ...expectedTotals };
     const expectedShipping = Number(expectedTotals.shippingTotal);
     const expectedPayable = Number(expectedTotals.totalPayable);
-    if (Number.isFinite(expectedShipping) && Math.abs(money(expectedShipping) - shippingAmount) <= 5) {
+    if (!inclusive && Number.isFinite(expectedShipping) && Math.abs(money(expectedShipping) - shippingAmount) <= 5) {
       expectedTotalsForComparison.shippingTotal = shippingAmount;
     }
-    if (Number.isFinite(expectedPayable) && Math.abs(money(expectedPayable) - totalAmount) <= 5) {
+    if (!inclusive && Number.isFinite(expectedPayable) && Math.abs(money(expectedPayable) - totalAmount) <= 5) {
       expectedTotalsForComparison.totalPayable = totalAmount;
     }
     const mismatch = findCheckoutTotalMismatch(expectedTotalsForComparison, {
@@ -688,12 +773,12 @@ export async function POST(request) {
     const keySecret = process.env.RAZORPAY_KEY_SECRET;
     if (!keyId || !keySecret) throw new Error('Razorpay keys are missing from the server environment.');
     const merchantRef = `AR${Date.now()}${crypto.randomInt(1000, 9999)}`.slice(0, 20);
-    const razorpayOrder = await createRazorpayOrder({ keyId, keySecret, amountPaise, merchantRef, ids, artworkPrice, shippingAmount, insuredPackingAmount });
+
 
     const customerName = String(isInternational ? (internationalAddress.fullName || profile?.full_name || '') : (profile?.full_name || '')).trim();
     const customerEmail = String(user.email || '').trim().toLowerCase();
-    const customerPhone = isInternational ? String(internationalAddress.phone || profile.phone).trim() : `+91${normaliseIndianPhone(profile.phone)}`;
-    const orderAddress = isInternational ? [internationalAddress.address, internationalAddress.locality, internationalAddress.city, internationalAddress.state, internationalPostalCode, internationalCountryName].filter(Boolean).join(', ') : String(profile.address).trim();
+    const customerPhone = overseas ? String(internationalAddress.phone || profile.phone).trim() : `+91${normaliseIndianPhone(profile.phone)}`;
+    const orderAddress = overseas ? [internationalAddress.address, internationalAddress.locality, internationalAddress.city, internationalAddress.state, internationalPostalCode, internationalCountryName].filter(Boolean).join(', ') : String(profile.address).trim();
     const primaryShipment = shipmentRows[0];
     const orderRow = {
       merchant_order_ref: merchantRef,
@@ -705,17 +790,17 @@ export async function POST(request) {
       buyer_email: customerEmail,
       buyer_phone: customerPhone,
       buyer_address: orderAddress,
-      buyer_city: isInternational ? String(internationalAddress.city || '') : profile.city,
-      buyer_state: isInternational ? String(internationalAddress.state || '') : profile.state,
+      buyer_city: overseas ? String(internationalAddress.city || '') : profile.city,
+      buyer_state: overseas ? String(internationalAddress.state || '') : profile.state,
       buyer_pincode: destinationPincode,
       customer_name: customerName,
       customer_email: customerEmail,
       customer_phone: customerPhone,
       shipping_address: orderAddress,
-      landmark: isInternational ? String(internationalAddress.landmark || '') : String(profile.landmark).trim(),
-      locality: isInternational ? String(internationalAddress.locality || internationalAddress.city || '') : String(profile.locality).trim(),
-      city: isInternational ? String(internationalAddress.city || '') : profile.city,
-      state: isInternational ? String(internationalAddress.state || '') : profile.state,
+      landmark: overseas ? String(internationalAddress.landmark || '') : String(profile.landmark).trim(),
+      locality: overseas ? String(internationalAddress.locality || internationalAddress.city || '') : String(profile.locality).trim(),
+      city: overseas ? String(internationalAddress.city || '') : profile.city,
+      state: overseas ? String(internationalAddress.state || '') : profile.state,
       pincode: destinationPincode,
       artwork_price: artworkPrice,
       coupon_code: couponCode || null,
@@ -723,8 +808,8 @@ export async function POST(request) {
       shipping_price: shippingAmount,
       shipping_amount: shippingAmount,
       insured_packing_amount: insuredPackingAmount,
-      courier_cost: shippingAmount,
-      shipping_included: false,
+      courier_cost: inclusive?.private.courier_quote ?? shippingAmount,
+      shipping_included: Boolean(inclusive),
       total_amount: totalAmount,
       platform_fee: platformFee,
       artist_payout: artistPayout,
@@ -736,7 +821,7 @@ export async function POST(request) {
       currency: 'INR',
       courier_id: primaryShipment.courier_id,
       courier_name: isInternational ? 'International Air Courier · DDU' : (shipmentRows.length > 1 ? `Multiple couriers (${shipmentRows.length} Artist studios)` : primaryShipment.courier_name),
-      razorpay_order_id: razorpayOrder.id,
+
       status: 'Pending',
       shipment_status: 'Pending',
       pickup_pincode: shipmentRows.length === 1 ? primaryShipment.pickup_pincode : '',
@@ -747,13 +832,39 @@ export async function POST(request) {
       package_height_cm: shipmentRows.length === 1 ? primaryShipment.package_height_cm : null,
     };
 
-    const { data: savedOrder, error: insertError } = await supabase.from('orders').insert(orderRow).select('id').single();
-    if (insertError) throw new Error(`Razorpay order was created, but Artiste™ could not save the pending order: ${insertError.message}. Please do not retry payment; contact support with reference ${merchantRef}.`);
-    const rowsToInsert = shipmentRows.map((row) => ({ ...row, order_id: savedOrder.id }));
-    const { error: shipmentsError } = await supabase.from('order_shipments').insert(rowsToInsert);
-    if (shipmentsError) {
-      await supabase.from('orders').update({ status: 'Setup failed', shipment_status: 'Needs owner review', shipment_note: `Dispatch records could not be saved: ${shipmentsError.message}` }).eq('id', savedOrder.id);
-      throw new Error(`Artiste™ saved the order but could not prepare its dispatch records (${merchantRef}). Contact support before paying.`);
+    let frozenSnapshot;
+    if (inclusive) {
+      const economics = inclusive.private;
+      const otherCosts = deliveredQuote ? money(deliveredQuote.cost_allocation.fx_cost + deliveredQuote.cost_allocation.export_handling) : 0;
+      const mentor = money(orderItems.reduce((sum, item) => sum + item.organization_fee, 0));
+      const lab = money(orderItems.reduce((sum, item) => sum + Number(item.photography_lab_cost || 0), 0));
+      frozenSnapshot = {
+        other_direct_costs_rupees: otherCosts, customer_total_rupees: totalAmount, artwork_amount_rupees: economics.artwork_amount,
+        artist_packing_rupees: economics.artist_packing_payout, photography_lab_rupees: lab,
+        delivery_allowance_rupees: economics.delivery_allowance, courier_quote_rupees: economics.courier_quote,
+        gateway_provision_rupees: economics.gateway_provision, fee_rate: economics.fee_rate,
+        promotion_snapshot: inclusive.promotion || {}, allocation: orderItems, shipment_allocation: economics.parcels,
+        logistics_reserve_rupees: economics.host_logistics_reserve,
+        artist_payout_rupees: money(artistPayout - economics.artist_packing_payout), mentor_payout_rupees: mentor,
+        host_profit_rupees: money(totalAmount - otherCosts - artistPayout - mentor - lab - economics.courier_quote - economics.gateway_provision),
+      };
+      frozenSnapshot.parcel_accounts = freezeParcelAccounts(shipmentRows, orderItems, frozenSnapshot);
+      if (frozenSnapshot.host_profit_rupees < 0) throw new Error('Delivered order margin needs Host review.');
+    }
+    const razorpayOrder = await createRazorpayOrder({ keyId, keySecret, amountPaise, merchantRef, ids, artworkPrice, shippingAmount, insuredPackingAmount });
+    orderRow.razorpay_order_id = razorpayOrder.id;
+    if (frozenSnapshot) {
+      const { error } = await supabase.rpc('save_inclusive_checkout', { p_order: orderRow, p_shipments: shipmentRows, p_snapshot: frozenSnapshot, p_quote: deliveredQuote?.id || null });
+      if (error) throw error;
+    } else {
+      const { data: savedOrder, error: insertError } = await supabase.from('orders').insert(orderRow).select('id').single();
+      if (insertError) throw new Error(`Razorpay order was created, but Artiste™ could not save the pending order: ${insertError.message}. Please do not retry payment; contact support with reference ${merchantRef}.`);
+      const rowsToInsert = shipmentRows.map((row) => ({ ...row, order_id: savedOrder.id }));
+      const { error: shipmentsError } = await supabase.from('order_shipments').insert(rowsToInsert);
+      if (shipmentsError) {
+        await supabase.from('orders').update({ status: 'Setup failed', shipment_status: 'Needs owner review', shipment_note: `Dispatch records could not be saved: ${shipmentsError.message}` }).eq('id', savedOrder.id);
+        throw new Error(`Artiste™ saved the order but could not prepare its dispatch records (${merchantRef}). Contact support before paying.`);
+      }
     }
 
     return NextResponse.json({

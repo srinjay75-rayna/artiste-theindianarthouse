@@ -145,6 +145,7 @@ export async function PATCH(request, { params }) {
         update.presentation_options = {
           ...currentPresentation,
           ...validated,
+          delivered_price_on_request: body.delivered_price_on_request ?? currentPresentation.delivered_price_on_request ?? false,
           ...(isArtOAdda ? { pickup_origin: body.presentation_options?.pickup_origin === 'art_o_adda_studio' ? 'art_o_adda_studio' : (currentPresentation.pickup_origin === 'art_o_adda_studio' ? 'art_o_adda_studio' : 'artist_personal') } : {}),
           framed_outer_width_in: body.framed_outer_width_in ?? body.presentation_options?.framed_outer_width_in ?? currentPresentation.framed_outer_width_in ?? null,
           framed_outer_height_in: body.framed_outer_height_in ?? body.presentation_options?.framed_outer_height_in ?? currentPresentation.framed_outer_height_in ?? null,

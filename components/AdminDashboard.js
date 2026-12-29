@@ -9,6 +9,8 @@ import MasterGradationController from '@/components/MasterGradationController';
 import ArtworkProfitOverride from '@/components/ArtworkProfitOverride';
 import HostOrderEmailsPanel from '@/components/HostOrderEmailsPanel';
 import HostWeeklyJournalPanel from '@/components/HostWeeklyJournalPanel';
+import HostOffersPanel from '@/components/HostOffersPanel';
+import HostAllowancePanel from '@/components/HostAllowancePanel';
 import SegmentedToggle from '@/components/SegmentedToggle';
 import {commissionTerms, splitSale} from '@/lib/commission';
 import { payoutEligibleAt } from '@/lib/payout-hold';
@@ -1047,9 +1049,11 @@ export default function AdminDashboard() {
         )}
 
 
-        {workspace === 'Host Engine & Operations' && tab === 'Weekly Journal' && <HostWeeklyJournalPanel paintings={paintings} refreshKey={refreshVersion}/>}
+        {workspace === 'Host Engine & Operations' && tab === 'Weekly Journal' && <><HostAllowancePanel/><HostWeeklyJournalPanel paintings={paintings} refreshKey={refreshVersion}/></>}
 
         {workspace === 'Fine-Art Photography' && tab === 'Photography Pricing & Releases' && <MasterGradationController/>}
+
+        {workspace === 'Consolidated Discounts & Offers' && tab === 'Discounts & Offers' && <HostOffersPanel paintings={paintings}/>}
 
         <OwnerCommerceSettings
           paintings={paintings}

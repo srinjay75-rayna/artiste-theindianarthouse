@@ -3,6 +3,10 @@ import { requireServiceRole } from '@/lib/supabase';
 import { calculatePaintingDiscountedPrice, effectivePaintingDiscountSettings } from '@/lib/painting-commerce';
 import { validatePaintingPresentationOptions } from '@/lib/artist-presentation';
 import { cleanPublicArtworkCopy } from '@/lib/public-copy';
+import { inclusiveCheckoutConfig } from '@/lib/inclusive-checkout-config';
+import { calculatePainterShipmentParcel } from '@/lib/shipping-parcel-resolution';
+import { priceInclusiveUnit } from '@/lib/inclusive-domestic-quote';
+import { groupPaintingsByPickup } from '@/lib/shiprocket';
 
 export const dynamic = 'force-dynamic';
 
@@ -24,7 +28,7 @@ export async function GET(request) {
     }
     const supabase = requireServiceRole();
     const [{ data: painting, error: paintingError }, { data: global, error: globalError }, { data: artwork, error: artworkError }] = await Promise.all([
-      supabase.from('paintings').select('id,artist_id,category,is_approved,price,host_profit_markup_pct,presentation_options,framed_status,delivery_format,delivery_format_other,packing_mode').eq('id', paintingId).maybeSingle(),
+      supabase.from('paintings').select('id,artist_id,category,is_approved,price,host_profit_markup_pct,presentation_options,framed_status,delivery_format,delivery_format_other,packing_mode,dimensions,artwork_width_in,artwork_height_in,artwork_width_cm,artwork_height_cm,weight_kg,length_cm,breadth_cm,height_cm').eq('id', paintingId).maybeSingle(),
       supabase.from('photography_global_settings').select('painting_discount_enabled,painting_discount_percent,painting_discount_starts_at,painting_discount_ends_at').eq('id', 1).maybeSingle(),
       supabase.from('painting_discount_settings').select('discount_enabled,discount_percent,discount_starts_at,discount_ends_at').eq('painting_id', paintingId).maybeSingle(),
     ]);
@@ -35,12 +39,21 @@ export async function GET(request) {
       return NextResponse.json({ error: 'This original painting is not available.' }, { status: 404 });
     }
     const { data: artist, error: artistError } = await supabase.from('artists')
-      .select('id,commission_rate,is_founding_artist,creator_role')
+      .select('id,commission_rate,is_founding_artist,creator_role,pickup_pincode,organization_name')
       .eq('id', painting.artist_id)
       .maybeSingle();
     if (artistError) throw artistError;
     if (!artist || artist.creator_role === 'Photographer') {
       return NextResponse.json({ error: 'This artwork does not use painting retail pricing.' }, { status: 404 });
+    }
+    if (inclusiveCheckoutConfig().active && artist.organization_name === 'Art O Adda') {
+      const key = query.get('collectivePresentation') || 'unframed';
+      const { POST: cartPrice } = await import('@/app/api/cart-bundle-pricing/route');
+      const response = await cartPrice(new Request(request.url, { method: 'POST', body: JSON.stringify({ items: [{ paintingId, art_o_adda_presentation_key: key }] }) }));
+      const result = await response.json();
+      const item = result.items?.[paintingId];
+      return NextResponse.json({ collector_price: item?.price ?? null, artwork_collector_price: item?.artwork_price ?? null,
+        shipping_included: Boolean(item), delivered_price_on_request: !item, art_o_adda_presentation_key: key }, { headers: { 'Cache-Control': 'no-store' } });
     }
     const commissionRate = Number(artist.commission_rate ?? (artist.is_founding_artist ? 0.20 : 0.25));
     let basePrice = Number(painting.price);
@@ -60,9 +73,25 @@ export async function GET(request) {
     const selfPackingCost = Math.max(0, Number(painting.presentation_options?.self_packing_cost || 0));
     const totalOriginalPrice = Math.round((pricing.original_price + selfPackingCost) * 100) / 100;
     const totalCollectorPrice = Math.round((pricing.collector_price + selfPackingCost) * 100) / 100;
+    let inclusivePublicPrice = null;
+    let deliveredPriceOnRequest = false;
+    const inclusiveConfig = inclusiveCheckoutConfig();
+    if (inclusiveConfig.active) {
+      const selectedWork = { ...painting, framed_status: presentation?.framed_status || painting.framed_status, delivery_format: presentation?.delivery_format || painting.delivery_format, delivery_format_other: presentation?.delivery_format_other || painting.delivery_format_other, presentation_key: presentation?.key || 'unframed', pickup_pincode: artist.pickup_pincode };
+      try {
+        const item = { ...selectedWork, ...calculatePainterShipmentParcel(selectedWork), price: totalCollectorPrice,
+          artwork_price_excluding_packing: pricing.collector_price, self_packing_cost: selfPackingCost };
+        const parcel = groupPaintingsByPickup([item])[0].package;
+        const quote = await priceInclusiveUnit(supabase, item, parcel, inclusiveConfig.feeRate);
+        if (quote) inclusivePublicPrice = quote.price.customer_total;
+        else deliveredPriceOnRequest = true;
+      } catch { deliveredPriceOnRequest = true; }
+    }
     return NextResponse.json({
       original_price: totalOriginalPrice,
-      collector_price: totalCollectorPrice,
+      collector_price: inclusiveConfig.active ? inclusivePublicPrice : totalCollectorPrice,
+      shipping_included: inclusiveConfig.active && !deliveredPriceOnRequest,
+      delivered_price_on_request: inclusiveConfig.active && deliveredPriceOnRequest,
       artwork_original_price: pricing.original_price,
       artwork_collector_price: pricing.collector_price,
       self_packing_cost: selfPackingCost,

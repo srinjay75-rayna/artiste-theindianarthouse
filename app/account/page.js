@@ -277,6 +277,33 @@ export default function AccountPage() {
   const [session, setSession] = useState(null);
   const [authLoading, setAuthLoading] = useState(true);
   const [profileLoading, setProfileLoading] = useState(false);
+  const [deliveredQuotes, setDeliveredQuotes] = useState([]);
+  const [quoteMessage, setQuoteMessage] = useState('');
+  const [payingQuote, setPayingQuote] = useState('');
+  async function payDeliveredQuote(quote) {
+    if (payingQuote) return;
+    setPayingQuote(quote.id);
+    const post = async (path, body) => {
+      const response = await portalFetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'Could not proceed with this quote.');
+      return data;
+    };
+    try {
+      if (!window.Razorpay) throw new Error('Payment checkout is loading. Try again shortly.');
+      if (quote.status === 'approved') await post('/api/international-quotes', { id: quote.id, action: 'accept', dapAccepted: true });
+      const amount = Number(quote.customer_total_rupees);
+      const order = await post('/api/create-order', { deliveredQuoteId: quote.id, copyrightConsent: true,
+        expectedTotals: { artworkSubtotal: amount, shippingTotal: 0, packingTotal: 0, totalPayable: amount } });
+      new window.Razorpay({ key: order.keyId, order_id: order.orderId, amount: order.amount, currency: order.currency,
+        handler: async payment => {
+          try { await post('/api/verify-payment', payment); setQuoteMessage('Payment verified.'); setDeliveredQuotes(rows => rows.filter(row => row.id !== quote.id)); }
+          catch (error) { setQuoteMessage(error.message); }
+          finally { setPayingQuote(''); }
+        }, modal: { ondismiss: () => setPayingQuote('') }
+      }).open();
+    } catch (error) { setQuoteMessage(error.message); setPayingQuote(''); }
+  }
   const [tab, setTab] = useState('Profile & Shipping Address');
   const [profile, setProfile] = useState(blank);
   const [savedProfile, setSavedProfile] = useState(blank);
@@ -404,6 +431,7 @@ export default function AccountPage() {
 
       setProfile(nextProfile);
       setSavedProfile(nextProfile);
+      setDeliveredQuotes(data.deliveredQuotes || []);
       setOrders(data.orders || []);
 
       setEditingAddress(false);
@@ -739,6 +767,12 @@ export default function AccountPage() {
 
             {tab === 'Existing Orders & Tracking' ? (
               <section id="orders" className="mt-5 grid scroll-mt-28 gap-4">
+                {deliveredQuotes.map(quote => <article key={quote.id} className="rounded-xl border p-4">
+                  <b>International delivered quote ? {quote.destination.city}, {quote.destination.country}</b>
+                  {quote.status === 'draft' ? <p>Awaiting measured parcels and insured carrier pricing.</p> : <><p>INR {quote.customer_total_rupees} ? valid until {new Date(quote.expires_at).toLocaleString()}</p>
+                  <p>Under DAP you pay destination duties and import taxes. The purchase is for personal acquisition and conveys no reproduction rights.</p>
+                  <button type="button" className="btn-primary" disabled={!!payingQuote || new Date(quote.expires_at) <= new Date()} onClick={() => payDeliveredQuote(quote)}>Accept DAP and personal acquisition terms and pay</button></>}
+                </article>)}{quoteMessage && <p role="status">{quoteMessage}</p>}
                 {visibleOrders.map((order) => {
                   const shipments = Array.isArray(order.shipments) ? order.shipments : [];
                   const cancelledCount = shipments.filter((shipment) => isShipmentCancelled(shipment)).length;

@@ -52,6 +52,11 @@ export async function POST(request) {
     if (inclusiveCheckoutConfig().active && isInternational) {
       return NextResponse.json({ error: 'International delivery requires a confirmed delivered quote before payment.', quoteRequired: true }, { status: 409 });
     }
+    if (inclusiveCheckoutConfig().active) {
+      const { POST: resolveCheckout } = await import('@/app/api/create-order/route');
+      return resolveCheckout(new Request(request.url, { method: 'POST', headers: request.headers,
+        body: JSON.stringify({ ...body, action: 'inclusive_quote' }) }));
+    }
     const deliveryPincode = String(body.deliveryPincode || '').trim();
     if (!ids.length || ids.length > 20 || ids.some((id) => !/^[0-9a-f-]{20,40}$/i.test(id))) return NextResponse.json({ error: 'Your cart is empty or contains an invalid artwork.' }, { status: 400 });
     if (!isInternational && !/^\d{6}$/.test(deliveryPincode)) return NextResponse.json({ error: 'Enter a valid 6-digit delivery PIN code.' }, { status: 400 });

@@ -1,3 +1,4 @@
+import { inclusiveRefundPaise } from '@/lib/inclusive-refund.mjs';
 import { NextResponse } from 'next/server';
 import nodemailer from 'nodemailer';
 import { requireServiceRole } from '@/lib/supabase';
@@ -596,8 +597,11 @@ function shipmentItemPricePaise(shipment, order) {
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
       throw httpError(`The artwork reference for ${clean(shipmentItem.title || 'this shipment item')} is missing or invalid. Artiste™ support must verify the shipment before refunding.`, 409);
     }
-    const source = orderById.get(id) || shipmentItem;
-    const price = Number(source.price ?? shipmentItem.price ?? source.item_price ?? NaN);
+    const source = order.shipping_included ? shipmentItem : (orderById.get(id) || shipmentItem);
+    // Inclusive shipments freeze their own captured-price allocation. Looking
+    // up the whole order item by artwork ID can over-refund one of several
+    // physical parcels containing the same edition.
+    const price = Number(source.price ?? source.item_price ?? NaN);
     if (!Number.isFinite(price) || price < 0) throw httpError(`The item price for ${clean(source.title || shipmentItem.title || 'this artwork')} is missing or invalid. Artiste™ support must verify the shipment before refunding.`, 409);
     total += Math.round(price * 100);
   }
@@ -619,7 +623,7 @@ async function getRazorpayCapturedPaymentForShipment(paymentId, order, totalOrde
 async function createOrRecoverShipmentRefund({ paymentId, order, targetShipments, activeCount, targetCount, totalOrderPaise, payment }) {
   const shipmentKey = targetCount >= activeCount ? 'all' : (targetShipments.length === 1 ? clean(targetShipments[0].id) : targetShipments.map((row) => clean(row.id)).sort().join(','));
   const refunds = await getPaymentRefunds(paymentId);
-  const expectedPartialPaise = targetShipments.reduce((sum, shipment) => (
+  const expectedPartialPaise = order.shipping_included ? inclusiveRefundPaise(order.parcel_accounts, targetShipments.map(row => row.group_key)) : targetShipments.reduce((sum, shipment) => (
     sum + shipmentItemPricePaise(shipment, order) + (order.shipping_included ? 0 : Math.round(Math.max(0, Number(shipment.shipping_amount || 0)) * 100))
   ), 0);
   const refundedPaise = Math.max(totalNonFailedRefundsPaise(refunds), Math.max(0, Math.round(Number(payment.amount_refunded || 0))));
@@ -713,6 +717,11 @@ async function cancelShipmentLevelOrder({ supabase, order, shipments, user, ship
     if (!shipmentEligibleForPrePacking(order, shipment)) throw httpError('This shipment can only be cancelled before packing begins. An AWB, packing timestamp, pickup request, or later shipment status prevents cancellation.', 409);
   }
 
+  if (order.shipping_included) {
+    const frozen = await supabase.from('inclusive_order_snapshots').select('parcel_accounts').eq('order_id', order.id).single();
+    if (frozen.error) throw frozen.error;
+    order.parcel_accounts = frozen.data.parcel_accounts;
+  }
   const rpcArgs = { p_order_id: order.id, p_shipment_id: shipmentId || null, p_action: 'claim', p_refund_id: null, p_refund_amount_paise: null };
   const { data: claim, error: claimError } = await supabase.rpc(SHIPMENT_CANCELLATION_RPC, rpcArgs);
   if (claimError) {
@@ -759,7 +768,7 @@ async function cancelShipmentLevelOrder({ supabase, order, shipments, user, ship
   }
 
   await cancelTargetShiprocketDraftsBestEffort(targetShipments, order.id);
-  const { data: finalized, error: finalizeError } = await supabase.rpc(SHIPMENT_CANCELLATION_RPC, {
+  const { data: finalized, error: finalizeError } = await supabase.rpc(order.shipping_included ? 'finalize_inclusive_cancellation' : SHIPMENT_CANCELLATION_RPC, {
     p_order_id: order.id,
     p_shipment_id: shipmentId || null,
     p_action: 'finalize',

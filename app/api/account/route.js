@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { requireServiceRole } from '@/lib/supabase';
 import { getUserFromRequest } from '@/lib/auth-server';
+import { inclusiveCheckoutConfig } from '@/lib/inclusive-checkout-config';
 import { normaliseIndianPhone } from '@/lib/india-address';
 
 export const runtime = 'nodejs';
@@ -26,20 +27,20 @@ export async function GET(request) {
         .maybeSingle(),
       supabase
         .from('orders')
-        .select('id,merchant_order_ref,bill_number,painting_title,items,artwork_price,shipping_amount,total_amount,amount_paise,courier_name,awb_code,shiprocket_awb_code,shiprocket_order_id,shiprocket_shipment_id,status,fulfillment_status,packed_at,pickup_scheduled_date,edd,shipping_label_url,shipment_status,shipment_note,tracking_status,tracking_history,latest_scan_location,latest_scan_at,delivery_executive_name,delivery_executive_phone,dispatch_note,delivered_at,created_at,paid_at')
+        .select('id,merchant_order_ref,bill_number,painting_title,items,artwork_price,shipping_amount,shipping_included,total_amount,amount_paise,courier_name,awb_code,shiprocket_awb_code,shiprocket_order_id,shiprocket_shipment_id,status,fulfillment_status,packed_at,pickup_scheduled_date,edd,shipping_label_url,shipment_status,shipment_note,tracking_status,tracking_history,latest_scan_location,latest_scan_at,delivery_executive_name,delivery_executive_phone,dispatch_note,delivered_at,created_at,paid_at')
         .eq('user_id', user.id)
         .order('created_at', { ascending: false }),
       email
         ? supabase
             .from('orders')
-            .select('id,merchant_order_ref,bill_number,painting_title,items,artwork_price,shipping_amount,total_amount,amount_paise,courier_name,awb_code,shiprocket_awb_code,shiprocket_order_id,shiprocket_shipment_id,status,fulfillment_status,packed_at,pickup_scheduled_date,edd,shipping_label_url,shipment_status,shipment_note,tracking_status,tracking_history,latest_scan_location,latest_scan_at,delivery_executive_name,delivery_executive_phone,dispatch_note,delivered_at,created_at,paid_at')
+            .select('id,merchant_order_ref,bill_number,painting_title,items,artwork_price,shipping_amount,shipping_included,total_amount,amount_paise,courier_name,awb_code,shiprocket_awb_code,shiprocket_order_id,shiprocket_shipment_id,status,fulfillment_status,packed_at,pickup_scheduled_date,edd,shipping_label_url,shipment_status,shipment_note,tracking_status,tracking_history,latest_scan_location,latest_scan_at,delivery_executive_name,delivery_executive_phone,dispatch_note,delivered_at,created_at,paid_at')
             .ilike('customer_email', emailPattern)
             .order('created_at', { ascending: false })
         : Promise.resolve({ data: [], error: null }),
       email
         ? supabase
             .from('orders')
-            .select('id,merchant_order_ref,bill_number,painting_title,items,artwork_price,shipping_amount,total_amount,amount_paise,courier_name,awb_code,shiprocket_awb_code,shiprocket_order_id,shiprocket_shipment_id,status,fulfillment_status,packed_at,pickup_scheduled_date,edd,shipping_label_url,shipment_status,shipment_note,tracking_status,tracking_history,latest_scan_location,latest_scan_at,delivery_executive_name,delivery_executive_phone,dispatch_note,delivered_at,created_at,paid_at')
+            .select('id,merchant_order_ref,bill_number,painting_title,items,artwork_price,shipping_amount,shipping_included,total_amount,amount_paise,courier_name,awb_code,shiprocket_awb_code,shiprocket_order_id,shiprocket_shipment_id,status,fulfillment_status,packed_at,pickup_scheduled_date,edd,shipping_label_url,shipment_status,shipment_note,tracking_status,tracking_history,latest_scan_location,latest_scan_at,delivery_executive_name,delivery_executive_phone,dispatch_note,delivered_at,created_at,paid_at')
             .ilike('buyer_email', emailPattern)
             .order('created_at', { ascending: false })
         : Promise.resolve({ data: [], error: null }),
@@ -65,6 +66,7 @@ export async function GET(request) {
     );
 
     const orderIds = orders.map((order) => order.id);
+    const inclusiveOrderIds = new Set(orders.filter((order) => order.shipping_included === true).map((order) => order.id));
     const shipmentsByOrder = new Map();
 
     if (orderIds.length) {
@@ -101,7 +103,7 @@ export async function GET(request) {
           artist_id: shipment.artist_id || null,
           artist_name: shipment.artist_name,
           dispatch_type: shipment.dispatch_type || '',
-          shipping_amount: Number(shipment.shipping_amount || 0),
+          shipping_amount: inclusiveOrderIds.has(shipment.order_id) ? 0 : Number(shipment.shipping_amount || 0),
 
           items: Array.isArray(shipment.items)
             ? shipment.items.map((item) => ({
@@ -119,11 +121,11 @@ export async function GET(request) {
             : [],
 
           courier_id: showCollectionDetails ? shipment.courier_id : null,
-          courier_name: shipment.courier_name,
+          courier_name: inclusiveOrderIds.has(shipment.order_id) ? 'Insured delivery' : shipment.courier_name,
           shiprocket_order_id: shipment.shiprocket_order_id,
           shiprocket_shipment_id: shipment.shiprocket_shipment_id,
           awb_code: shipment.awb_code,
-          shipping_label_url: shipment.shipping_label_url,
+          shipping_label_url: inclusiveOrderIds.has(shipment.order_id) ? null : shipment.shipping_label_url,
           packed_at: shipment.packed_at,
           fulfillment_status: shipment.fulfillment_status,
           pickup_scheduled_date: shipment.pickup_scheduled_date,
@@ -179,6 +181,7 @@ export async function GET(request) {
 
     const customerOrders = orders.map((order) => ({
       ...order,
+      ...(order.shipping_included === true ? { courier_name: 'Insured delivery', shipping_label_url: null } : {}),
       shipments: shipmentsByOrder.get(order.id) || [],
       items: Array.isArray(order.items)
         ? order.items.map((item) => ({
@@ -205,8 +208,15 @@ export async function GET(request) {
         : [],
     }));
 
+    let deliveredQuotes = [];
+    if (inclusiveCheckoutConfig().active) {
+      const result = await supabase.from('international_delivered_quotes').select('id,status,destination,customer_total_rupees,expires_at')
+        .eq('customer_id', user.id).in('status', ['draft','approved','accepted']).order('created_at', { ascending: false });
+      if (result.error) throw result.error;
+      deliveredQuotes = result.data;
+    }
     return NextResponse.json({
-      user: { id: user.id, email },
+      deliveredQuotes, user: { id: user.id, email },
       profile,
       orders: customerOrders,
     });

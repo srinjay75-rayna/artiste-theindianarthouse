@@ -1,0 +1,20 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { validateDomesticAllowanceEvidence, selectVerifiedInsuredCourier } from '../lib/inclusive-allowance-evidence.mjs';
+
+const quotes = Object.fromEntries(['A', 'B', 'C', 'D', 'E', 'remote'].map((zone, index) => [zone, { destination_pincode: '110001', insured: true, service_id: 12, maximum_insured_value_rupees: 10000, quoted_at: '2026-12-29T00:00:00Z', rate_rupees: 100 + index * 10 }]));
+test('allowance approval requires all insured zones, remote PIN and risk provisions', () => {
+  const evidence = { quotes, insurance_rupees: 10, remote_fee_rupees: 20, parcel_discrepancy_rupees: 5 };
+  assert.deepEqual(validateDomesticAllowanceEvidence(evidence, 185), { minimum_allowance_rupees: 185, highest_quoted_zone: 'remote' });
+  assert.throws(() => validateDomesticAllowanceEvidence(evidence, 184.99), /below/);
+  assert.throws(() => validateDomesticAllowanceEvidence({ ...evidence, quotes: { ...quotes, E: { ...quotes.E, insured: false } } }, 185), /insured/);
+});
+
+test('private checkout selection excludes unapproved and studio pickup services', () => {
+  const approved = { quotes: { A: { service_id: 12 } } };
+  assert.deepEqual(selectVerifiedInsuredCourier([
+    { delivery_mode: 'studio_pickup', courier_company_id: -102, rate: 0 },
+    { delivery_mode: 'shiprocket', courier_company_id: 99, rate: 10 },
+    { delivery_mode: 'shiprocket', courier_company_id: 12, rate: 50 },
+  ], approved), { delivery_mode: 'shiprocket', courier_company_id: 12, rate: 50 });
+});
