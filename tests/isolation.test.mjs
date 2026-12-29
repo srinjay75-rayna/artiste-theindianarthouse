@@ -7,7 +7,8 @@ const code = file => readFile(new URL('../lib/'+file,import.meta.url),'utf8');
 const load = source => import('data:text/javascript;base64,'+Buffer.from(source).toString('base64'));
 const {findArtworkCorners} = await load(await code('artwork-edges.js'));
 const {paintingWindow,detectedBox} = await load(await code('painting-window.js'));
-const {exportSize} = await load((await code('artwork-straighten.js')).replace(/^import .*$/m, ''));
+const {exportSize} = await load((await code('artwork-straighten.js')).replace('@/lib/artwork-edges', new URL('../lib/artwork-edges.js', import.meta.url).href)
+  .replace('./painting-light.mjs', new URL('../lib/painting-light.mjs', import.meta.url).href));
 
 test('same-aspect wall and dark frame are excluded without modifying the original',()=>{
   const rgba=new Uint8ClampedArray(320*320*4).fill(255);

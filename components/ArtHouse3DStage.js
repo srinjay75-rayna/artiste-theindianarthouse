@@ -147,8 +147,9 @@ export default function ArtHouse3DStage({kind='hero',motif='leaf'}){
       height=entry.contentRect.height;
       syncBuffer();
     });
-    const visibility=new IntersectionObserver(([entry])=>{
-      stage.visible=entry.isIntersecting;
+    const visibility=new IntersectionObserver(entries=>{
+      const latest = entries[entries.length - 1];
+      stage.visible = latest.isIntersecting;
       syncBuffer();
     });
     resize.observe(canvas);

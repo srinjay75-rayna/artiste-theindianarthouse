@@ -52,19 +52,48 @@ try {
     assert.equal((await login(passcode)).status(),200);
     await page.context().clearCookies();
   }
+  await page.route('**/api/art-o-adda/mentor', route => route.fulfill({json:{artist_names:['Fixture Painter']}}));
+  await page.route('**/api/auth/send-otp', route => {
+    assert.equal(route.request().postDataJSON().purpose, 'mentor_upload');
+    return route.fulfill({json:{ok:true}});
+  });
+  await page.goto(host+'/art-o-adda/pranab-roy');
+  await page.getByRole('button',{name:'Upload a painting',exact:true}).click();
+  const uploadForm = page.locator('form').filter({has:page.getByLabel('Exact artist name')});
+  await uploadForm.getByLabel('Exact artist name').fill('Fixture Painter');
+  await uploadForm.getByLabel('Artist email').fill('painter@example.test');
+  const publish = uploadForm.getByRole('button',{name:/publish artwork/i});
+  assert.ok(await publish.isDisabled());
+  await uploadForm.getByRole('button',{name:'Send upload code to artist'}).click();
+  await uploadForm.getByLabel('Artist upload approval code').fill('123456');
+  assert.ok(await publish.isEnabled());
+  assert.ok(await uploadForm.locator('#artist-painting-photo').evaluate(input => input.multiple));
+  await uploadForm.getByLabel('Artist email').fill('another@example.test');
+  assert.ok(await publish.isDisabled());
+  await page.unroute('**/api/auth/send-otp');
+  await page.unroute('**/api/art-o-adda/mentor');
   async function verifyMotion(locator) {
     await locator.waitFor();
-    for(let retry=0;retry<50 && !await locator.evaluate(c=>c.width && c.height);retry++) await page.waitForTimeout(100);
-    await page.waitForTimeout(100);
+    await locator.scrollIntoViewIfNeeded();
     const sample = () => locator.evaluate(canvas => {
+      if (!canvas.width || !canvas.height) return null;
       const pixels = canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height).data;
       let hash=0;
       for(let i=0;i<pixels.length;i+=28) hash=(hash*31+pixels[i])|0;
       return hash;
     });
-    const a = await sample();
-    await page.waitForTimeout(330);
-    assert.notEqual(await sample(),a,'Frozen stage: '+locator);
+    let first = null;
+    const deadline = Date.now() + 6500;
+    while (Date.now() < deadline) {
+      const current = await sample();
+      if (current !== null) {
+        if (first !== null && current !== first) return;
+        first = current;
+      }
+      await locator.page().waitForTimeout(100);
+    }
+    assert.fail('Expected two distinct rendered frames for '+locator);
+
   }
   if(process.env.WALL_ONLY) await page.goto(host+'/collection');
   else {

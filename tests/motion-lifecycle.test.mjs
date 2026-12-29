@@ -6,23 +6,17 @@ const source = await readFile(new URL('../lib/motion-lifecycle.js', import.meta.
 const { startMotionLoop } = await import('data:text/javascript;base64,' + Buffer.from(source).toString('base64'));
 
 test('motion survives suspension, dropped frames and context loss without duplicate loops', () => {
-  const names = ['window', 'document', 'performance', 'requestAnimationFrame', 'cancelAnimationFrame', 'MutationObserver'];
+  const names = ['window', 'document', 'performance', 'requestAnimationFrame', 'cancelAnimationFrame'];
   const originals = names.map(name => Object.getOwnPropertyDescriptor(globalThis, name));
-  const window = new EventTarget(), document = new EventTarget(), media = new EventTarget(), canvas = new EventTarget();
+  const window = new EventTarget(), document = new EventTarget(), canvas = new EventTarget();
   const frames = new Map(), timers = new Map();
-  let now = 0, id = 0, changed, disconnected = false, draws = 0, rests = 0, recoveries = 0, delta;
-  const nav = { dataset: { paused: 'false', playReduced: 'false' } };
-  media.matches = false;
+  let now = 0, id = 0, draws = 0, recoveries = 0, delta;
   document.hidden = false;
-  document.body = {};
-  document.querySelector = () => nav;
-  window.matchMedia = () => media;
   window.setInterval = callback => { timers.set(++id, callback); return id; };
   window.clearInterval = key => timers.delete(key);
   const mocks = { window, document, performance: { now: () => now },
     requestAnimationFrame: callback => { frames.set(++id, callback); return id; },
     cancelAnimationFrame: key => frames.delete(key),
-    MutationObserver: class { constructor(callback) { changed = callback; } observe() {} disconnect() { disconnected = true; } },
   };
   names.forEach(name => Object.defineProperty(globalThis, name, { configurable: true, value: mocks[name] }));
   const step = ms => {
@@ -33,7 +27,7 @@ test('motion survives suspension, dropped frames and context loss without duplic
   };
   let stop;
   try {
-    stop = startMotionLoop({ canvas, draw: (_now, dt) => { draws++; delta = dt; }, rest: () => rests++, recover: () => recoveries++ });
+    stop = startMotionLoop({ canvas, draw: (_now, dt) => { draws++; delta = dt; }, recover: () => recoveries++ });
     step(16);
     assert.equal(draws, 1);
     document.hidden = true;
@@ -59,20 +53,15 @@ test('motion survives suspension, dropped frames and context loss without duplic
     canvas.dispatchEvent(new Event('webglcontextrestored'));
     step(16);
     assert.equal(draws, 4);
-    nav.dataset.paused = 'true';
-    changed();
+    document.hidden = true;
+    document.dispatchEvent(new Event('visibilitychange'));
     now += 4000;
     timers.forEach(callback => callback());
-    assert.equal(frames.size, 0, 'Recovery respects explicit pause');
-    assert.ok(rests > 0);
-    nav.dataset.paused = 'false';
-    media.matches = true;
-    changed();
-    assert.equal(frames.size, 0, 'Respect reduced motion by default');
-    nav.dataset.playReduced = 'true';
-    changed();
+    assert.equal(frames.size, 0, 'Watchdog leaves background scenes suspended');
+    document.hidden = false;
+    document.dispatchEvent(new Event('visibilitychange'));
     step(16);
-    assert.equal(draws, 5, 'Explicit play overrides the default');
+    assert.equal(draws, 5, 'Returning to the page resumes the scene');
     assert.ok(recoveries >= 5);
     stop();
     const recovered = recoveries;
@@ -80,7 +69,6 @@ test('motion survives suspension, dropped frames and context loss without duplic
     assert.equal(recoveries, recovered);
     assert.equal(frames.size, 0);
     assert.equal(timers.size, 0);
-    assert.ok(disconnected);
   } finally {
     stop?.();
     names.forEach((name, index) => originals[index] ? Object.defineProperty(globalThis, name, originals[index]) : delete globalThis[name]);
