@@ -1,4 +1,5 @@
-﻿import sharp from 'sharp';
+﻿import { otpHash } from '@/lib/mentor-verification';
+import sharp from 'sharp';
 import { NextResponse } from 'next/server';
 import { requireServiceRole } from '@/lib/supabase';
 import { isPranabRoyAuthenticated } from '@/lib/pranab-roy-session';
@@ -17,7 +18,7 @@ export async function POST(request) {
     const title = field('title');
     const medium = field('medium');
     if (!name || name.length > 100 || !title || title.length > 120 || !medium || medium.length > 120) throw new Error('Enter the exact artist name, painting title and medium.');
-    if (email && (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))) throw new Error('Enter a valid artist email.');
+    if (!email || (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))) throw new Error('Enter a valid artist email.');
     const width = Number(field('width'));
     const height = Number(field('height'));
     if (![width,height].every(n => Number.isFinite(n) && n > 0 && n <= 1000)) throw new Error('Enter dimensions between 0 and 1000 inches.');
@@ -33,6 +34,15 @@ export async function POST(request) {
     const meta = await sharp(bytes).metadata();
     const ext = { jpeg: 'jpg', png: 'png', webp: 'webp' }[meta.format];
     if (!ext) throw new Error('Choose a JPEG, PNG or WebP image.');
+    const code = field('otp');
+    if (!/^\d{6}$/.test(code)) throw new Error('Enter the six-digit upload approval code.');
+    const approval = await supabase.rpc('consume_email_otp', {
+      p_email: email, p_account_type: 'artist', p_purpose: 'mentor_upload',
+      p_otp_hash: otpHash({ email, accountType: 'artist', purpose: 'mentor_upload', code }),
+    });
+    if (approval.error) throw approval.error;
+    const resultRow = approval.data?.[0];
+    if (!resultRow?.is_valid || resultRow.payload?.artist_name !== name) throw new Error('Request a new upload code for this artist name and email.');
     const id = crypto.randomUUID();
     const path = `mentor/${id}/original.${ext}`;
     const master = `artist-masters/${path}`;

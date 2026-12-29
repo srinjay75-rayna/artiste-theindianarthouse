@@ -1,3 +1,4 @@
+import { pendingMentorProfile } from '@/lib/mentor-verification';
 import { isArtOAddaSessionRequest } from '@/lib/art-o-adda-session';
 import { NextResponse } from 'next/server';
 import crypto from 'node:crypto';
@@ -296,7 +297,8 @@ async function createArtistDraft(
   payload,
   email,
   creatorRole,
-  collectiveSignup
+  collectiveSignup,
+  requirePendingClaim = false
 ) {
   const artistName = String(
     payload.artist_name ||
@@ -315,6 +317,7 @@ async function createArtistDraft(
     });
     if (claim.error) throw claim.error;
     if (claim.data) return;
+    if (requirePendingClaim) throw new Error('The profile changed. Request another login code.');
   }
 
   const { error } = await supabase
@@ -596,7 +599,11 @@ export async function POST(request) {
     let portalProfile = null;
     let reusedAuthUser = false;
 
-    if (purpose === 'signup') {
+    const pending = purpose === 'login' && accountType === 'artist' && activeCreatorRole === 'Painter'
+      ? await pendingMentorProfile(supabase, email) : null;
+    if (pending) payload.artist_name = pending.artist_name;
+
+    if (purpose === 'signup' || pending) {
       if (
         accountType === 'artist' &&
         !['Painter', 'Photographer'].includes(activeCreatorRole)
@@ -683,7 +690,8 @@ export async function POST(request) {
           payload,
           email,
           activeCreatorRole,
-          isArtOAddaSessionRequest(request)
+          Boolean(pending) || isArtOAddaSessionRequest(request),
+          Boolean(pending)
         );
       }
 

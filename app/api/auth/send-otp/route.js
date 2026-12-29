@@ -1,3 +1,5 @@
+import { otpHash, pendingMentorProfile } from '@/lib/mentor-verification';
+import { isPranabRoyAuthenticated } from '@/lib/pranab-roy-session';
 import { NextResponse } from 'next/server';
 import crypto from 'node:crypto';
 import nodemailer from 'nodemailer';
@@ -14,7 +16,7 @@ export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 const ALLOWED_ACCOUNT_TYPES = new Set(['customer', 'artist']);
-const ALLOWED_PURPOSES = new Set(['login', 'signup']);
+const ALLOWED_PURPOSES = new Set(['login', 'signup', 'mentor_upload']);
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 function normalizeCreatorRole(value) {
@@ -25,19 +27,6 @@ function normalizeCreatorRole(value) {
 
 function portalDisciplineMessage(role) {
   return `You are not registered as a ${role} yet. Please click New User — Sign Up above to create a separate ${role} account with its own password.`;
-}
-
-function otpHash({ email, accountType, purpose, code }) {
-  const key = process.env.OTP_HASH_SECRET || process.env.SUPABASE_SERVICE_ROLE_KEY;
-
-  if (!key) {
-    throw new Error('OTP_HASH_SECRET or SUPABASE_SERVICE_ROLE_KEY is not configured on the server.');
-  }
-
-  return crypto
-    .createHmac('sha256', key)
-    .update(`${email}|${accountType}|${purpose}|${code}`)
-    .digest('hex');
 }
 
 function hashIp(ip) {
@@ -112,6 +101,7 @@ async function requirePortalProfile(
 
     if (error) throw error;
 
+    if (!data && creatorRole === 'Painter' && await pendingMentorProfile(supabase, email)) return;
     if (!data) {
       const notFound = new Error(
         portalDisciplineMessage(creatorRole)
@@ -186,7 +176,7 @@ export async function POST(request) {
     const accountType = String(body.accountType || '').trim().toLowerCase();
     const purpose = String(body.purpose || '').trim().toLowerCase();
 
-    const name = cleanText(body.name, 100);
+    const name = purpose === 'mentor_upload' ? String(body.name || '').trim() : cleanText(body.name, 100);
 
     const phoneDigits = normaliseIndianPhone(body.phone);
 
@@ -209,6 +199,9 @@ export async function POST(request) {
       );
     }
 
+    if (purpose === 'mentor_upload' && (accountType !== 'artist' || !name || name.length > 100 || !isPranabRoyAuthenticated(request))) {
+      return NextResponse.json({ error: 'A mentor session and artist name are required.' }, { status: 403 });
+    }
     if (purpose === 'signup') {
       if (name.length < 2 || name.length > 100) {
         return NextResponse.json(
@@ -397,6 +390,7 @@ export async function POST(request) {
 
     const metadata = {
       account_type: accountType,
+      ...(purpose === 'mentor_upload' ? { artist_name: name } : {}),
       brand: 'Artiste',
 
       ...(accountType === 'artist'
@@ -454,7 +448,13 @@ export async function POST(request) {
       ? escapeHtml(name)
       : 'there';
 
-    await transporter.sendMail({
+    if (purpose === 'mentor_upload') {
+      await transporter.sendMail({
+        from, to: email,
+        subject: 'Approve an Art O Adda painting upload',
+        text: `Sri Pranab Roy requested permission to upload a painting under the name ${name}. Give the mentor this upload approval code only if you approve: ${code}. It expires in 10 minutes. To enter your studio later, request a separate login code and keep it private.`,
+      });
+    } else await transporter.sendMail({
       from,
       replyTo: process.env.SMTP_USER,
       to: email,
