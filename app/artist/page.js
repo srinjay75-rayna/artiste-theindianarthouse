@@ -380,7 +380,7 @@ async function readPhotoDimensions(file) {
 }
 
 
-export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
+export function ArtistStudioWorkspace({ embeddedOrganization = '', mentorUpload = null }) {
   const router = useRouter();
   const isEmbeddedArtOAdda = embeddedOrganization === 'Art O Adda';
 
@@ -574,6 +574,7 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
   ========================================== */
 
   useEffect(() => {
+    if (mentorUpload) return;
     let active = true;
 
     const syncPortalSession = () => {
@@ -646,7 +647,7 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
   ========================================== */
 
   async function api(url, options = {}) {
-    const response = await portalFetch(url, {
+    const response = await (mentorUpload ? fetch : portalFetch)(url, {
       ...options,
       cache: 'no-store',
     });
@@ -654,7 +655,7 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
     const data = await response.json().catch(() => ({}));
 
     if (!response.ok) {
-      if (response.status === 401) {
+      if (!mentorUpload && response.status === 401) {
         clearPortalSession();
       }
 
@@ -1354,7 +1355,7 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
     setActionResult('publish', 'loading', photographerStudio ? 'Publishing artwork…' : 'Publishing artwork…');
     setUploadProgress({ percent: 0, label: 'Preparing artwork uploads…' });
     try {
-      if (!artist?.id) throw new Error('Your Artist profile could not be verified. Refresh the portal and try again.');
+      if (!mentorUpload && !artist?.id) throw new Error('Your Artist profile could not be verified. Refresh the portal and try again.');
       let filesToUpload = photos;
       if (!photographerStudio && paintingUploadCrop?.corners && paintingOriginalPhoto) {
         const real = Number(form.artwork_width_in) / Number(form.artwork_height_in);
@@ -1369,12 +1370,14 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
           filesToUpload = [exact.file, ...photos.slice(1)];
         }
       }
+      const mentor = mentorUpload ? { ...mentorUpload.identity, draft: crypto.randomUUID() } : null;
       const uploads = await uploadArtworkFiles(filesToUpload, (progress) => {
         setUploadProgress({ percent: Math.max(0, Math.min(100, Number(progress.percent || 0))), label: progress.label || 'Uploading artwork…' });
-      }, { sharpPreviews: !photographerStudio, originalMaster: paintingUploadCrop ? paintingOriginalPhoto : null });
+      }, { mentor: mentor && { ...mentor, code: mentorUpload.code }, sharpPreviews: !photographerStudio, originalMaster: paintingUploadCrop ? paintingOriginalPhoto : null });
       const payload = {
         ...form,
-        artist_id: artist.id,
+        artist_id: artist?.id,
+        ...(mentor && { mentor }),
         category: photographerStudio ? 'Photography' : 'Painting',
         files: uploads,
         ...(!photographerStudio && paintingUploadCrop ? { approved_crop:true } : {}),
@@ -1423,7 +1426,7 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
         };
       }
       delete payload.dimensions;
-      const result = await api('/api/artist/paintings', {
+      const result = await api(mentorUpload ? '/api/art-o-adda/mentor/paintings' : '/api/artist/paintings', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
@@ -1438,7 +1441,8 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
       revokePaintingPreviewUrls();
       const photoInput = document.getElementById('artist-painting-photo');
       if (photoInput) photoInput.value = '';
-      await loadArtistStudio(false);
+      if (mentorUpload) await mentorUpload.onSaved();
+      else await loadArtistStudio(false);
     } catch (err) {
       setActionResult('publish', 'error', err.message || 'Artwork upload failed.');
     } finally {
@@ -1795,6 +1799,492 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
      AUTHENTICATION LOADING SCREEN
   ========================================== */
 
+  function paintingForm() {
+    return (
+      <form
+        onSubmit={uploadArtwork}
+        onInvalidCapture={(event) => { const closed = event.target.closest?.('details:not([open])'); if (closed) closed.open = true; }}
+        className="mt-5 grid grid-cols-1 gap-3"
+      >
+        {mentorUpload?.verificationFields}
+        <StudioStepRail steps={listingSteps} />
+
+        <div id="listing-photo" className="step-anchor" aria-hidden="true" />
+        <label className={photographerStudio ? 'label' : 'label upload-drop'}
+          onDragOver={photographerStudio ? undefined : event=>event.preventDefault()}
+          onDrop={photographerStudio ? undefined : event=>{
+            event.preventDefault();
+            const input = event.currentTarget.querySelector('input');
+            if (!event.dataTransfer.files.length) return;
+            input.files = event.dataTransfer.files;
+            handleOriginalPaintingFilesSelected({target:input});
+          }}>
+          Artwork master files
+          {!photographerStudio && <span className="block text-xs font-normal">Drop images here or choose files. Put the full artwork first.</span>}
+
+          <input
+            id="artist-painting-photo"
+            type="file"
+            accept="image/jpeg,image/png,image/webp,image/avif,image/tiff"
+            multiple
+            required
+            onChange={handleOriginalPaintingFilesSelected}
+            className="mt-2 block w-full text-xs"
+          />
+
+          <small className="mt-1 block text-muted">
+            {photos.length} selected ·{' '}
+            {'One master photo and up to four supporting views, up to 50 MB each. Use the original camera file for the most detail. The gallery displays a separate preview.'}
+          </small>
+        </label>
+
+        {!photographerStudio && paintingOriginalPhoto && (
+          <section className="rounded-2xl border border-[#D5C5AA] bg-[#F9F4EA] p-4">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <p className="eyebrow">Your painting</p>
+                <p className="mt-1 text-xs leading-5 text-muted">Choose the four inside corners where the painting meets its frame or mat. Enter the width and height of the painting itself.</p>
+              </div>
+              {!paintingCropperRequest || paintingCropperRequest.kind !== 'upload' ? (
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={openNewPaintingCropper}
+                    className="rounded-full border border-[#B88746] bg-[#18221D] px-4 py-2.5 text-[9px] font-bold uppercase tracking-[.15em] text-[#F7F1E3] shadow-sm transition hover:bg-[#2F4239]"
+                  >
+                    {paintingUploadCrop ? 'Adjust corners' : 'Select painting'}
+                  </button>
+                  {paintingUploadCrop && (
+                    <button type="button" onClick={resetNewPaintingToOriginal} className="rounded-full border border-[#C9B99F] bg-white px-4 py-2.5 text-[9px] font-bold uppercase tracking-[.15em] text-[#51483F] transition hover:bg-[#F5EFE5]">
+                      Reset to Original Photo
+                    </button>
+                  )}
+                </div>
+              ) : null}
+            </div>
+
+            {paintingCropperRequest?.kind === 'upload' ? (
+              <div className="mt-4">
+                <PerspectiveArtworkCropper
+                  allowLightCorrection
+                  file={paintingCropperRequest.file || null}
+                  imageUrl={paintingCropperRequest.imageUrl || ''}
+                  initialCrop={paintingCropperRequest.initialCrop}
+                  widthIn={form.artwork_width_in}
+                  heightIn={form.artwork_height_in}
+                  onSizeChange={(patch) => setForm((current) => applyFrameOuterCalculation(current, Object.fromEntries(Object.entries(patch).map(([key, value]) => [key === 'widthIn' ? 'artwork_width_in' : 'artwork_height_in', value]))))}
+                  onApply={applyPerspectiveArtworkCrop}
+                  onCancel={() => setPaintingCropperRequest(null)}
+                />
+              </div>
+            ) : (
+              <>
+                <div className="mt-4">
+                  <div className="grid place-items-center bg-[#f5f2eb] p-4">
+                    <img alt={form.title || 'Your painting'} draggable={false}
+                      src={paintingUploadCrop?.previewUrl || paintingOriginalPreviewUrl}
+                      className="block h-auto max-h-[62dvh] max-w-full object-contain"
+                      style={{ boxShadow: 'none', filter: 'none' }} />
+                  </div>
+                </div>
+                <details className="mt-3 text-xs text-[#51483F]">
+                  <summary className="cursor-pointer font-semibold">Inspect full-resolution preview</summary>
+                  <div className="mt-3 max-h-[64dvh] overflow-auto overscroll-contain rounded-xl bg-[#ece2d0]" tabIndex={0} aria-label="Scroll to inspect the full-resolution image">
+                    <img className="block h-auto max-w-none" style={{ boxShadow: "none", filter: "none" }} loading="lazy" draggable={false}
+                      src={paintingUploadCrop?.previewUrl || paintingOriginalPreviewUrl}
+                      alt={form.title || 'Your painting at original resolution'}/>
+                  </div>
+                  <p className="mt-2">Scroll to inspect details before publishing. The private master keeps the original file.</p>
+                </details>
+                <p className="mt-3 text-xs leading-5 text-[#51483F]" role="status" aria-live="polite">
+                  {paintingUploadCrop
+                    ? `Selected painting · ${paintingUploadCrop.width.toLocaleString('en-IN')} × ${paintingUploadCrop.height.toLocaleString('en-IN')} px. ${paintingUploadCrop.lightAdjusted ? 'Lighting balanced. Check colours or use Adjust corners to turn correction off.' : 'Original lighting retained.'}`
+                    : 'Choose Select painting to confirm the inside edges before publishing.'}
+                </p>
+              </>
+            )}
+          </section>
+        )}
+
+        <div id="listing-size" className="step-anchor" aria-hidden="true" />
+        <section className="rounded-2xl border border-[#D5C5AA] bg-white/60 p-4">
+          <p className="eyebrow">Exact artwork dimensions · public size callout</p>
+          <p className="mt-1 text-xs leading-5 text-muted">Enter the actual artwork width and height. These measurements appear on the public listing and its separate dimension-guide view.</p>
+          <label className="label mt-3 block">Quick-select canvas board size
+            <select className="field mt-1" value={MARKET_CANVAS_SIZES.some(([width, height]) => Number(form.artwork_width_in) === width && Number(form.artwork_height_in) === height) ? `${form.artwork_width_in}x${form.artwork_height_in}` : 'custom'} onChange={(event) => {
+              const selected = MARKET_CANVAS_SIZES.find(([width, height]) => `${width}x${height}` === event.target.value);
+              if (selected) setForm((current) => applyFrameOuterCalculation(current, { artwork_width_in: String(selected[0]), artwork_height_in: String(selected[1]) }));
+            }}>
+              <option value="custom">Custom inches</option>
+              {MARKET_CANVAS_SIZES.map(([width, height]) => <option key={`${width}x${height}`} value={`${width}x${height}`}>{width} × {height} in{approximatePaperSizeLabel(width, height) ? ` · approx. ${approximatePaperSizeLabel(width, height)}` : ''}</option>)}
+            </select>
+          </label>
+          <div className="mt-3 grid grid-cols-2 gap-3">
+            <label className="label">Width (in)<input className="field mt-1" type="number" min="0.1" max="1000" step="0.01" required value={form.artwork_width_in} onChange={(event) => setForm((current) => applyFrameOuterCalculation(current, { artwork_width_in: event.target.value }))}/></label>
+            <label className="label">Height (in)<input className="field mt-1" type="number" min="0.1" max="1000" step="0.01" required value={form.artwork_height_in} onChange={(event) => setForm((current) => applyFrameOuterCalculation(current, { artwork_height_in: event.target.value }))}/></label>
+          </div>
+          {approximatePaperSizeLabel(form.artwork_width_in, form.artwork_height_in) && <p className="mt-2 text-[10px] font-medium text-[#2F4239]">Your entered dimensions are close to standard {approximatePaperSizeLabel(form.artwork_width_in, form.artwork_height_in)} paper size. The exact dimensions above remain unchanged.</p>}
+        </section>
+
+        <div id="listing-story" className="step-anchor" aria-hidden="true" />
+        {[
+          ['title', 'Title'],
+          [
+            'medium',
+            form.category === 'Photography'
+              ? 'Photographic process / medium'
+              : 'Medium',
+          ],
+        ].map(([name, label]) => (
+          <label className="label" key={name}>
+            {label}
+
+            <input
+              className="field mt-1"
+              value={form[name]}
+              onChange={(e) => setForm(
+                (current) => ({
+                  ...current,
+                  [name]: e.target.value,
+                })
+              )}
+              required
+              maxLength={
+                name === 'title' ? 120 : 100
+              }
+            />
+          </label>
+        ))}
+
+        <label className="label">
+          Artwork story / description
+
+          <textarea
+            className="field mt-1 min-h-24"
+            maxLength={3000}
+            value={form.description}
+            onChange={(e) => setForm((current) => ({
+              ...current,
+              description: e.target.value,
+            }))}
+            placeholder="Share the feeling, process and story behind this work."
+          />
+        </label>
+
+        {/* LISTING PRICE */}
+        <EarningsEstimate creator={saleCreator} packing={previewSelfPackingCost} price={previewArtworkPrice} framed={form.presentation_mode === 'both' ? form.framed_price : 0} />
+        <div id="listing-price" className="step-anchor" aria-hidden="true" />
+
+        {form.presentation_mode !== 'both' && <label className="label">
+          Artwork Selling Price (₹) · excludes packing
+
+          <input
+            className="field mt-1"
+            value={form.price}
+            onChange={(e) => setForm((current) => ({
+              ...current,
+              price: e.target.value,
+            }))}
+            required
+            type="number"
+            min="1"
+            step="0.01"
+          />
+          <small className="text-muted">Enter the retail selling price for the artwork before packing. Your Artist / Platform split is shown below.</small>
+        </label>}
+        {form.presentation_mode === 'both' && <p className="rounded-xl border border-[#D5C5AA] bg-white/70 p-3 text-xs leading-5 text-muted">Enter separate Unframed and Framed artwork selling prices above. The self-packing amount below is added once to the selected presentation at checkout.</p>}
+        <div className="rounded-xl border border-[#B88746]/45 bg-[#F7F2E7] p-3 text-xs leading-5 text-[#51483F]">
+          <b className="block text-[10px] uppercase tracking-[.13em] text-[#2F4239]">Artist Self-Packing Standard</b>
+          <p className="mt-1">All original paintings are packed by the artist prior to courier pickup using the selected packaging format above. Enter your fair packing material cost below—100% of this packing charge goes directly to you and is shown transparently within the collector's MRP.</p>
+        </div>
+        <label className="label">
+          Artist Protective Packaging Cost (₹)
+          <input className="field mt-1" type="number" min="0" max="1000000" step="0.01" value={form.self_packing_cost} onChange={(event) => setForm((current) => ({ ...current, self_packing_cost: event.target.value }))} />
+          <small className="mt-1 block text-muted">This amount is added to the public MRP. It is paid entirely to you and is excluded from the artwork commission split.</small>
+        </label>
+        <section className="overflow-hidden rounded-2xl border border-[#B88746]/70 bg-[#F7F2E7] p-4 shadow-[0_8px_24px_rgba(77,59,35,0.07)]">
+          <p className="border-b border-[#B88746]/45 pb-3 text-xs leading-6 text-[#51483F]">Your artwork selling price (excluding packing cost) is split <b>{isArtOAdda ? '70% Artist / 15% Mentor Sri Pranab Roy / 15% Artiste' : `${Math.round(artistShareRate * 100)}% Artist / ${Math.round(artistCommissionRate * 100)}% Platform`}</b>{!isArtOAdda ? ` (${artist?.is_founding_artist ? 'Founding Artist' : 'Standard Artist'})` : ''}. Any self-packing cost entered above is added separately and 100% recovered by you.</p>
+          <div className="mt-3 grid gap-2 sm:grid-cols-3">
+            <div className="rounded-xl border border-[#2F4239] bg-[#2F4239] p-3 text-[#F7F2E7]"><span className="block text-[9px] font-bold uppercase tracking-[.14em] text-[#E6D4B2]">Artist share</span><b className="mt-1 block font-display text-2xl">{money(previewArtistTotal)}</b><small className="mt-1 block text-[10px] leading-4 text-[#E5E7DF]">Includes 100% self-packing recovery</small></div>
+            <div className="rounded-xl border border-[#D6C6A9] bg-white/75 p-3"><span className="block text-[9px] font-bold uppercase tracking-[.14em] text-[#78684F]">Platform commission</span><b className="mt-1 block font-display text-xl text-[#3E463F]">{money(previewPlatformShare)}</b>{isArtOAdda && <p>Mentor Sri Pranab Roy {money(previewSplit.organization_fee)}</p>}<small className="mt-1 block text-[10px] leading-4 text-muted">Artwork selling price only</small></div>
+            <div className="rounded-xl border border-[#D6C6A9] bg-white/75 p-3"><span className="block text-[9px] font-bold uppercase tracking-[.14em] text-[#78684F]">Collector total</span><b className="mt-1 block font-display text-xl text-[#3E463F]">{money(previewArtworkPrice + previewSelfPackingCost)}</b><small className="mt-1 block text-[10px] leading-4 text-muted">Before courier charges</small></div>
+          </div>
+        </section>
+
+        {previewArtworkPrice > 0 && <p className="rounded-xl border border-[#D5C5AA] bg-white/70 p-3 text-[13px] leading-6 text-[#51483F]">Collectors outside India see <b>{money(internationalExportPrice(previewArtworkPrice).inr + previewSelfPackingCost)}</b>, calculated for you from this price. It ships unframed, and air courier is added at checkout.</p>}
+        <details className="listing-more" open={form.presentation_mode === 'both' || undefined}>
+          <summary>Framing, packing and extras <span>Already filled in. Open only to change something.</span></summary>
+          <div className="grid grid-cols-1 gap-3 pt-3">
+        <div id="listing-presentation" className="step-anchor" aria-hidden="true" />
+        <div>
+          <p className="choice-label">Presentation offer</p>
+          <SegmentedToggle
+            as="choice"
+            layout="fill"
+            label="Presentation offer"
+            value={form.presentation_mode}
+            onChange={(mode) => setForm((current) => { const deliveryFormat = current.delivery_format === PAINTING_FRAMED_FORMAT ? 'Canvas Board' : current.delivery_format; const packagingMethod = getDefaultPainterPackagingMethod({ framedStatus: 'Unframed', deliveryFormat }); return { ...current, presentation_mode: mode, framed_status: 'Unframed', delivery_format: deliveryFormat, packaging_method: packagingMethod, packaging_depth_in: String(getDefaultPainterPackagingDepth(packagingMethod)) }; })}
+            options={[{ value: 'single', label: 'One format' }, { value: 'both', label: 'Unframed and framed' }]}
+          />
+          <small className="mt-1.5 block text-muted">With both, collectors can switch the presentation and see its matching price before checkout.</small>
+        </div>
+        {isArtOAdda && <div>
+          <p className="choice-label">Dispatch / pickup location</p>
+          <SegmentedToggle
+            as="choice"
+            layout="fill"
+            label="Dispatch or pickup location"
+            value={form.pickup_origin || 'artist_personal'}
+            onChange={(origin) => setForm((current) => ({ ...current, pickup_origin: origin }))}
+            options={[{ value: 'artist_personal', label: 'My studio' }, { value: 'art_o_adda_studio', label: 'Art O Adda Studio' }]}
+          />
+          <small className="mt-1.5 block text-muted">Where this painting will be handed to the courier.</small>
+        </div>}
+
+        {form.presentation_mode !== 'both' && <div>
+          <p className="choice-label">Framed or unframed</p>
+          <SegmentedToggle
+            as="choice"
+            layout="fill"
+            label="Framed or unframed"
+            value={form.framed_status}
+            onChange={(nextStatus) => setForm((current) => {
+              return {
+                ...current,
+                framed_status: nextStatus,
+                delivery_format: nextStatus === 'Framed'
+                  ? PAINTING_FRAMED_FORMAT
+                  : current.delivery_format === PAINTING_FRAMED_FORMAT ? 'Canvas Board' : current.delivery_format,
+                packaging_method: nextStatus === 'Framed'
+                  ? 'reinforced_framed_box'
+                  : (current.packaging_method === 'reinforced_framed_box' ? getDefaultPainterPackagingMethod({ framedStatus: 'Unframed', deliveryFormat: current.delivery_format === PAINTING_FRAMED_FORMAT ? 'Canvas Board' : current.delivery_format }) : current.packaging_method),
+                packaging_depth_in: String(getDefaultPainterPackagingDepth(nextStatus === 'Framed' ? 'reinforced_framed_box' : (current.packaging_method === 'reinforced_framed_box' ? getDefaultPainterPackagingMethod({ framedStatus: 'Unframed', deliveryFormat: current.delivery_format === PAINTING_FRAMED_FORMAT ? 'Canvas Board' : current.delivery_format }) : current.packaging_method))),
+              };
+            })}
+            options={[{ value: 'Unframed', label: 'Unframed' }, { value: 'Framed', label: 'Framed' }]}
+          />
+          <small className="mt-1.5 block text-muted">One artwork photo is enough. A framed work does not need a second photograph.</small>
+        </div>}
+
+        <section className="rounded-2xl border border-[#D5C5AA] bg-white/60 p-5">
+          <div><h3 className="font-display text-xl">Artwork presentation &amp; delivery format</h3><p className="mt-1 text-xs leading-5 text-muted">Choose how this artwork will be presented and prepared for delivery.</p></div>
+          <label className="label mt-3 block">Presentation format
+            <select className="field mt-1" value={form.delivery_format} onChange={(e) => setForm((current) => { const framedStatus = e.target.value === PAINTING_FRAMED_FORMAT ? 'Framed' : 'Unframed'; const packagingMethod = getDefaultPainterPackagingMethod({ framedStatus, deliveryFormat: e.target.value }); const next = { ...current, delivery_format: e.target.value, framed_status: framedStatus, packaging_method: packagingMethod, packaging_depth_in: String(getDefaultPainterPackagingDepth(packagingMethod)) }; return framedStatus === 'Framed' ? applyFrameOuterCalculation(next) : next; })}>
+              <option>Canvas Board</option>
+                          <option>Stretched Canvas (Gallery-Wrapped, Unframed)</option>
+              {form.presentation_mode !== 'both' && <option>Framed Artwork (Canvas or Paper, Ready to Hang)</option>}
+              <option>Rolled Canvas (Unstretched, Shipped in Protective Tube)</option>
+              <option>Unframed Fine-Art Paper / Print (Flat)</option>
+              <option>Unframed Fine-Art Paper / Print (Rolled in Protective Tube)</option>
+              {form.delivery_format === 'Unframed Fine-Art Paper / Print (Flat or Tube)' && <option>Unframed Fine-Art Paper / Print (Flat or Tube)</option>}
+              <option>Rigid Panel / Canvas Board / Wood / Metal</option>
+              <option>Other (Specify exact format)</option>
+            </select>
+            <small className="mt-1 block text-muted">Choose the packaging method that matches how you will prepare this painting. Courier parcel dimensions and volumetric weight are calculated from the artwork size and selected packaging method.</small>
+          </label>
+          {form.delivery_format === 'Other (Specify exact format)' && <label className="label mt-3 block">Exact presentation / packing format
+            <input className="field mt-1" maxLength={160} required value={form.delivery_format_other} onChange={(e) => setForm((current) => ({ ...current, delivery_format_other: e.target.value }))} placeholder="e.g. 2-Panel Diptych or Textured Relief on Board" />
+          </label>}
+          {form.presentation_mode === 'both' && <div className="mt-3 grid gap-3 sm:grid-cols-2"><label className="label">Unframed Price ₹<input className="field mt-1" type="number" min="1" step="0.01" required value={form.unframed_price} onChange={(event) => setForm((current) => ({ ...current, unframed_price: event.target.value, price: event.target.value }))} /></label><label className="label">Framed Price ₹<input className="field mt-1" type="number" min="1" step="0.01" required value={form.framed_price} onChange={(event) => setForm((current) => ({ ...current, framed_price: event.target.value }))} /></label></div>}
+          <div className="mt-4 rounded-xl border border-[#2F4239]/20 bg-[#F7F2E7] p-3">
+            <p className="text-[10px] font-bold uppercase tracking-[.15em] text-[#2F4239]">Packing responsibility</p>
+            <p className="mt-1 text-sm font-semibold text-[#2F4239]">Artist Self-Packing</p>
+            <p className="mt-1 text-xs leading-5 text-muted">You will pack this original artwork at your own studio / home before courier pickup using the packaging method selected below.</p>
+          </div>
+          {(form.framed_status === 'Framed' || form.presentation_mode === 'both') && <section className="mt-3 rounded-xl border border-[#B88746]/55 bg-[#FAF7F1] p-3 sm:col-span-2">
+            <p className="text-[10px] font-bold uppercase tracking-[.14em] text-[#51483F]">Outer framed dimensions</p>
+            <div className="mt-2 grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <label className="label">Mat / Margin around artwork
+                <select className="field mt-1" value={form.frame_margin_in || '2'} onChange={(event) => setForm((current) => applyFrameOuterCalculation(current, { frame_margin_in: event.target.value }))}>
+                  {FRAME_MARGIN_CHOICES.map((choice) => <option key={choice.value} value={choice.value}>{choice.label}</option>)}
+                  <option value="custom">Custom measured outer dimensions</option>
+                </select>
+              </label>
+              <label className="label">Frame moulding width
+                <select className="field mt-1" value={form.frame_border_in || '1'} onChange={(event) => setForm((current) => applyFrameOuterCalculation(current, { frame_border_in: event.target.value }))}>
+                  {FRAME_BORDER_CHOICES.map((choice) => <option key={choice.value} value={choice.value}>{choice.label}</option>)}
+                  <option value="custom">Custom measured outer dimensions</option>
+                </select>
+              </label>
+              <label className="label">Outer Framed Width (in)
+                <input className="field mt-1" type="number" step="0.01" min="0" max="1000" value={form.framed_outer_width_in} onChange={(event) => setForm((current) => ({ ...current, frame_margin_in: 'custom', framed_outer_width_in: event.target.value }))} placeholder="Enter outer width" />
+              </label>
+              <label className="label">Outer Framed Height (in)
+                <input className="field mt-1" type="number" step="0.01" min="0" max="1000" value={form.framed_outer_height_in} onChange={(event) => setForm((current) => ({ ...current, frame_margin_in: 'custom', framed_outer_height_in: event.target.value }))} placeholder="Enter outer height" />
+              </label>
+              <button type="button" className="btn-secondary min-h-[42px] whitespace-normal text-xs sm:col-span-2" disabled={!getSuggestedFramedOuterDimensions(form.artwork_width_in, form.artwork_height_in)} onClick={() => {
+                const width = Number(form.artwork_width_in);
+                const height = Number(form.artwork_height_in);
+                const small = width <= 9 && height <= 12.5;
+                setForm((current) => applyFrameOuterCalculation(current, { frame_margin_in: '2', frame_border_in: small ? '1' : '1.5' }));
+              }}>Auto-fill (+6 in A4 mat &amp; 1&quot; frame / +7 in canvas mat &amp; 1.5&quot; frame)</button>
+            </div>
+            <p className="mt-2 rounded-lg border border-[#B88746]/35 bg-white px-3 py-2 text-xs font-semibold leading-5 text-[#2F4239]">Artwork ({form.artwork_width_in || 'W'} × {form.artwork_height_in || 'H'} in) + Margin {form.frame_margin_in === 'custom' ? '(custom)' : `${form.frame_margin_in || '2'} in each side`} + Frame {form.frame_border_in === 'custom' ? '(custom)' : `${form.frame_border_in || '1'} in each side`} = Final Framed Size ({form.framed_outer_width_in || '—'} × {form.framed_outer_height_in || '—'} in) → Auto Shiprocket Carton &amp; Billable Weight</p>
+            <small className="mt-2 block text-muted">Set the mat and moulding sizes to calculate the outer frame, or type tape-measured dimensions directly. Manual dimensions are preserved until an automatic option is selected.</small>
+          </section>}
+        </section>
+
+
+        <label className="label">Optional video links · one HTTPS URL per line<textarea className="field mt-1 min-h-20" maxLength={10000} value={form.video_urls} onChange={(event) => setForm((current) => ({ ...current, video_urls: event.target.value }))} placeholder="https://…" /></label>
+        {/* STOCK, EDITION AND PRINT DETAILS */}
+
+        {photographerStudio && <p className="rounded-xl border border-[#D5C5AA] bg-[#F7F2E7] p-3 text-xs leading-5 text-muted">Fine-Art Photography stock is managed automatically from the launched Grade I–IV editions (30 / 20 / 10 / 5). No manual stock quantity is required.</p>}
+        {[
+          [
+            'stock_quantity',
+            'Stock quantity',
+          ],
+          [
+            'edition_details',
+            'Edition details (optional)',
+          ],
+          [
+            'print_details',
+            'Print / paper details (optional)',
+          ],
+          [
+            'weight_kg',
+            'Packed weight (kg)',
+          ],
+        ].filter(([name]) => photographerStudio ? !['weight_kg', 'stock_quantity'].includes(name) : name !== 'weight_kg').map(([name, label]) => (
+          <label className="label" key={name}>
+            {label}
+
+            <input
+              className="field mt-1"
+              value={form[name]}
+              onChange={(e) => setForm((current) => ({
+                ...current,
+                [name]: e.target.value,
+              }))}
+              required={
+                name === 'stock_quantity' ||
+                name === 'weight_kg'
+              }
+              type={
+                ['weight_kg', 'stock_quantity'].includes(name)
+                  ? 'number'
+                  : 'text'
+              }
+              step={
+                name === 'weight_kg'
+                  ? '0.1'
+                  : name === 'stock_quantity'
+                    ? '1'
+                    : undefined
+              }
+              min={
+                name === 'weight_kg'
+                  ? '0.2'
+                  : name === 'stock_quantity'
+                    ? '1'
+                    : undefined
+              }
+              max={
+                name === 'stock_quantity'
+                  ? '10000'
+                  : name === 'weight_kg'
+                    ? '200'
+                    : undefined
+              }
+            />
+
+            {name === 'weight_kg' && (
+              <small className="text-muted">
+                Light parcels from 0.2 kg · default 0.5 kg
+              </small>
+            )}
+
+            {name === 'stock_quantity' && (
+              <small className="text-muted">
+                Set 1 for a one-off original or higher
+                for limited print editions.
+              </small>
+            )}
+          </label>
+        ))}
+
+        <section className="rounded-2xl border border-[#D5C5AA] bg-white/60 p-4">
+          <p className="eyebrow">Packaging method &amp; courier parcel calculation</p>
+          <label className="label mt-3 block">Packaging Method
+            <select className="field mt-1" value={form.packaging_method} onChange={(event) => setForm((current) => ({ ...current, packaging_method: event.target.value, packaging_depth_in: String(getDefaultPainterPackagingDepth(event.target.value)) }))}>
+              {PAINTER_PACKAGING_METHODS.map((method) => <option key={method.key} value={method.key}>{method.label}</option>)}
+            </select>
+          </label>
+          <p className="mt-2 rounded-lg bg-[#F7F2E7] p-3 text-xs leading-5 text-muted">{PAINTER_PACKAGING_METHODS.find((method) => method.key === form.packaging_method)?.guidance}</p>
+          <div className="mt-3 grid grid-cols-2 gap-2">
+            <label className="label">Depth / Thickness (in)
+              <input className="field mt-1" type="number" min="0.1" max="24" step="0.1" value={form.packaging_depth_in} onChange={(event) => setForm((current) => ({ ...current, packaging_depth_in: event.target.value }))}/>
+            </label>
+            <label className="label">Measured packed gross weight (kg) · optional
+              <input className="field mt-1" type="number" min="0.01" max="200" step="0.01" value={form.manual_packed_weight_kg} onChange={(event) => setForm((current) => ({ ...current, manual_packed_weight_kg: event.target.value }))} placeholder="Weigh the sealed parcel; optional"/>
+            </label>
+          </div>
+          <div className="mt-2 rounded-xl border border-[#D5C5AA] bg-white/80 p-3">
+            <p className="text-xs font-bold text-[#2F4239]">Measured final outer carton (inches) · optional</p>
+            <p className="mt-1 text-[11px] leading-5 text-muted">For the most accurate courier quote, measure the outside length, breadth and height of the fully sealed carton after wrapping, corner guards and cushioning. Enter all three in inches, or leave all three blank to use the calculated estimate.</p>
+            <div className="mt-2 grid grid-cols-3 gap-2">
+              <label className="label">Length (in)<input className="field mt-1" type="number" min="0.2" max="118.11" step="0.01" value={form.manual_packed_length_in} onChange={(event) => setForm((current) => ({ ...current, manual_packed_length_in: event.target.value }))} placeholder="in"/></label>
+              <label className="label">Breadth (in)<input className="field mt-1" type="number" min="0.2" max="118.11" step="0.01" value={form.manual_packed_breadth_in} onChange={(event) => setForm((current) => ({ ...current, manual_packed_breadth_in: event.target.value }))} placeholder="in"/></label>
+              <label className="label">Height (in)<input className="field mt-1" type="number" min="0.2" max="118.11" step="0.01" value={form.manual_packed_height_in} onChange={(event) => setForm((current) => ({ ...current, manual_packed_height_in: event.target.value }))} placeholder="in"/></label>
+            </div>
+          </div>
+          {(() => {
+            try {
+              const previewFramedStatus = form.framed_status === 'Framed' ? 'Framed' : 'Unframed';
+              const framedOuterDimensions = resolveFramedOuterDimensions(form);
+              const previewPackagingMethod = previewFramedStatus === 'Framed' ? 'reinforced_framed_box' : form.packaging_method;
+              const parcel = calculatePainterParcel({
+                artworkWidthIn: form.artwork_width_in,
+                artworkHeightIn: form.artwork_height_in,
+                framedStatus: previewFramedStatus,
+                outerFramedWidthIn: framedOuterDimensions.framed_outer_width_in,
+                outerFramedHeightIn: framedOuterDimensions.framed_outer_height_in,
+                packagingMethod: previewPackagingMethod,
+                packagingDepthIn: previewFramedStatus === 'Framed' ? 2.2 : form.packaging_depth_in,
+                manualPackedWeightKg: form.manual_packed_weight_kg,
+                manualPackedDimensionsCm: {
+                  length_cm: inchesAsCentimetres(form.manual_packed_length_in),
+                  breadth_cm: inchesAsCentimetres(form.manual_packed_breadth_in),
+                  height_cm: inchesAsCentimetres(form.manual_packed_height_in),
+                },
+              });
+              return <div className="mt-3 rounded-xl border border-[#B88746]/45 bg-[#F7F2E7] p-3 text-xs leading-5">
+                <p className="font-bold uppercase tracking-wider text-[#2F4239]">Calculated packed outer parcel</p>
+                <p className="mt-1">{centimetresAsInches(parcel.length_cm)} × {centimetresAsInches(parcel.breadth_cm)} × {centimetresAsInches(parcel.height_cm)} in</p>
+                <p className="mt-1">Estimated dimensional weight (common ÷ 5,000 guide): <b>{parcel.volumetric_weight_kg.toFixed(3)} kg</b></p>
+                <p>Shiprocket gross-weight input: <b>{parcel.weight_kg.toFixed(3)} kg</b> · {parcel.weight_basis === 'measured_packed_gross_weight' ? 'measured packed weight' : 'estimated packed weight'}</p>
+                <p>Indicative billable comparison: <b>{parcel.billable_weight_kg.toFixed(3)} kg</b> · {parcel.dimensions_basis === 'measured_final_outer_package_dimensions' ? 'measured carton dimensions' : 'calculated carton estimate'}</p>
+                <small className="mt-1 block text-muted">All dimensions shown here are inches. Artiste automatically converts them for the courier service. A physical scale reading and final sealed-carton measurements give the most accurate quote; the live courier quote accounts for the selected carrier's rules.</small>
+              </div>;
+            } catch (error) {
+              return <p className="mt-3 text-xs text-muted">Enter valid artwork dimensions and a packaging depth to preview the courier parcel: {error.message}</p>;
+            }
+          })()}
+        </section>
+
+          </div>
+        </details>
+
+        {uploadProgress && <div className="rounded-xl border border-[#D5C5AA] bg-white p-3" role="status" aria-live="polite"><div className="flex items-center justify-between gap-3 text-xs"><span>{uploadProgress.label}</span><b className="tabular-nums">{uploadProgress.percent}%</b></div><div className="mt-2 h-2 overflow-hidden rounded-full bg-[#eee5d9]"><div className="h-full rounded-full bg-[#C69249] transition-[width] duration-200" style={{ width: `${uploadProgress.percent}%` }}/></div></div>}
+
+        <button
+          disabled={busy || isSuspended || (mentorUpload && !mentorUpload.ready)}
+          className="btn-primary inline-flex items-center justify-center gap-2"
+        >
+          {busy
+            ? <><span className="inline-spinner"/> PUBLISHING ARTWORK...</>
+            : isSuspended
+              ? 'Studio suspended'
+              : <>Publish Artwork <ArrowUpRight size={15}/></>}
+        </button>
+        <InlineActionFeedback feedback={actionFeedback.publish}/>
+
+      </form>
+    );
+  }
+
+  if (mentorUpload) return <fieldset disabled={busy} className="min-w-0">{paintingForm()}</fieldset>;
   if (authLoading) {
     return (
       <main className="paper-grain min-h-screen px-5 py-16">
@@ -2132,485 +2622,7 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '' }) {
                         <InlineActionFeedback feedback={actionFeedback.publish}/>
                       </form>
                     ) : (
-                    <form
-                      onSubmit={uploadArtwork}
-                      onInvalidCapture={(event) => { const closed = event.target.closest?.('details:not([open])'); if (closed) closed.open = true; }}
-                      className="mt-5 grid grid-cols-1 gap-3"
-                    >
-                      <StudioStepRail steps={listingSteps} />
-
-                      <div id="listing-photo" className="step-anchor" aria-hidden="true" />
-                      <label className={photographerStudio ? 'label' : 'label upload-drop'}
-                        onDragOver={photographerStudio ? undefined : event=>event.preventDefault()}
-                        onDrop={photographerStudio ? undefined : event=>{
-                          event.preventDefault();
-                          const input = event.currentTarget.querySelector('input');
-                          if (!event.dataTransfer.files.length) return;
-                          input.files = event.dataTransfer.files;
-                          handleOriginalPaintingFilesSelected({target:input});
-                        }}>
-                        Artwork master files
-                        {!photographerStudio && <span className="block text-xs font-normal">Drop images here or choose files. Put the full artwork first.</span>}
-
-                        <input
-                          id="artist-painting-photo"
-                          type="file"
-                          accept="image/jpeg,image/png,image/webp,image/avif,image/tiff"
-                          multiple
-                          required
-                          onChange={handleOriginalPaintingFilesSelected}
-                          className="mt-2 block w-full text-xs"
-                        />
-
-                        <small className="mt-1 block text-muted">
-                          {photos.length} selected ·{' '}
-                          {'One master photo and up to four supporting views, up to 50 MB each. Use the original camera file for the most detail. The gallery displays a separate preview.'}
-                        </small>
-                      </label>
-
-                      {!photographerStudio && paintingOriginalPhoto && (
-                        <section className="rounded-2xl border border-[#D5C5AA] bg-[#F9F4EA] p-4">
-                          <div className="flex flex-wrap items-start justify-between gap-3">
-                            <div>
-                              <p className="eyebrow">Your painting</p>
-                              <p className="mt-1 text-xs leading-5 text-muted">Choose the four inside corners where the painting meets its frame or mat. Enter the width and height of the painting itself.</p>
-                            </div>
-                            {!paintingCropperRequest || paintingCropperRequest.kind !== 'upload' ? (
-                              <div className="flex flex-wrap gap-2">
-                                <button
-                                  type="button"
-                                  onClick={openNewPaintingCropper}
-                                  className="rounded-full border border-[#B88746] bg-[#18221D] px-4 py-2.5 text-[9px] font-bold uppercase tracking-[.15em] text-[#F7F1E3] shadow-sm transition hover:bg-[#2F4239]"
-                                >
-                                  {paintingUploadCrop ? 'Adjust corners' : 'Select painting'}
-                                </button>
-                                {paintingUploadCrop && (
-                                  <button type="button" onClick={resetNewPaintingToOriginal} className="rounded-full border border-[#C9B99F] bg-white px-4 py-2.5 text-[9px] font-bold uppercase tracking-[.15em] text-[#51483F] transition hover:bg-[#F5EFE5]">
-                                    Reset to Original Photo
-                                  </button>
-                                )}
-                              </div>
-                            ) : null}
-                          </div>
-
-                          {paintingCropperRequest?.kind === 'upload' ? (
-                            <div className="mt-4">
-                              <PerspectiveArtworkCropper
-                                allowLightCorrection
-                                file={paintingCropperRequest.file || null}
-                                imageUrl={paintingCropperRequest.imageUrl || ''}
-                                initialCrop={paintingCropperRequest.initialCrop}
-                                widthIn={form.artwork_width_in}
-                                heightIn={form.artwork_height_in}
-                                onSizeChange={(patch) => setForm((current) => applyFrameOuterCalculation(current, Object.fromEntries(Object.entries(patch).map(([key, value]) => [key === 'widthIn' ? 'artwork_width_in' : 'artwork_height_in', value]))))}
-                                onApply={applyPerspectiveArtworkCrop}
-                                onCancel={() => setPaintingCropperRequest(null)}
-                              />
-                            </div>
-                          ) : (
-                            <>
-                              <div className="mt-4">
-                                <div className="grid place-items-center bg-[#f5f2eb] p-4">
-                                  <img alt={form.title || 'Your painting'} draggable={false}
-                                    src={paintingUploadCrop?.previewUrl || paintingOriginalPreviewUrl}
-                                    className="block h-auto max-h-[62dvh] max-w-full object-contain"
-                                    style={{ boxShadow: 'none', filter: 'none' }} />
-                                </div>
-                              </div>
-                              <details className="mt-3 text-xs text-[#51483F]">
-                                <summary className="cursor-pointer font-semibold">Inspect full-resolution preview</summary>
-                                <div className="mt-3 max-h-[64dvh] overflow-auto overscroll-contain rounded-xl bg-[#ece2d0]" tabIndex={0} aria-label="Scroll to inspect the full-resolution image">
-                                  <img className="block h-auto max-w-none" style={{ boxShadow: "none", filter: "none" }} loading="lazy" draggable={false}
-                                    src={paintingUploadCrop?.previewUrl || paintingOriginalPreviewUrl}
-                                    alt={form.title || 'Your painting at original resolution'}/>
-                                </div>
-                                <p className="mt-2">Scroll to inspect details before publishing. The private master keeps the original file.</p>
-                              </details>
-                              <p className="mt-3 text-xs leading-5 text-[#51483F]" role="status" aria-live="polite">
-                                {paintingUploadCrop
-                                  ? `Selected painting · ${paintingUploadCrop.width.toLocaleString('en-IN')} × ${paintingUploadCrop.height.toLocaleString('en-IN')} px. ${paintingUploadCrop.lightAdjusted ? 'Lighting balanced. Check colours or use Adjust corners to turn correction off.' : 'Original lighting retained.'}`
-                                  : 'Choose Select painting to confirm the inside edges before publishing.'}
-                              </p>
-                            </>
-                          )}
-                        </section>
-                      )}
-
-                      <div id="listing-size" className="step-anchor" aria-hidden="true" />
-                      <section className="rounded-2xl border border-[#D5C5AA] bg-white/60 p-4">
-                        <p className="eyebrow">Exact artwork dimensions · public size callout</p>
-                        <p className="mt-1 text-xs leading-5 text-muted">Enter the actual artwork width and height. These measurements appear on the public listing and its separate dimension-guide view.</p>
-                        <label className="label mt-3 block">Quick-select canvas board size
-                          <select className="field mt-1" value={MARKET_CANVAS_SIZES.some(([width, height]) => Number(form.artwork_width_in) === width && Number(form.artwork_height_in) === height) ? `${form.artwork_width_in}x${form.artwork_height_in}` : 'custom'} onChange={(event) => {
-                            const selected = MARKET_CANVAS_SIZES.find(([width, height]) => `${width}x${height}` === event.target.value);
-                            if (selected) setForm((current) => applyFrameOuterCalculation(current, { artwork_width_in: String(selected[0]), artwork_height_in: String(selected[1]) }));
-                          }}>
-                            <option value="custom">Custom inches</option>
-                            {MARKET_CANVAS_SIZES.map(([width, height]) => <option key={`${width}x${height}`} value={`${width}x${height}`}>{width} × {height} in{approximatePaperSizeLabel(width, height) ? ` · approx. ${approximatePaperSizeLabel(width, height)}` : ''}</option>)}
-                          </select>
-                        </label>
-                        <div className="mt-3 grid grid-cols-2 gap-3">
-                          <label className="label">Width (in)<input className="field mt-1" type="number" min="0.1" max="1000" step="0.01" required value={form.artwork_width_in} onChange={(event) => setForm((current) => applyFrameOuterCalculation(current, { artwork_width_in: event.target.value }))}/></label>
-                          <label className="label">Height (in)<input className="field mt-1" type="number" min="0.1" max="1000" step="0.01" required value={form.artwork_height_in} onChange={(event) => setForm((current) => applyFrameOuterCalculation(current, { artwork_height_in: event.target.value }))}/></label>
-                        </div>
-                        {approximatePaperSizeLabel(form.artwork_width_in, form.artwork_height_in) && <p className="mt-2 text-[10px] font-medium text-[#2F4239]">Your entered dimensions are close to standard {approximatePaperSizeLabel(form.artwork_width_in, form.artwork_height_in)} paper size. The exact dimensions above remain unchanged.</p>}
-                      </section>
-
-                      <div id="listing-story" className="step-anchor" aria-hidden="true" />
-                      {[
-                        ['title', 'Title'],
-                        [
-                          'medium',
-                          form.category === 'Photography'
-                            ? 'Photographic process / medium'
-                            : 'Medium',
-                        ],
-                      ].map(([name, label]) => (
-                        <label className="label" key={name}>
-                          {label}
-
-                          <input
-                            className="field mt-1"
-                            value={form[name]}
-                            onChange={(e) => setForm(
-                              (current) => ({
-                                ...current,
-                                [name]: e.target.value,
-                              })
-                            )}
-                            required
-                            maxLength={
-                              name === 'title' ? 120 : 100
-                            }
-                          />
-                        </label>
-                      ))}
-
-                      <label className="label">
-                        Artwork story / description
-
-                        <textarea
-                          className="field mt-1 min-h-24"
-                          maxLength={3000}
-                          value={form.description}
-                          onChange={(e) => setForm((current) => ({
-                            ...current,
-                            description: e.target.value,
-                          }))}
-                          placeholder="Share the feeling, process and story behind this work."
-                        />
-                      </label>
-
-                      {/* LISTING PRICE */}
-                      <EarningsEstimate creator={saleCreator} packing={previewSelfPackingCost} price={previewArtworkPrice} framed={form.presentation_mode === 'both' ? form.framed_price : 0} />
-                      <div id="listing-price" className="step-anchor" aria-hidden="true" />
-
-                      {form.presentation_mode !== 'both' && <label className="label">
-                        Artwork Selling Price (₹) · excludes packing
-
-                        <input
-                          className="field mt-1"
-                          value={form.price}
-                          onChange={(e) => setForm((current) => ({
-                            ...current,
-                            price: e.target.value,
-                          }))}
-                          required
-                          type="number"
-                          min="1"
-                          step="0.01"
-                        />
-                        <small className="text-muted">Enter the retail selling price for the artwork before packing. Your Artist / Platform split is shown below.</small>
-                      </label>}
-                      {form.presentation_mode === 'both' && <p className="rounded-xl border border-[#D5C5AA] bg-white/70 p-3 text-xs leading-5 text-muted">Enter separate Unframed and Framed artwork selling prices above. The self-packing amount below is added once to the selected presentation at checkout.</p>}
-                      <div className="rounded-xl border border-[#B88746]/45 bg-[#F7F2E7] p-3 text-xs leading-5 text-[#51483F]">
-                        <b className="block text-[10px] uppercase tracking-[.13em] text-[#2F4239]">Artist Self-Packing Standard</b>
-                        <p className="mt-1">All original paintings are packed by the artist prior to courier pickup using the selected packaging format above. Enter your fair packing material cost below—100% of this packing charge goes directly to you and is shown transparently within the collector's MRP.</p>
-                      </div>
-                      <label className="label">
-                        Artist Protective Packaging Cost (₹)
-                        <input className="field mt-1" type="number" min="0" max="1000000" step="0.01" value={form.self_packing_cost} onChange={(event) => setForm((current) => ({ ...current, self_packing_cost: event.target.value }))} />
-                        <small className="mt-1 block text-muted">This amount is added to the public MRP. It is paid entirely to you and is excluded from the artwork commission split.</small>
-                      </label>
-                      <section className="overflow-hidden rounded-2xl border border-[#B88746]/70 bg-[#F7F2E7] p-4 shadow-[0_8px_24px_rgba(77,59,35,0.07)]">
-                        <p className="border-b border-[#B88746]/45 pb-3 text-xs leading-6 text-[#51483F]">Your artwork selling price (excluding packing cost) is split <b>{isArtOAdda ? '70% Artist / 15% Mentor Sri Pranab Roy / 15% Artiste' : `${Math.round(artistShareRate * 100)}% Artist / ${Math.round(artistCommissionRate * 100)}% Platform`}</b>{!isArtOAdda ? ` (${artist?.is_founding_artist ? 'Founding Artist' : 'Standard Artist'})` : ''}. Any self-packing cost entered above is added separately and 100% recovered by you.</p>
-                        <div className="mt-3 grid gap-2 sm:grid-cols-3">
-                          <div className="rounded-xl border border-[#2F4239] bg-[#2F4239] p-3 text-[#F7F2E7]"><span className="block text-[9px] font-bold uppercase tracking-[.14em] text-[#E6D4B2]">Artist share</span><b className="mt-1 block font-display text-2xl">{money(previewArtistTotal)}</b><small className="mt-1 block text-[10px] leading-4 text-[#E5E7DF]">Includes 100% self-packing recovery</small></div>
-                          <div className="rounded-xl border border-[#D6C6A9] bg-white/75 p-3"><span className="block text-[9px] font-bold uppercase tracking-[.14em] text-[#78684F]">Platform commission</span><b className="mt-1 block font-display text-xl text-[#3E463F]">{money(previewPlatformShare)}</b>{isArtOAdda && <p>Mentor Sri Pranab Roy {money(previewSplit.organization_fee)}</p>}<small className="mt-1 block text-[10px] leading-4 text-muted">Artwork selling price only</small></div>
-                          <div className="rounded-xl border border-[#D6C6A9] bg-white/75 p-3"><span className="block text-[9px] font-bold uppercase tracking-[.14em] text-[#78684F]">Collector total</span><b className="mt-1 block font-display text-xl text-[#3E463F]">{money(previewArtworkPrice + previewSelfPackingCost)}</b><small className="mt-1 block text-[10px] leading-4 text-muted">Before courier charges</small></div>
-                        </div>
-                      </section>
-
-                      {previewArtworkPrice > 0 && <p className="rounded-xl border border-[#D5C5AA] bg-white/70 p-3 text-[13px] leading-6 text-[#51483F]">Collectors outside India see <b>{money(internationalExportPrice(previewArtworkPrice).inr + previewSelfPackingCost)}</b>, calculated for you from this price. It ships unframed, and air courier is added at checkout.</p>}
-                      <details className="listing-more" open={form.presentation_mode === 'both' || undefined}>
-                        <summary>Framing, packing and extras <span>Already filled in. Open only to change something.</span></summary>
-                        <div className="grid grid-cols-1 gap-3 pt-3">
-                      <div id="listing-presentation" className="step-anchor" aria-hidden="true" />
-                      <div>
-                        <p className="choice-label">Presentation offer</p>
-                        <SegmentedToggle
-                          as="choice"
-                          layout="fill"
-                          label="Presentation offer"
-                          value={form.presentation_mode}
-                          onChange={(mode) => setForm((current) => { const deliveryFormat = current.delivery_format === PAINTING_FRAMED_FORMAT ? 'Canvas Board' : current.delivery_format; const packagingMethod = getDefaultPainterPackagingMethod({ framedStatus: 'Unframed', deliveryFormat }); return { ...current, presentation_mode: mode, framed_status: 'Unframed', delivery_format: deliveryFormat, packaging_method: packagingMethod, packaging_depth_in: String(getDefaultPainterPackagingDepth(packagingMethod)) }; })}
-                          options={[{ value: 'single', label: 'One format' }, { value: 'both', label: 'Unframed and framed' }]}
-                        />
-                        <small className="mt-1.5 block text-muted">With both, collectors can switch the presentation and see its matching price before checkout.</small>
-                      </div>
-                      {isArtOAdda && <div>
-                        <p className="choice-label">Dispatch / pickup location</p>
-                        <SegmentedToggle
-                          as="choice"
-                          layout="fill"
-                          label="Dispatch or pickup location"
-                          value={form.pickup_origin || 'artist_personal'}
-                          onChange={(origin) => setForm((current) => ({ ...current, pickup_origin: origin }))}
-                          options={[{ value: 'artist_personal', label: 'My studio' }, { value: 'art_o_adda_studio', label: 'Art O Adda Studio' }]}
-                        />
-                        <small className="mt-1.5 block text-muted">Where this painting will be handed to the courier.</small>
-                      </div>}
-
-                      {form.presentation_mode !== 'both' && <div>
-                        <p className="choice-label">Framed or unframed</p>
-                        <SegmentedToggle
-                          as="choice"
-                          layout="fill"
-                          label="Framed or unframed"
-                          value={form.framed_status}
-                          onChange={(nextStatus) => setForm((current) => {
-                            return {
-                              ...current,
-                              framed_status: nextStatus,
-                              delivery_format: nextStatus === 'Framed'
-                                ? PAINTING_FRAMED_FORMAT
-                                : current.delivery_format === PAINTING_FRAMED_FORMAT ? 'Canvas Board' : current.delivery_format,
-                              packaging_method: nextStatus === 'Framed'
-                                ? 'reinforced_framed_box'
-                                : (current.packaging_method === 'reinforced_framed_box' ? getDefaultPainterPackagingMethod({ framedStatus: 'Unframed', deliveryFormat: current.delivery_format === PAINTING_FRAMED_FORMAT ? 'Canvas Board' : current.delivery_format }) : current.packaging_method),
-                              packaging_depth_in: String(getDefaultPainterPackagingDepth(nextStatus === 'Framed' ? 'reinforced_framed_box' : (current.packaging_method === 'reinforced_framed_box' ? getDefaultPainterPackagingMethod({ framedStatus: 'Unframed', deliveryFormat: current.delivery_format === PAINTING_FRAMED_FORMAT ? 'Canvas Board' : current.delivery_format }) : current.packaging_method))),
-                            };
-                          })}
-                          options={[{ value: 'Unframed', label: 'Unframed' }, { value: 'Framed', label: 'Framed' }]}
-                        />
-                        <small className="mt-1.5 block text-muted">One artwork photo is enough. A framed work does not need a second photograph.</small>
-                      </div>}
-
-                      <section className="rounded-2xl border border-[#D5C5AA] bg-white/60 p-5">
-                        <div><h3 className="font-display text-xl">Artwork presentation &amp; delivery format</h3><p className="mt-1 text-xs leading-5 text-muted">Choose how this artwork will be presented and prepared for delivery.</p></div>
-                        <label className="label mt-3 block">Presentation format
-                          <select className="field mt-1" value={form.delivery_format} onChange={(e) => setForm((current) => { const framedStatus = e.target.value === PAINTING_FRAMED_FORMAT ? 'Framed' : 'Unframed'; const packagingMethod = getDefaultPainterPackagingMethod({ framedStatus, deliveryFormat: e.target.value }); const next = { ...current, delivery_format: e.target.value, framed_status: framedStatus, packaging_method: packagingMethod, packaging_depth_in: String(getDefaultPainterPackagingDepth(packagingMethod)) }; return framedStatus === 'Framed' ? applyFrameOuterCalculation(next) : next; })}>
-                            <option>Canvas Board</option>
-                                        <option>Stretched Canvas (Gallery-Wrapped, Unframed)</option>
-                            {form.presentation_mode !== 'both' && <option>Framed Artwork (Canvas or Paper, Ready to Hang)</option>}
-                            <option>Rolled Canvas (Unstretched, Shipped in Protective Tube)</option>
-                            <option>Unframed Fine-Art Paper / Print (Flat)</option>
-                            <option>Unframed Fine-Art Paper / Print (Rolled in Protective Tube)</option>
-                            {form.delivery_format === 'Unframed Fine-Art Paper / Print (Flat or Tube)' && <option>Unframed Fine-Art Paper / Print (Flat or Tube)</option>}
-                            <option>Rigid Panel / Canvas Board / Wood / Metal</option>
-                            <option>Other (Specify exact format)</option>
-                          </select>
-                          <small className="mt-1 block text-muted">Choose the packaging method that matches how you will prepare this painting. Courier parcel dimensions and volumetric weight are calculated from the artwork size and selected packaging method.</small>
-                        </label>
-                        {form.delivery_format === 'Other (Specify exact format)' && <label className="label mt-3 block">Exact presentation / packing format
-                          <input className="field mt-1" maxLength={160} required value={form.delivery_format_other} onChange={(e) => setForm((current) => ({ ...current, delivery_format_other: e.target.value }))} placeholder="e.g. 2-Panel Diptych or Textured Relief on Board" />
-                        </label>}
-                        {form.presentation_mode === 'both' && <div className="mt-3 grid gap-3 sm:grid-cols-2"><label className="label">Unframed Price ₹<input className="field mt-1" type="number" min="1" step="0.01" required value={form.unframed_price} onChange={(event) => setForm((current) => ({ ...current, unframed_price: event.target.value, price: event.target.value }))} /></label><label className="label">Framed Price ₹<input className="field mt-1" type="number" min="1" step="0.01" required value={form.framed_price} onChange={(event) => setForm((current) => ({ ...current, framed_price: event.target.value }))} /></label></div>}
-                        <div className="mt-4 rounded-xl border border-[#2F4239]/20 bg-[#F7F2E7] p-3">
-                          <p className="text-[10px] font-bold uppercase tracking-[.15em] text-[#2F4239]">Packing responsibility</p>
-                          <p className="mt-1 text-sm font-semibold text-[#2F4239]">Artist Self-Packing</p>
-                          <p className="mt-1 text-xs leading-5 text-muted">You will pack this original artwork at your own studio / home before courier pickup using the packaging method selected below.</p>
-                        </div>
-                        {(form.framed_status === 'Framed' || form.presentation_mode === 'both') && <section className="mt-3 rounded-xl border border-[#B88746]/55 bg-[#FAF7F1] p-3 sm:col-span-2">
-                          <p className="text-[10px] font-bold uppercase tracking-[.14em] text-[#51483F]">Outer framed dimensions</p>
-                          <div className="mt-2 grid grid-cols-1 gap-3 sm:grid-cols-2">
-                            <label className="label">Mat / Margin around artwork
-                              <select className="field mt-1" value={form.frame_margin_in || '2'} onChange={(event) => setForm((current) => applyFrameOuterCalculation(current, { frame_margin_in: event.target.value }))}>
-                                {FRAME_MARGIN_CHOICES.map((choice) => <option key={choice.value} value={choice.value}>{choice.label}</option>)}
-                                <option value="custom">Custom measured outer dimensions</option>
-                              </select>
-                            </label>
-                            <label className="label">Frame moulding width
-                              <select className="field mt-1" value={form.frame_border_in || '1'} onChange={(event) => setForm((current) => applyFrameOuterCalculation(current, { frame_border_in: event.target.value }))}>
-                                {FRAME_BORDER_CHOICES.map((choice) => <option key={choice.value} value={choice.value}>{choice.label}</option>)}
-                                <option value="custom">Custom measured outer dimensions</option>
-                              </select>
-                            </label>
-                            <label className="label">Outer Framed Width (in)
-                              <input className="field mt-1" type="number" step="0.01" min="0" max="1000" value={form.framed_outer_width_in} onChange={(event) => setForm((current) => ({ ...current, frame_margin_in: 'custom', framed_outer_width_in: event.target.value }))} placeholder="Enter outer width" />
-                            </label>
-                            <label className="label">Outer Framed Height (in)
-                              <input className="field mt-1" type="number" step="0.01" min="0" max="1000" value={form.framed_outer_height_in} onChange={(event) => setForm((current) => ({ ...current, frame_margin_in: 'custom', framed_outer_height_in: event.target.value }))} placeholder="Enter outer height" />
-                            </label>
-                            <button type="button" className="btn-secondary min-h-[42px] whitespace-normal text-xs sm:col-span-2" disabled={!getSuggestedFramedOuterDimensions(form.artwork_width_in, form.artwork_height_in)} onClick={() => {
-                              const width = Number(form.artwork_width_in);
-                              const height = Number(form.artwork_height_in);
-                              const small = width <= 9 && height <= 12.5;
-                              setForm((current) => applyFrameOuterCalculation(current, { frame_margin_in: '2', frame_border_in: small ? '1' : '1.5' }));
-                            }}>Auto-fill (+6 in A4 mat &amp; 1&quot; frame / +7 in canvas mat &amp; 1.5&quot; frame)</button>
-                          </div>
-                          <p className="mt-2 rounded-lg border border-[#B88746]/35 bg-white px-3 py-2 text-xs font-semibold leading-5 text-[#2F4239]">Artwork ({form.artwork_width_in || 'W'} × {form.artwork_height_in || 'H'} in) + Margin {form.frame_margin_in === 'custom' ? '(custom)' : `${form.frame_margin_in || '2'} in each side`} + Frame {form.frame_border_in === 'custom' ? '(custom)' : `${form.frame_border_in || '1'} in each side`} = Final Framed Size ({form.framed_outer_width_in || '—'} × {form.framed_outer_height_in || '—'} in) → Auto Shiprocket Carton &amp; Billable Weight</p>
-                          <small className="mt-2 block text-muted">Set the mat and moulding sizes to calculate the outer frame, or type tape-measured dimensions directly. Manual dimensions are preserved until an automatic option is selected.</small>
-                        </section>}
-                      </section>
-
-
-                      <label className="label">Optional video links · one HTTPS URL per line<textarea className="field mt-1 min-h-20" maxLength={10000} value={form.video_urls} onChange={(event) => setForm((current) => ({ ...current, video_urls: event.target.value }))} placeholder="https://…" /></label>
-                      {/* STOCK, EDITION AND PRINT DETAILS */}
-
-                      {photographerStudio && <p className="rounded-xl border border-[#D5C5AA] bg-[#F7F2E7] p-3 text-xs leading-5 text-muted">Fine-Art Photography stock is managed automatically from the launched Grade I–IV editions (30 / 20 / 10 / 5). No manual stock quantity is required.</p>}
-                      {[
-                        [
-                          'stock_quantity',
-                          'Stock quantity',
-                        ],
-                        [
-                          'edition_details',
-                          'Edition details (optional)',
-                        ],
-                        [
-                          'print_details',
-                          'Print / paper details (optional)',
-                        ],
-                        [
-                          'weight_kg',
-                          'Packed weight (kg)',
-                        ],
-                      ].filter(([name]) => photographerStudio ? !['weight_kg', 'stock_quantity'].includes(name) : name !== 'weight_kg').map(([name, label]) => (
-                        <label className="label" key={name}>
-                          {label}
-
-                          <input
-                            className="field mt-1"
-                            value={form[name]}
-                            onChange={(e) => setForm((current) => ({
-                              ...current,
-                              [name]: e.target.value,
-                            }))}
-                            required={
-                              name === 'stock_quantity' ||
-                              name === 'weight_kg'
-                            }
-                            type={
-                              ['weight_kg', 'stock_quantity'].includes(name)
-                                ? 'number'
-                                : 'text'
-                            }
-                            step={
-                              name === 'weight_kg'
-                                ? '0.1'
-                                : name === 'stock_quantity'
-                                  ? '1'
-                                  : undefined
-                            }
-                            min={
-                              name === 'weight_kg'
-                                ? '0.2'
-                                : name === 'stock_quantity'
-                                  ? '1'
-                                  : undefined
-                            }
-                            max={
-                              name === 'stock_quantity'
-                                ? '10000'
-                                : name === 'weight_kg'
-                                  ? '200'
-                                  : undefined
-                            }
-                          />
-
-                          {name === 'weight_kg' && (
-                            <small className="text-muted">
-                              Light parcels from 0.2 kg · default 0.5 kg
-                            </small>
-                          )}
-
-                          {name === 'stock_quantity' && (
-                            <small className="text-muted">
-                              Set 1 for a one-off original or higher
-                              for limited print editions.
-                            </small>
-                          )}
-                        </label>
-                      ))}
-
-                      <section className="rounded-2xl border border-[#D5C5AA] bg-white/60 p-4">
-                        <p className="eyebrow">Packaging method &amp; courier parcel calculation</p>
-                        <label className="label mt-3 block">Packaging Method
-                          <select className="field mt-1" value={form.packaging_method} onChange={(event) => setForm((current) => ({ ...current, packaging_method: event.target.value, packaging_depth_in: String(getDefaultPainterPackagingDepth(event.target.value)) }))}>
-                            {PAINTER_PACKAGING_METHODS.map((method) => <option key={method.key} value={method.key}>{method.label}</option>)}
-                          </select>
-                        </label>
-                        <p className="mt-2 rounded-lg bg-[#F7F2E7] p-3 text-xs leading-5 text-muted">{PAINTER_PACKAGING_METHODS.find((method) => method.key === form.packaging_method)?.guidance}</p>
-                        <div className="mt-3 grid grid-cols-2 gap-2">
-                          <label className="label">Depth / Thickness (in)
-                            <input className="field mt-1" type="number" min="0.1" max="24" step="0.1" value={form.packaging_depth_in} onChange={(event) => setForm((current) => ({ ...current, packaging_depth_in: event.target.value }))}/>
-                          </label>
-                          <label className="label">Measured packed gross weight (kg) · optional
-                            <input className="field mt-1" type="number" min="0.01" max="200" step="0.01" value={form.manual_packed_weight_kg} onChange={(event) => setForm((current) => ({ ...current, manual_packed_weight_kg: event.target.value }))} placeholder="Weigh the sealed parcel; optional"/>
-                          </label>
-                        </div>
-                        <div className="mt-2 rounded-xl border border-[#D5C5AA] bg-white/80 p-3">
-                          <p className="text-xs font-bold text-[#2F4239]">Measured final outer carton (inches) · optional</p>
-                          <p className="mt-1 text-[11px] leading-5 text-muted">For the most accurate courier quote, measure the outside length, breadth and height of the fully sealed carton after wrapping, corner guards and cushioning. Enter all three in inches, or leave all three blank to use the calculated estimate.</p>
-                          <div className="mt-2 grid grid-cols-3 gap-2">
-                            <label className="label">Length (in)<input className="field mt-1" type="number" min="0.2" max="118.11" step="0.01" value={form.manual_packed_length_in} onChange={(event) => setForm((current) => ({ ...current, manual_packed_length_in: event.target.value }))} placeholder="in"/></label>
-                            <label className="label">Breadth (in)<input className="field mt-1" type="number" min="0.2" max="118.11" step="0.01" value={form.manual_packed_breadth_in} onChange={(event) => setForm((current) => ({ ...current, manual_packed_breadth_in: event.target.value }))} placeholder="in"/></label>
-                            <label className="label">Height (in)<input className="field mt-1" type="number" min="0.2" max="118.11" step="0.01" value={form.manual_packed_height_in} onChange={(event) => setForm((current) => ({ ...current, manual_packed_height_in: event.target.value }))} placeholder="in"/></label>
-                          </div>
-                        </div>
-                        {(() => {
-                          try {
-                            const previewFramedStatus = form.framed_status === 'Framed' ? 'Framed' : 'Unframed';
-                            const framedOuterDimensions = resolveFramedOuterDimensions(form);
-                            const previewPackagingMethod = previewFramedStatus === 'Framed' ? 'reinforced_framed_box' : form.packaging_method;
-                            const parcel = calculatePainterParcel({
-                              artworkWidthIn: form.artwork_width_in,
-                              artworkHeightIn: form.artwork_height_in,
-                              framedStatus: previewFramedStatus,
-                              outerFramedWidthIn: framedOuterDimensions.framed_outer_width_in,
-                              outerFramedHeightIn: framedOuterDimensions.framed_outer_height_in,
-                              packagingMethod: previewPackagingMethod,
-                              packagingDepthIn: previewFramedStatus === 'Framed' ? 2.2 : form.packaging_depth_in,
-                              manualPackedWeightKg: form.manual_packed_weight_kg,
-                              manualPackedDimensionsCm: {
-                                length_cm: inchesAsCentimetres(form.manual_packed_length_in),
-                                breadth_cm: inchesAsCentimetres(form.manual_packed_breadth_in),
-                                height_cm: inchesAsCentimetres(form.manual_packed_height_in),
-                              },
-                            });
-                            return <div className="mt-3 rounded-xl border border-[#B88746]/45 bg-[#F7F2E7] p-3 text-xs leading-5">
-                              <p className="font-bold uppercase tracking-wider text-[#2F4239]">Calculated packed outer parcel</p>
-                              <p className="mt-1">{centimetresAsInches(parcel.length_cm)} × {centimetresAsInches(parcel.breadth_cm)} × {centimetresAsInches(parcel.height_cm)} in</p>
-                              <p className="mt-1">Estimated dimensional weight (common ÷ 5,000 guide): <b>{parcel.volumetric_weight_kg.toFixed(3)} kg</b></p>
-                              <p>Shiprocket gross-weight input: <b>{parcel.weight_kg.toFixed(3)} kg</b> · {parcel.weight_basis === 'measured_packed_gross_weight' ? 'measured packed weight' : 'estimated packed weight'}</p>
-                              <p>Indicative billable comparison: <b>{parcel.billable_weight_kg.toFixed(3)} kg</b> · {parcel.dimensions_basis === 'measured_final_outer_package_dimensions' ? 'measured carton dimensions' : 'calculated carton estimate'}</p>
-                              <small className="mt-1 block text-muted">All dimensions shown here are inches. Artiste automatically converts them for the courier service. A physical scale reading and final sealed-carton measurements give the most accurate quote; the live courier quote accounts for the selected carrier's rules.</small>
-                            </div>;
-                          } catch (error) {
-                            return <p className="mt-3 text-xs text-muted">Enter valid artwork dimensions and a packaging depth to preview the courier parcel: {error.message}</p>;
-                          }
-                        })()}
-                      </section>
-
-                        </div>
-                      </details>
-
-                      {uploadProgress && <div className="rounded-xl border border-[#D5C5AA] bg-white p-3" role="status" aria-live="polite"><div className="flex items-center justify-between gap-3 text-xs"><span>{uploadProgress.label}</span><b className="tabular-nums">{uploadProgress.percent}%</b></div><div className="mt-2 h-2 overflow-hidden rounded-full bg-[#eee5d9]"><div className="h-full rounded-full bg-[#C69249] transition-[width] duration-200" style={{ width: `${uploadProgress.percent}%` }}/></div></div>}
-
-                      <button
-                        disabled={busy || isSuspended}
-                        className="btn-primary inline-flex items-center justify-center gap-2"
-                      >
-                        {busy
-                          ? <><span className="inline-spinner"/> PUBLISHING ARTWORK...</>
-                          : isSuspended
-                            ? 'Studio suspended'
-                            : <>Publish Artwork <ArrowUpRight size={15}/></>}
-                      </button>
-                      <InlineActionFeedback feedback={actionFeedback.publish}/>
-
-                    </form>
+                      paintingForm()
                     )}
                       </>
                     ) : (

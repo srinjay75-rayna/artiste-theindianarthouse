@@ -1,3 +1,4 @@
+import { mentorUploadIdentity, otpHash } from '@/lib/mentor-verification';
 import { MAX_STRIPS, stripPaths } from '@/lib/painting-surface';
 import { NextResponse } from 'next/server';
 import crypto from 'node:crypto';
@@ -36,17 +37,31 @@ async function getArtist(supabase, user) {
 
 export async function POST(request) {
   try {
-    const user = await getUserFromRequest(request, { accountType: 'artist' });
+    const body = await request.json();
+    const mentor = body.mentor ? mentorUploadIdentity(request, body.mentor) : null;
+    const user = mentor || await getUserFromRequest(request, { accountType: 'artist' });
     const supabase = requireServiceRole();
-    const artist = await getArtist(supabase, user);
+    const artist = mentor || await getArtist(supabase, user);
     if (!artist) return NextResponse.json({ error: 'Artist profile not found.' }, { status: 404 });
     if (!(await isArtistFoundingApproved(supabase, artist))) return NextResponse.json({ error: 'Artwork listing is locked until your Founding Artist application is approved.' }, { status: 403 });
     if (artist.is_suspended) return NextResponse.json({ error: 'Your Artist account is suspended.' }, { status: 403 });
-    const body = await request.json();
     const files = Array.isArray(body.files) ? body.files : [];
     const photographer = artist.creator_role === 'Photographer';
     if ((photographer && files.length !== 1) || (!photographer && (files.length < 1 || files.length > 5))) {
       return NextResponse.json({ error: photographer ? 'Upload exactly 1 high-resolution Fine-Art Photography master image.' : 'Upload 1–5 artwork images.' }, { status: 400 });
+    }
+    if (mentor) {
+      const code = String(body.mentor.code || '');
+      if (!/^\d{6}$/.test(code)) throw new Error('Enter the six-digit upload approval code.');
+      const approval = await supabase.rpc('consume_email_otp', {
+        p_email: mentor.email, p_account_type: 'artist', p_purpose: 'mentor_upload',
+        p_otp_hash: otpHash({ email: mentor.email, accountType: 'artist', purpose: 'mentor_upload', code }),
+      });
+      if (approval.error) throw approval.error;
+      const row = approval.data?.[0];
+      if (!row?.is_valid || row.payload?.artist_name !== mentor.name) throw new Error('Request a new upload code for this artist name and email.');
+      const grant = await supabase.from('mentor_painting_uploads').insert({ scope: mentor.id });
+      if (grant.error) throw grant.error;
     }
     const storage = supabase.storage;
     const [masterBucket, previewBucket] = await Promise.all([
