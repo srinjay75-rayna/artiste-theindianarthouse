@@ -14,6 +14,7 @@ import { enforceRateLimit, rateLimitJsonResponse, readJsonBody } from '@/lib/req
 import { validatePaintingPresentationOptions } from '@/lib/artist-presentation';
 import { ART_O_ADDA_NAME, ART_O_ADDA_PRESENTATIONS, expandArtOAddaDimensions, internationalShippingRate, artOAddaSizeKey } from '@/lib/art-o-adda';
 import { registerArtOAddaStudioPickup } from '@/lib/art-o-adda-pickup';
+import { inclusiveCheckoutConfig } from '@/lib/inclusive-checkout-config';
 
 // Shared parcel resolution calls calculatePainterParcel for paintings and
 // applies the explicit photography dead-weight scale Math.sqrt((width*height)/baseArea).
@@ -48,6 +49,9 @@ export async function POST(request) {
     const artOAddaFrameById = new Map(rawItems.map((item) => [String(item?.paintingId || item?.id || '').trim(), { id: String(item?.art_o_adda_frame_id || ''), name: String(item?.art_o_adda_frame_name || ''), imageUrl: String(item?.art_o_adda_frame_image_url || '') }]));
     const destinationZone = String(body.destinationCountry || 'IN').trim().toUpperCase();
     const isInternational = destinationZone !== 'IN';
+    if (inclusiveCheckoutConfig().active && isInternational) {
+      return NextResponse.json({ error: 'International delivery requires a confirmed delivered quote before payment.', quoteRequired: true }, { status: 409 });
+    }
     const deliveryPincode = String(body.deliveryPincode || '').trim();
     if (!ids.length || ids.length > 20 || ids.some((id) => !/^[0-9a-f-]{20,40}$/i.test(id))) return NextResponse.json({ error: 'Your cart is empty or contains an invalid artwork.' }, { status: 400 });
     if (!isInternational && !/^\d{6}$/.test(deliveryPincode)) return NextResponse.json({ error: 'Enter a valid 6-digit delivery PIN code.' }, { status: 400 });

@@ -19,6 +19,7 @@ import { findCheckoutTotalMismatch } from '@/lib/checkout-totals';
 import { loadPhotographyEditionAvailability, photographyEditionIsUnavailable } from '@/lib/photography-edition-availability';
 import { ART_O_ADDA_NAME, ART_O_ADDA_OWNER, ART_O_ADDA_PRESENTATIONS, artOAddaOptionPrice, expandArtOAddaDimensions, internationalExportPrice, internationalShippingRate, artOAddaSizeKey } from '@/lib/art-o-adda';
 import { registerArtOAddaStudioPickup } from '@/lib/art-o-adda-pickup';
+import { inclusiveCheckoutConfig } from '@/lib/inclusive-checkout-config';
 
 export const runtime = 'nodejs';
 
@@ -65,6 +66,9 @@ export async function POST(request) {
     const body = await request.json();
     const destinationZone = String(body.destinationCountry || 'IN').trim().toUpperCase();
     const isInternational = destinationZone !== 'IN';
+    if (inclusiveCheckoutConfig().active && isInternational) {
+      return NextResponse.json({ error: 'International delivery requires a confirmed delivered quote before payment.', quoteRequired: true }, { status: 409 });
+    }
     const internationalAddress = body.internationalAddress && typeof body.internationalAddress === 'object' ? body.internationalAddress : {};
     const internationalPostalCode = String(internationalAddress.postalCode || '').trim();
     const internationalCountryName = String(internationalAddress.country || '').trim();

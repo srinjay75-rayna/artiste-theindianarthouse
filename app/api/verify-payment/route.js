@@ -55,7 +55,7 @@ export async function POST(request) {
     const artworkAmount = Number(order.artwork_price || 0);
     const courierShipping = Number(order.shipping_amount ?? order.shipping_price ?? 0);
     const insuredPacking = Number(order.insured_packing_amount || 0);
-    const expectedTotalPaise = Math.round((artworkAmount + courierShipping + insuredPacking) * 100);
+    const expectedTotalPaise = Math.round((artworkAmount + (order.shipping_included ? 0 : courierShipping) + insuredPacking) * 100);
     const savedTotalPaise = Math.round(Number(order.total_amount ?? (Number(order.amount_paise || 0) / 100)) * 100);
     if (!Number.isSafeInteger(expectedTotalPaise) || !Number.isSafeInteger(savedTotalPaise) || expectedTotalPaise !== Number(order.amount_paise) || savedTotalPaise !== Number(order.amount_paise)) {
       return NextResponse.json({ error: 'The saved artwork and courier total does not match its Razorpay amount. Please contact Artiste™ support before retrying.' }, { status: 409 });

@@ -620,7 +620,7 @@ async function createOrRecoverShipmentRefund({ paymentId, order, targetShipments
   const shipmentKey = targetCount >= activeCount ? 'all' : (targetShipments.length === 1 ? clean(targetShipments[0].id) : targetShipments.map((row) => clean(row.id)).sort().join(','));
   const refunds = await getPaymentRefunds(paymentId);
   const expectedPartialPaise = targetShipments.reduce((sum, shipment) => (
-    sum + shipmentItemPricePaise(shipment, order) + Math.round(Math.max(0, Number(shipment.shipping_amount || 0)) * 100)
+    sum + shipmentItemPricePaise(shipment, order) + (order.shipping_included ? 0 : Math.round(Math.max(0, Number(shipment.shipping_amount || 0)) * 100))
   ), 0);
   const refundedPaise = Math.max(totalNonFailedRefundsPaise(refunds), Math.max(0, Math.round(Number(payment.amount_refunded || 0))));
   const remainingPaise = totalOrderPaise - refundedPaise;
