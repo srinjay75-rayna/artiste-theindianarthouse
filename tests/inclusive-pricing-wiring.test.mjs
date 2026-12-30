@@ -13,6 +13,7 @@ test('storefront, cart, and checkout use the shared slab price path', () => {
   const storefront = source('components/GalleryClient.js');
   assert.match(unit, /calculateAllInclusivePrice/);
   assert.match(service, /loadInclusiveSlabs/);
+  assert.match(service, /Number\(a\.rate\) - Number\(b\.rate\)[\s\S]*Number\(b\.rating\)/);
   assert.match(service, /priceInclusiveUnit/);
   assert.match(cart, /priceInclusiveUnit\(supabase/);
   assert.match(checkout, /quoteInclusiveDomestic\(supabase/);
@@ -21,6 +22,7 @@ test('storefront, cart, and checkout use the shared slab price path', () => {
   assert.doesNotMatch(shipping, /International delivery requires a confirmed delivered quote before payment/);
   assert.match(checkout, /if \(!inclusive\) shippingAmount =/);
   assert.match(checkout, /expectedTotals\.shippingTotal !== 0 \|\| expectedTotals\.packingTotal !== 0/);
+  assert.match(checkout, /frozenSnapshot\.host_profit_rupees < 0/);
   assert.match(storefront, /Free Insured Shipping Across India/);
   assert.doesNotMatch(storefront, /Free delivery across India \?/);
 });

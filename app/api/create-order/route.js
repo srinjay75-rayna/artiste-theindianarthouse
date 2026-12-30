@@ -829,7 +829,9 @@ export async function POST(request) {
     let frozenSnapshot;
     if (inclusive) {
       const economics = inclusive.private;
-      const otherCosts = deliveredQuote ? money(Number(deliveredQuote.cost_allocation.fx_cost) + Number(deliveredQuote.cost_allocation.export_handling) + Number(deliveredQuote.cost_allocation.import_charges || 0)) : 0;
+      const otherCosts = deliveredQuote
+        ? money(Number(deliveredQuote.cost_allocation.fx_cost) + Number(deliveredQuote.cost_allocation.export_handling) + Number(deliveredQuote.cost_allocation.import_charges || 0))
+        : money(Number(economics.packing_buffer || 0) + Number(economics.export_handling_buffer || 0));
       const mentor = money(orderItems.reduce((sum, item) => sum + item.organization_fee, 0));
       const lab = money(orderItems.reduce((sum, item) => sum + Number(item.photography_lab_cost || 0), 0));
       frozenSnapshot = {
@@ -843,7 +845,7 @@ export async function POST(request) {
         host_profit_rupees: money(totalAmount - otherCosts - artistPayout - mentor - lab - economics.courier_quote - economics.gateway_provision),
       };
       frozenSnapshot.parcel_accounts = freezeParcelAccounts(shipmentRows, orderItems, frozenSnapshot);
-      if (isInternational && money(frozenSnapshot.host_profit_rupees - economics.host_logistics_reserve) < 0) throw new Error('International delivered order margin needs Host review.');
+      if (frozenSnapshot.host_profit_rupees < 0) throw new Error('The insured delivery cost exceeds the fixed MRP reserve for this destination. Host pricing review is required before payment.');
     }
     const razorpayOrder = await createRazorpayOrder({ keyId, keySecret, amountPaise, merchantRef, ids, artworkPrice, shippingAmount, insuredPackingAmount });
     orderRow.razorpay_order_id = razorpayOrder.id;
