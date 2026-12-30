@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { validateDomesticAllowanceEvidence, selectVerifiedInsuredCourier } from '../lib/inclusive-allowance-evidence.mjs';
+import { isOwnerWaivedBaseline, validateDomesticAllowanceEvidence, selectVerifiedInsuredCourier } from '../lib/inclusive-allowance-evidence.mjs';
 
 const quotes = Object.fromEntries(['A', 'B', 'C', 'D', 'E', 'remote'].map((zone, index) => [zone, { destination_pincode: '110001', insured: true, service_id: 12, maximum_insured_value_rupees: 10000, quoted_at: '2026-12-29T00:00:00Z', rate_rupees: 100 + index * 10 }]));
 test('allowance approval requires all insured zones, remote PIN and risk provisions', () => {
@@ -28,4 +28,16 @@ test('equal insured rates prefer the highest carrier rating', () => {
     { ...service, courier_company_id: 3, rate: 51, rating: 5 },
   ], { quotes });
   assert.equal(selected.courier_company_id, 2);
+});
+
+test('the explicit owner baseline waiver can use the cheapest live Shiprocket quote', () => {
+  const evidence = { source: 'host_baseline_pending_quotes', launch_waiver: 'owner approved' };
+  assert.equal(isOwnerWaivedBaseline(evidence), true);
+  assert.equal(isOwnerWaivedBaseline({ source: 'host_baseline_pending_quotes' }), false);
+  const courier = selectVerifiedInsuredCourier([
+    { delivery_mode: 'studio_pickup', courier_company_id: -102, rate: 0 },
+    { delivery_mode: 'shiprocket', courier_company_id: 12, rate: 180 },
+    { delivery_mode: 'shiprocket', courier_company_id: 13, rate: 160 },
+  ], evidence);
+  assert.equal(courier.courier_company_id, 13);
 });

@@ -21,6 +21,7 @@ function mobileDigits(value) {
 
 const emptyContact = { email: '', phone: '', whatsapp: '', account_holder_name: '', upi_id: '', bank_account_number: '', confirm_bank_account_number: '', ifsc_code: '', bank_name: '', branch_name: '', payout_note: '' };
 const paintingFilters = [
+  ['Pricing Requests', 'Pricing requests', 'Awaiting pricing'],
   ['Listed Works', 'Listed', 'Listed / Available'],
   ['Sold Works', 'Sold', 'Sold'],
   ['Delisted', 'Delisted', 'Delisted'],
@@ -40,7 +41,7 @@ export default function PranabRoyMentorClient() {
   const [mentorContactEditing, setMentorContactEditing] = useState(false);
   const [ifscBusy, setIfscBusy] = useState(false);
   const [ifscVerified, setIfscVerified] = useState(false);
-  const [paintingFilter, setPaintingFilter] = useState('Listed Works');
+  const [paintingFilter, setPaintingFilter] = useState('Pricing Requests');
   const [syncedAt, setSyncedAt] = useState(null);
   const [syncStale, setSyncStale] = useState(false);
 
@@ -53,6 +54,7 @@ export default function PranabRoyMentorClient() {
 
   const filteredPaintings = useMemo(() => {
     const paintings = Array.isArray(dashboard?.paintings) ? dashboard.paintings : [];
+    if (paintingFilter === 'Pricing Requests') return paintings.filter((painting) => painting.status === 'Awaiting pricing');
     if (paintingFilter === 'Listed Works') return paintings.filter((painting) => painting.status === 'Listed / Available');
     if (paintingFilter === 'Sold Works') return paintings.filter((painting) => painting.status === 'Sold');
     if (paintingFilter === 'Delisted') return paintings.filter((painting) => painting.status === 'Delisted');

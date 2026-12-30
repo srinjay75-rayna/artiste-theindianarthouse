@@ -14,8 +14,10 @@ test('Buy 1 Get 2 accounts for separate parcels and rejects insolvent free works
   assert.throws(() => calculateOfferQuote({ offer, works, parcels, feeRate: .0354 }), /positive net pool/);
 });
 
-test('offers require current artist opt-in, stock, and explicit stacking', () => {
+test('offers require current artist opt-in and stock; Buy X Get Y stacks with an existing discount', () => {
   assert.throws(() => validateOfferSelection(offer, [{ ...works[0], optInVersion: 1 }, ...works.slice(1)]), /accept/);
   assert.throws(() => validateOfferSelection(offer, [{ ...works[0], available: false }, ...works.slice(1)]), /available/);
-  assert.throws(() => calculateOfferQuote({ offer, works, parcels, feeRate: .0354, existingDiscount: true }), /stack/);
+  assert.throws(() => calculateOfferQuote({ offer, works, parcels, feeRate: .0354, existingDiscount: true }), /positive net pool/);
+  const ordinary = { ...offer, offer_type: 'discount', discount_percent: 10, reward_quantity: 0 };
+  assert.throws(() => calculateOfferQuote({ offer: ordinary, works, parcels, feeRate: .0354, existingDiscount: true }), /stack/);
 });

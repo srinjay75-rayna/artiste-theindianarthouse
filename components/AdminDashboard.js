@@ -213,7 +213,7 @@ export default function AdminDashboard() {
   const [ledgerForm, setLedgerForm] = useState({ ledger_code: '', ledger_name: '', ledger_type: 'asset', description: '' });
   const [showLedgerCreator, setShowLedgerCreator] = useState(false);
   const [accountingReport, setAccountingReport] = useState('trial-balance');
-  const [originalPaintingsFilter, setOriginalPaintingsFilter] = useState('Listed Paintings');
+  const [originalPaintingsFilter, setOriginalPaintingsFilter] = useState('Pricing Requests');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -778,9 +778,12 @@ export default function AdminDashboard() {
   );
   const paintingIsSold = (painting) => painting.is_sold === true || Number(painting.stock_quantity ?? (painting.is_sold ? 0 : 1)) <= 0;
   const listedOriginalPaintings = originalPaintings.filter((painting) => !paintingIsSold(painting) && painting.is_approved === true);
+  const pendingOriginalPaintings = originalPaintings.filter((painting) => !paintingIsSold(painting) && painting.collective_pricing_pending === true);
   const soldOriginalPaintings = originalPaintings.filter(paintingIsSold);
-  const delistedOriginalPaintings = originalPaintings.filter((painting) => !paintingIsSold(painting) && painting.is_approved !== true);
-  const visibleOriginalPaintings = originalPaintingsFilter === 'Sold Paintings'
+  const delistedOriginalPaintings = originalPaintings.filter((painting) => !paintingIsSold(painting) && painting.is_approved !== true && painting.collective_pricing_pending !== true);
+  const visibleOriginalPaintings = originalPaintingsFilter === 'Pricing Requests'
+    ? pendingOriginalPaintings
+    : originalPaintingsFilter === 'Sold Paintings'
     ? soldOriginalPaintings
     : originalPaintingsFilter === 'Delisted Paintings'
       ? delistedOriginalPaintings
@@ -994,6 +997,7 @@ export default function AdminDashboard() {
               value={originalPaintingsFilter}
               onChange={setOriginalPaintingsFilter}
               options={[
+                { value: 'Pricing Requests', label: 'Pricing requests', count: pendingOriginalPaintings.length },
                 { value: 'Listed Paintings', label: 'Listed', count: listedOriginalPaintings.length },
                 { value: 'Sold Paintings', label: 'Sold', count: soldOriginalPaintings.length },
                 { value: 'Delisted Paintings', label: 'Delisted', count: delistedOriginalPaintings.length },

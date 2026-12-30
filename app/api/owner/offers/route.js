@@ -87,7 +87,7 @@ export async function POST(request) {
     const row = {
       name: String(body.name || '').trim().slice(0, 100), offer_type: type, buy_quantity: buyQuantity, reward_quantity: rewardQuantity,
       discount_percent: percent, discount_rupees: fixed, qualifying_artwork_ids: qualifying, reward_artwork_ids: reward,
-      same_artist_and_pickup_only: body.same_artist_and_pickup_only !== false, allow_stacking: body.allow_stacking === true,
+      same_artist_and_pickup_only: body.same_artist_and_pickup_only !== false, allow_stacking: type === 'buy_x_get_y' || body.allow_stacking === true,
       minimum_artist_pool_rupees: money(body.minimum_artist_pool_rupees || 0, 'Artist minimum'),
       minimum_host_pool_rupees: money(body.minimum_host_pool_rupees || 0, 'Host minimum'),
       maximum_redemptions: limit, starts_at: startsAt, ends_at: endsAt, enabled: false,
