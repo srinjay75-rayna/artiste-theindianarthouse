@@ -254,7 +254,7 @@ export async function POST(request) {
       const paintingId = String(body?.paintingId || '');
       if (!UUID_PATTERN.test(paintingId) || typeof body?.is_approved !== 'boolean') return jsonError('A valid painting and Live / Delisted status are required.');
       const { data: painting, error: readError } = await supabase.from('paintings')
-        .select('id,artist_id,is_sold,stock_quantity')
+        .select('id,artist_id,is_sold,stock_quantity,collective_pricing_pending')
         .eq('id', paintingId).maybeSingle();
       if (readError) throw readError;
       if (!painting || !artistIdSet.has(String(painting.artist_id))) return jsonError('This painting does not belong to the Art O Adda collective.', 404);
@@ -266,6 +266,7 @@ export async function POST(request) {
         if (error) return NextResponse.json({ error: error.message }, { status: 409 });
         return NextResponse.json({ ok: true, message: 'Painting approved and published.' });
       }
+      if (body.is_approved && painting.collective_pricing_pending) return jsonError('Enter the artwork price and packing charge before publishing this painting.', 409);
       const { error: updateError } = await supabase.from('paintings')
         .update({ is_approved: body.is_approved })
         .eq('id', paintingId);

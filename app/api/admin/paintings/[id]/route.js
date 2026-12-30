@@ -29,8 +29,9 @@ export async function PATCH(request, { params }) {
         return NextResponse.json({ painting: data });
       }
       if (body.is_approved === true) {
-      const { data: existing, error: existingError } = await supabase.from('paintings').select('artist_id').eq('id', id).single();
+      const { data: existing, error: existingError } = await supabase.from('paintings').select('artist_id,collective_pricing_pending').eq('id', id).single();
       if (existingError) throw existingError;
+      if (existing.collective_pricing_pending) return NextResponse.json({ error: 'Enter the artwork price and packing charge before publishing this Art O Adda painting.' }, { status: 409 });
       if (existing.artist_id) {
         const { data: artist, error: artistError } = await supabase.from('artists').select('is_suspended').eq('id', existing.artist_id).maybeSingle();
         if (artistError) throw artistError;

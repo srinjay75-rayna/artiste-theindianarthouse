@@ -30,7 +30,8 @@ export async function GET(request) {
   const { data, error } = await requireServiceRole().from('host_collaborative_offers').select('*').order('created_at', { ascending: false });
   const reserve = await requireServiceRole().from('host_logistics_reserve_balance').select('balance_rupees').single();
   if (reserve.error) return reply({ error: reserve.error.message }, 500);
-  return error ? reply({ error: error.message }, 500) : reply({ offers: data || [], reserveBalance: reserve.data.balance_rupees, checkoutActive: inclusiveCheckoutConfig().active });
+  const checkout = inclusiveCheckoutConfig();
+  return error ? reply({ error: error.message }, 500) : reply({ offers: data || [], reserveBalance: reserve.data.balance_rupees, checkoutActive: checkout.active, checkoutMissing: checkout.active ? [] : [...checkout.missing, ...(!checkout.requested ? ['inclusive checkout activation'] : [])] });
 }
 
 export async function POST(request) {
@@ -45,9 +46,12 @@ export async function POST(request) {
     if (id && !old) throw new Error('The saved offer was not found.');
     if (body.action === 'activate') {
       if (!old || old.version !== body.version || !inclusiveCheckoutConfig().active) throw new Error('Verified checkout and current offer terms are required.');
-      const works = await supabase.from('paintings').select('artist_id').in('id', [...old.qualifying_artwork_ids, ...old.reward_artwork_ids]);
+      const selectedIds = [...new Set([...old.qualifying_artwork_ids, ...old.reward_artwork_ids])];
+      const works = await supabase.from('paintings').select('id,artist_id,is_approved,is_sold,stock_quantity').in('id', selectedIds);
       const accepts = await supabase.from('host_offer_artist_opt_ins').select('artist_id').eq('offer_id', id).eq('offer_version', old.version);
-      if (works.error || accepts.error || !works.data.length || works.data.some(work => !accepts.data.some(row => row.artist_id === work.artist_id))) throw new Error('Every artist must accept the current terms.');
+      if (works.error || accepts.error) throw new Error(works.error?.message || accepts.error?.message);
+      if (works.data.length !== selectedIds.length || works.data.some(work => !work.is_approved || work.is_sold || Number(work.stock_quantity) < 1)) throw new Error('Every selected work must be published and available before activation.');
+      if (works.data.some(work => !work.artist_id || !accepts.data.some(row => row.artist_id === work.artist_id))) throw new Error('Every participating artist must accept the current terms.');
       const result = await supabase.from('host_collaborative_offers').update({ enabled: true }).eq('id', id).eq('version', old.version).select('id').single();
       if (result.error) throw result.error;
       return reply({ offer: result.data });

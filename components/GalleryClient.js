@@ -1667,7 +1667,7 @@ export default function GalleryClient({ paintings = [], artists = [], galleryErr
         </div>
         {availableCart.length > 0 && <>
           <div className="mt-4 border-t border-[#D5C5AA] pt-4">
-            {hostOffers.length > 0 && <label className="block text-sm">Artwork offer<select className="field" value={offerId} onChange={event => setOfferId(event.target.value)}>
+            {hostOffers.some((offer) => offer.qualifying_artwork_ids?.some((id) => availableCart.some((item) => String(item.id) === String(id)))) && <label className="block text-sm">Artwork offer<select className="field" value={offerId} onChange={event => setOfferId(event.target.value)}>
               <option value="">No offer</option>{hostOffers.filter((offer) => offer.qualifying_artwork_ids?.some((id) => availableCart.some((item) => String(item.id) === String(id)))).map(offer => <option key={offer.id} value={offer.id}>{offer.name}{offer.offer_type === 'buy_x_get_y' ? ` · Buy ${offer.buy_quantity}, get ${offer.reward_quantity} free` : ''}</option>)}</select></label>}
             {selectedHostOffer?.offer_type === 'buy_x_get_y' && <div className="mt-3 rounded-xl border border-[#B88746]/45 bg-[#F5EBD9] p-3 text-xs" role="status">
               <p className="font-semibold">{selectedHostOffer.name}: buy {selectedHostOffer.buy_quantity}, get {selectedHostOffer.reward_quantity} free</p>
