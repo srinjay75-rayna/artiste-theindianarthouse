@@ -21,3 +21,13 @@ test('international quote rejects unsafe rolling, silent frame removal, and unre
   assert.throws(() => calculateInternationalDeliveredQuote({ ...input, works: [{ ...input.works[0], category: 'Photography', customsClassification: '9701' }] }), /review/);
   assert.throws(() => calculateInternationalDeliveredQuote({ ...input, dapAccepted: false }), /DAP/);
 });
+
+test('a DDP quote recovers duty, tax, brokerage and export margin before gateway fees', () => {
+  const landedCosts = { country: 'GB', postalCode: 'SW1A 1AA', currency: 'INR',
+    expiresAt: input.validityEndsAt, quoteReference: 'broker-1', duty: 80, importTax: 200, brokerage: 40 };
+  const quote = calculateInternationalDeliveredQuote({ ...input, landedCosts, exportProfit: 100 });
+  assert.equal(quote.import_charges, 320);
+  assert.equal(quote.incoterm, 'DDP');
+  assert.ok(quote.customer_total - quote.gateway_provision >= 1720);
+  assert.throws(() => calculateInternationalDeliveredQuote({ ...input, landedCosts: { ...landedCosts, duty: null } }), /confirmed/);
+});

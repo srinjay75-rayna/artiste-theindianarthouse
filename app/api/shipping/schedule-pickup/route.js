@@ -6,6 +6,7 @@ import { isAdminRequest } from '@/lib/admin-auth';
 import {
   assignShiprocketAwb,
   getLowestRateServiceableCourier,
+  getRatesForGroup,
   getNextBusinessPickupAt,
   requestShiprocketPickup,
   ensureShiprocketPickupLocation,
@@ -107,7 +108,7 @@ async function notifyPacker(supabase, order, shipment, documents) {
     const partner = photographyPartnerForGrade(settings || {}, grade);
     recipient = clean(partner.email || (grade >= 1 && grade <= 4 ? process.env.PHOTOSTOP_EMAIL : ''));
     packerName = clean(partner.name || (grade === 5 ? 'Photography production partner' : 'PhotoStop'));
-  } else if (items.some(item => item?.organization_name === 'Art O Adda' && item?.pickup_origin === 'art_o_adda_studio')) {
+  } else if (items.some(item => item?.organization_name === 'Art O Adda')) {
     const { data: settings, error } = await supabase.from('photography_global_settings').select('art_o_adda_mentor_contact').eq('id', 1).maybeSingle();
     if (error) throw error;
     recipient = clean(settings?.art_o_adda_mentor_contact?.email);
@@ -131,7 +132,7 @@ async function notifyPacker(supabase, order, shipment, documents) {
   }
   if (!recipient) throw new Error('The responsible Painter / production-partner email is not configured.');
   const hostEmail = clean(process.env.HOST_ALERT_EMAIL || process.env.SMTP_USER);
-  copyAddresses.push(hostEmail);
+  if (!items.some(item => item?.organization_name === 'Art O Adda')) copyAddresses.push(hostEmail);
   const cc = [...new Set(copyAddresses.map((email) => email.toLowerCase()).filter((email) => email && email !== recipient.toLowerCase()))];
   const labelUrl = clean(documents.shipping_label_url);
   const attachments = [];
@@ -473,6 +474,20 @@ export async function POST(request) {
           let assigned;
           let selectedCourierId = Number(shipment.courier_id);
           try {
+            if (order.shipping_included) {
+              const stored = await supabase.from('inclusive_order_snapshots').select('shipment_allocation')
+                .eq('order_id', order.id).single();
+              if (stored.error) throw stored.error;
+              const parcel = stored.data.shipment_allocation[Number(shipment.group_index) - 1];
+              if (!parcel?.package || parcel.pickup_pincode !== String(shipment.pickup_pincode)) {
+                throw Object.assign(new Error('Review the parcel and pickup address before booking.'), { status: 422 });
+              }
+              const current = await getRatesForGroup({ pickupPincode: parcel.pickup_pincode, package: parcel.package }, parcel.delivery_pincode);
+              const confirmed = current.find(rate => rate.courier_company_id === selectedCourierId);
+              if (!confirmed || confirmed.rate > Number(parcel.courier_quote_rupees)) {
+                throw Object.assign(new Error('The approved courier or its rate changed. Host review is required before booking.'), { status: 422 });
+              }
+            }
             if (!Number.isSafeInteger(selectedCourierId) || selectedCourierId <= 0) {
               const fallback = await getLowestRateServiceableCourier(shipment, order);
               selectedCourierId = Number(fallback.courier_company_id);
@@ -484,7 +499,7 @@ export async function POST(request) {
             } catch (error) {
               const unavailable = error?.status >= 400 && error?.status < 500
                 && /courier.*(unavailable|not available|not serviceable|invalid|not found)|(?:unavailable|not available|not serviceable).*courier/i.test(error.message);
-              if (!unavailable) throw error;
+              if (!unavailable || order.shipping_included) throw error;
               const fallback = await getLowestRateServiceableCourier(shipment, order);
               const fallbackId = Number(fallback.courier_company_id);
               if (!Number.isSafeInteger(fallbackId) || fallbackId <= 0) throw new Error('The customer-selected courier is unavailable and Shiprocket returned no valid alternative.');

@@ -14,7 +14,7 @@ export async function GET(request) {
   try {
     const customer = await getUserFromRequest(request, { accountType: 'customer' });
     const { data, error } = await requireServiceRole().from('international_delivered_quotes')
-      .select('id,status,destination,selections,customer_total_rupees,expires_at,created_at,dap_accepted')
+      .select('id,status,destination,selections,customer_total_rupees,expires_at,created_at,dap_accepted,incoterm:cost_allocation->>incoterm')
       .eq('customer_id', customer.id).order('created_at', { ascending: false });
     if (error) throw error;
     return reply({ quotes: data || [] });
@@ -29,7 +29,7 @@ export async function POST(request) {
     const supabase = requireServiceRole();
     if (body.action === 'accept') {
       const id = String(body.id || '');
-      if (!uuid.test(id) || body.dapAccepted !== true) throw new Error('Choose a valid quote and accept DAP destination duties.');
+      if (!uuid.test(id) || body.dapAccepted !== true) throw new Error('Choose a valid quote and accept the quoted customs terms.');
       const { data: quote, error } = await supabase.from('international_delivered_quotes').select('*').eq('id', id).eq('customer_id', customer.id).maybeSingle();
       if (error) throw error;
       if (!quote || quote.status !== 'approved' || new Date(quote.expires_at) <= new Date()) throw new Error('This delivered quote is no longer available. Request a fresh quote.');

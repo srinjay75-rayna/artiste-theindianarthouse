@@ -34,7 +34,7 @@ export default function ShippingReturnsPage() {
   const inclusive = inclusiveCheckoutConfig().active;
   const displayedPolicies = inclusive ? policies.map(policy => policy.icon === Truck ? {
     ...policy, title: 'Insured dispatch within 72 hours',
-    body: 'Free Insured Shipping Included applies to eligible Indian deliveries. We verify the PIN at checkout. Oversized and museum-grade works receive a custom delivered quote. International quotes use measured parcels and insured carrier rates. Under DAP, the recipient pays destination import duties and taxes. Couriered frames require acrylic glazing.',
+    body: 'Free Insured Shipping Included applies to eligible Indian deliveries. We verify the PIN at checkout. Oversized and museum-grade works receive a custom delivered quote. International quotes use measured parcels and insured carrier rates. Duty-paid quotes show prepaid import charges before payment. Previously issued DAP quotes identify duties payable on arrival. Couriered frames require acrylic glazing.',
   } : policy) : policies;
   return (
     <main className="paper-grain min-h-screen px-5 py-12 md:px-10 md:py-16">

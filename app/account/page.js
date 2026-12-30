@@ -1,6 +1,7 @@
 
 "use client";
 
+import LocalCurrencyEstimate from '@/components/LocalCurrencyEstimate';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
@@ -770,8 +771,8 @@ export default function AccountPage() {
                 {deliveredQuotes.map(quote => <article key={quote.id} className="rounded-xl border p-4">
                   <b>International delivered quote ? {quote.destination.city}, {quote.destination.country}</b>
                   {quote.status === 'draft' ? <p>Awaiting measured parcels and insured carrier pricing.</p> : <><p>INR {quote.customer_total_rupees} ? valid until {new Date(quote.expires_at).toLocaleString()}</p>
-                  <p>Under DAP you pay destination duties and import taxes. The purchase is for personal acquisition and conveys no reproduction rights.</p>
-                  <button type="button" className="btn-primary" disabled={!!payingQuote || new Date(quote.expires_at) <= new Date()} onClick={() => payDeliveredQuote(quote)}>Accept DAP and personal acquisition terms and pay</button></>}
+                  <LocalCurrencyEstimate country={quote.destination.country} rupees={Number(quote.customer_total_rupees)} /><p>{quote.incoterm === 'DDP' ? `Includes INR ${quote.freight} international freight and INR ${quote.import_charges} in prepaid import charges.` : 'Under DAP you pay destination duties and import taxes.'} The purchase is for personal acquisition and conveys no reproduction rights.</p>
+                  <button type="button" className="btn-primary" disabled={!!payingQuote || new Date(quote.expires_at) <= new Date()} onClick={() => payDeliveredQuote(quote)}>Accept quote and pay</button></>}
                 </article>)}{quoteMessage && <p role="status">{quoteMessage}</p>}
                 {visibleOrders.map((order) => {
                   const shipments = Array.isArray(order.shipments) ? order.shipments : [];

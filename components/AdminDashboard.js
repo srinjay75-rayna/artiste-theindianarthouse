@@ -1,4 +1,5 @@
 "use client";
+import CollectivePriceApproval from './CollectivePriceApproval';
 import HostIsolation from './HostIsolation';
 import { useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
@@ -9,6 +10,7 @@ import MasterGradationController from '@/components/MasterGradationController';
 import ArtworkProfitOverride from '@/components/ArtworkProfitOverride';
 import HostOrderEmailsPanel from '@/components/HostOrderEmailsPanel';
 import HostWeeklyJournalPanel from '@/components/HostWeeklyJournalPanel';
+import ExportQuoteReview from './ExportQuoteReview';
 import HostOffersPanel from '@/components/HostOffersPanel';
 import HostAllowancePanel from '@/components/HostAllowancePanel';
 import SegmentedToggle from '@/components/SegmentedToggle';
@@ -1031,7 +1033,7 @@ export default function AdminDashboard() {
                             </div>
                             <div className="flex flex-wrap gap-2">
                               <button type="button" className="action-btn" disabled={busy} onClick={() => updatePainting(painting, { is_sold: !sold })}>Mark {sold ? 'Available' : 'Sold'}</button>
-                              <button type="button" className="action-btn" disabled={busy} onClick={() => updatePainting(painting, { is_approved: !painting.is_approved })}>{painting.is_approved ? 'Unpublish' : 'Publish'}</button>
+                              {painting.collective_pricing_pending ? <CollectivePriceApproval disabled={busy} onApprove={patch => updatePainting(painting, patch)} /> : <button type="button" className="action-btn" disabled={busy} onClick={() => updatePainting(painting, { is_approved: !painting.is_approved })}>{painting.is_approved ? 'Unpublish' : 'Publish'}</button>}
                               <button type="button" className="action-btn danger inline-flex items-center gap-1" disabled={busy} onClick={() => deletePainting(painting)}><Trash2 size={13}/> Delete</button>
                             </div>
                             <ArtworkProfitOverride artworkId={painting.id} title={painting.title} currentValue={painting.host_profit_markup_pct ?? null} creatorRole="Painter" pricingContext={paintingProfitContext(painting)}/>
@@ -1053,7 +1055,7 @@ export default function AdminDashboard() {
 
         {workspace === 'Fine-Art Photography' && tab === 'Photography Pricing & Releases' && <MasterGradationController/>}
 
-        {workspace === 'Consolidated Discounts & Offers' && tab === 'Discounts & Offers' && <HostOffersPanel paintings={paintings}/>}
+        {workspace === 'Consolidated Discounts & Offers' && tab === 'Discounts & Offers' && <><HostOffersPanel paintings={paintings}/><ExportQuoteReview paintings={paintings}/></>}
 
         <OwnerCommerceSettings
           paintings={paintings}

@@ -1,4 +1,5 @@
 'use client';
+import CollectivePriceApproval from './CollectivePriceApproval';
 import { AtelierScene } from '@/components/ArtHouse3DStage';
 
 import { payoutEligibleAt } from '@/lib/payout-hold';
@@ -480,7 +481,7 @@ export default function PranabRoyMentorClient() {
                         <p className="mt-1 text-xs text-muted">{painting.medium || 'Medium not recorded'} · {painting.dimensions_display}</p>
                         <p className="mt-1 text-xs text-muted">Price: <b className="text-ink">{money(painting.price)}</b>{stock > 0 ? ` · ${stock} in stock` : ' · Out of stock'}</p>
                         <div className="mt-3 flex flex-wrap items-center gap-2">
-                          <button type="button" disabled={sold || Boolean(busyKey)} onClick={() => performAction('set_painting_status', { paintingId: painting.id, is_approved: !listed }, `painting-${painting.id}`)} className="action-btn">{busyKey === `painting-${painting.id}` ? 'Saving…' : listed ? 'Delist' : 'Relist'}</button>
+                          {painting.collective_pricing_pending ? <CollectivePriceApproval disabled={Boolean(busyKey)} onApprove={patch => performAction('set_painting_status', { paintingId: painting.id, ...patch }, 'painting-' + painting.id)} /> : <button type="button" disabled={sold || Boolean(busyKey)} onClick={() => performAction('set_painting_status', { paintingId: painting.id, is_approved: !listed }, `painting-${painting.id}`)} className="action-btn">{busyKey === `painting-${painting.id}` ? 'Saving…' : listed ? 'Delist' : 'Relist'}</button>}
                           {!sold && <button type="button" disabled={Boolean(busyKey)} onClick={() => performAction('delete_painting', { paintingId: painting.id }, `delete-${painting.id}`, `Permanently delete the unsold painting “${painting.title}”?`)} className="action-btn danger inline-flex items-center gap-1"><Trash2 size={13} />{busyKey === `delete-${painting.id}` ? 'Deleting…' : 'Delete'}</button>}
                         </div>
                       </div>

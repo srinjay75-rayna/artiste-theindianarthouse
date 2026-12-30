@@ -96,7 +96,7 @@ async function getDashboardData(supabase) {
 
   if (artistIds.length) {
     const { data: paintingRows, error: paintingsError } = await supabase.from('paintings')
-      .select('id,title,medium,image_url,dimensions,artwork_width_in,artwork_height_in,price,is_approved,is_sold,stock_quantity,category,artist_id,created_at')
+      .select('id,title,medium,image_url,dimensions,artwork_width_in,artwork_height_in,price,presentation_options,collective_pricing_pending,is_approved,is_sold,stock_quantity,category,artist_id,created_at')
       .in('artist_id', artistIds)
       .order('created_at', { ascending: false });
     if (paintingsError) throw paintingsError;
@@ -112,7 +112,7 @@ async function getDashboardData(supabase) {
           image_url: String(painting.image_url || ''),
           medium: String(painting.medium || ''),
           artist_name: artist?.artist_name || 'Art O Adda Artist',
-          status: isSold ? 'Sold' : painting.is_approved === true ? 'Listed / Available' : 'Delisted',
+          status: isSold ? 'Sold' : painting.is_approved === true ? 'Listed / Available' : painting.collective_pricing_pending ? 'Awaiting pricing' : 'Delisted',
           dimensions_display: painting.dimensions || (
             Number(painting.artwork_width_in) > 0 && Number(painting.artwork_height_in) > 0
               ? `${painting.artwork_width_in} × ${painting.artwork_height_in} in`
@@ -259,6 +259,13 @@ export async function POST(request) {
       if (readError) throw readError;
       if (!painting || !artistIdSet.has(String(painting.artist_id))) return jsonError('This painting does not belong to the Art O Adda collective.', 404);
       if (painting.is_sold === true || Number(painting.stock_quantity ?? 1) <= 0) return jsonError('A sold painting cannot be relisted.');
+      if (body.artworkPrice !== undefined && body.is_approved === true) {
+        const { error } = await supabase.rpc('approve_collective_painting', {
+          p_id: paintingId, p_price: body.artworkPrice, p_packing: body.packing,
+        });
+        if (error) return NextResponse.json({ error: error.message }, { status: 409 });
+        return NextResponse.json({ ok: true, message: 'Painting approved and published.' });
+      }
       const { error: updateError } = await supabase.from('paintings')
         .update({ is_approved: body.is_approved })
         .eq('id', paintingId);

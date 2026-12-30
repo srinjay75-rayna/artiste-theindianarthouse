@@ -210,7 +210,7 @@ export async function GET(request) {
 
     let deliveredQuotes = [];
     if (inclusiveCheckoutConfig().active) {
-      const result = await supabase.from('international_delivered_quotes').select('id,status,destination,customer_total_rupees,expires_at')
+      const result = await supabase.from('international_delivered_quotes').select('id,status,destination,customer_total_rupees,expires_at,incoterm:cost_allocation->>incoterm,freight:cost_allocation->>insured_carrier_cost,import_charges:cost_allocation->>import_charges')
         .eq('customer_id', user.id).in('status', ['draft','approved','accepted']).order('created_at', { ascending: false });
       if (result.error) throw result.error;
       deliveredQuotes = result.data;

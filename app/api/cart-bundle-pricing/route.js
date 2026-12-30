@@ -1,3 +1,4 @@
+import { isAdminRequest } from '@/lib/admin-auth';
 import { NextResponse } from 'next/server';
 import { requireServiceRole } from '@/lib/supabase';
 import { calculatePhotographySizePricing, calculateSovereignPhotographyPricing, validateGradeOneArtistFee } from '@/lib/pricingEngine';
@@ -38,11 +39,14 @@ export async function GET() {
       .map(serializeActiveBundleOffer);
     let hostOffers = [];
     if (inclusiveCheckoutConfig().active) {
-      const result = await supabase.from('host_collaborative_offers').select('id,name').eq('enabled', true);
+      const result = await supabase.from('host_collaborative_offers').select('id,name,offer_type,buy_quantity,reward_quantity,qualifying_artwork_ids,reward_artwork_ids,allow_stacking,starts_at,ends_at,maximum_redemptions,redeemed_count').eq('enabled', true);
       if (result.error) throw result.error;
-      hostOffers = result.data;
+      hostOffers = (result.data || []).filter((offer) =>
+        (!offer.starts_at || now >= new Date(offer.starts_at)) &&
+        (!offer.ends_at || now <= new Date(offer.ends_at)) &&
+        (offer.maximum_redemptions == null || Number(offer.redeemed_count) < Number(offer.maximum_redemptions)));
     }
-    return NextResponse.json({ offers, hostOffers, server_time: now.toISOString() }, { headers: { 'Cache-Control': 'no-store, max-age=0' } });
+    return NextResponse.json({ offers, hostOffers, shipping_included: inclusiveCheckoutConfig().active, server_time: now.toISOString() }, { headers: { 'Cache-Control': 'no-store, max-age=0' } });
   } catch (error) {
     console.error('Public bundle offer load failed:', error.message);
     return NextResponse.json({ offers: [], error: 'Current curatorial offers are temporarily unavailable.' }, { status: 200, headers: { 'Cache-Control': 'no-store, max-age=0' } });
@@ -60,7 +64,12 @@ export async function POST(request) {
     const requestMap = new Map(requested.map((item) => [String(item.paintingId || item.id || '').trim(), item]));
     const isInternational = String(body.destinationCountry || 'IN').trim().toUpperCase() !== 'IN';
     const config = inclusiveCheckoutConfig();
-    if (config.active && isInternational) return NextResponse.json({ quoteRequired: true, error: 'Request a custom delivered quote before payment.' }, { status: 409 });
+    const exportBasis = body.action === 'export_basis';
+    if (exportBasis && (!(await isAdminRequest(request)) || isInternational)) {
+      return NextResponse.json({ error: 'Host authorisation and Indian pricing are required.' }, { status: 403 });
+    }
+    const inclusiveActive = config.active && !exportBasis;
+    if (inclusiveActive && isInternational) return NextResponse.json({ quoteRequired: true, error: 'Request a custom delivered quote before payment.' }, { status: 409 });
     const unframedPhotoFormats = new Set(['', 'only_print', 'gallery_wrap', 'rolled', 'unframed', 'unframed_rolled']);
     const supabase = requireServiceRole();
     const [{ data: paintings, error: paintingsError }, { data: global, error: globalError }, { data: bundles, error: bundlesError }] = await Promise.all([
@@ -154,7 +163,7 @@ export async function POST(request) {
     const now = new Date();
     const activeBundleRules = (bundles || []).filter((rule) => isBundleRuleActive(rule, now));
     const bundleProgress = getBundleOfferProgress(enriched, activeBundleRules, now);
-    const hostOffer = config.active ? await loadHostOffer(supabase, body.offerId) : null;
+    const hostOffer = inclusiveActive ? await loadHostOffer(supabase, body.offerId) : null;
     let priced = applyCuratedBundleDiscounts(enriched, activeBundleRules, now, { enforceBundleOnly: false, hostOffer });
     let couponSummary = null;
     const couponCode = String(body.coupon_code || '').trim().toUpperCase();
@@ -175,7 +184,7 @@ export async function POST(request) {
       const artworkPrice = money(item.price);
       const packingCharge = isPainting ? money(item.presentation_options?.self_packing_cost || 0) : 0;
       let finalPrice = money(artworkPrice + packingCharge);
-      if (config.active) {
+      if (inclusiveActive) {
         const selection = requestMap.get(item.id);
         const work = { ...item, price: finalPrice, artwork_price_excluding_packing: artworkPrice, self_packing_cost: packingCharge,
           pickup_pincode: artistMap.get(item.artist_id)?.pickup_pincode };
@@ -236,7 +245,7 @@ export async function POST(request) {
         framed_status: item.framed_status || '',
         delivery_format: item.delivery_format || '',
       };
-      subtotal += finalPrice * (config.active ? Number(requestMap.get(item.id)?.quantity ?? 1) : 1);
+      subtotal += finalPrice * (inclusiveActive ? Number(requestMap.get(item.id)?.quantity ?? 1) : 1);
     }
     if (hostOffer) {
       const quote = priceHostOffer(hostOffer, offerItems, offerParcels, config.feeRate);
@@ -246,7 +255,7 @@ export async function POST(request) {
         result[allocation.work_id].total_mrp = allocation.gross_allocation;
       }
     }
-    return NextResponse.json({ shipping_included: config.active, items: result, subtotal: money(subtotal), coupon: couponSummary, active_bundle_offers: activeBundleRules.map(serializeActiveBundleOffer), bundle_progress: bundleProgress }, { headers: { 'Cache-Control': 'no-store, max-age=0' } });
+    return NextResponse.json({ shipping_included: inclusiveActive, items: result, subtotal: money(subtotal), coupon: couponSummary, active_bundle_offers: activeBundleRules.map(serializeActiveBundleOffer), bundle_progress: bundleProgress }, { headers: { 'Cache-Control': 'no-store, max-age=0' } });
   } catch (error) {
     return NextResponse.json({ error: error.message || 'Could not calculate current cart offers.' }, { status: 400, headers: { 'Cache-Control': 'no-store, max-age=0' } });
   }

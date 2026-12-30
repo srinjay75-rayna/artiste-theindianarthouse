@@ -578,7 +578,7 @@ export async function POST(request) {
         pickup_state: snapshot.shiprocket_pickup_state || snapshot.pickup_state || '',
         pickup_pincode: group.pickupPincode,
         pickup_location: group.pickupLocation,
-        pickup_instructions: deliveredQuote ? 'Measured insured shipment. DAP recipient duties. Use approved glazing and carrier quote.' : isInternational ? 'International export dispatch: original unframed painting packed rolled in a heavy-duty protective tube. DDU: recipient pays applicable import customs and duties.' : (group.print_lab_managed ? 'Print partner dispatch. Customer collection from the Artist studio is not available for photography.' : 'Please contact the Artist / studio using the details below to agree a private collection appointment. Bring your order reference and handle the artwork with care.'),
+        pickup_instructions: deliveredQuote ? `Use approved glazing and the measured carrier quote. ${deliveredQuote.cost_allocation.incoterm === 'DDP' ? 'DDP: duties prepaid by the seller.' : 'DAP: recipient pays destination duties.'}` : isInternational ? 'International export dispatch: original unframed painting packed rolled in a heavy-duty protective tube. DDU: recipient pays applicable import customs and duties.' : inclusive ? 'Pack for the assigned courier and confirm pickup using the dispatch email.' : (group.print_lab_managed ? 'Print partner dispatch. Customer collection from the Artist studio is not available for photography.' : 'Please contact the Artist / studio using the details below to agree a private collection appointment. Bring your order reference and handle the artwork with care.'),
         payout_info: snapshot.payout_info || {},
         items: group.items.map((item) => ({
           id: item.id, title: item.title, category: item.category || 'Painting', quantity: Number(item.quantity || 1), capture_year: item.capture_year ?? null,
@@ -597,6 +597,7 @@ export async function POST(request) {
           photography_artist_fee: item.photographyPricing?.artist_payout || null,
           print_lab_managed: Boolean(item.print_lab_managed),
           delivery_format: item.delivery_format || '', delivery_format_other: item.delivery_format_other || '', presentation_key: item.presentation_key || '', presentation_label: item.presentation_label || '',
+          pickup_origin: item.presentation_options?.pickup_origin || 'artist_personal',
           organization_name: item.organization_name || '', organization_owner_name: item.organization_owner_name || '', organization_commission_rate: Number(item.organization_commission_rate || 0), organization_fee: 0,
           art_o_adda_presentation_key: item.art_o_adda_presentation_key || '', art_o_adda_presentation_label: item.art_o_adda_presentation_label || '', art_o_adda_frame: item.art_o_adda_frame || null, art_o_adda_framing_addon: money(item.art_o_adda_framing_addon || 0),
           international_export: Boolean(item.international_export), international_packaging: item.international_packaging || '',
@@ -775,7 +776,7 @@ export async function POST(request) {
     const merchantRef = `AR${Date.now()}${crypto.randomInt(1000, 9999)}`.slice(0, 20);
 
 
-    const customerName = String(isInternational ? (internationalAddress.fullName || profile?.full_name || '') : (profile?.full_name || '')).trim();
+    const customerName = String(overseas ? (internationalAddress.fullName || profile?.full_name || '') : (profile?.full_name || '')).trim();
     const customerEmail = String(user.email || '').trim().toLowerCase();
     const customerPhone = overseas ? String(internationalAddress.phone || profile.phone).trim() : `+91${normaliseIndianPhone(profile.phone)}`;
     const orderAddress = overseas ? [internationalAddress.address, internationalAddress.locality, internationalAddress.city, internationalAddress.state, internationalPostalCode, internationalCountryName].filter(Boolean).join(', ') : String(profile.address).trim();
@@ -835,7 +836,7 @@ export async function POST(request) {
     let frozenSnapshot;
     if (inclusive) {
       const economics = inclusive.private;
-      const otherCosts = deliveredQuote ? money(deliveredQuote.cost_allocation.fx_cost + deliveredQuote.cost_allocation.export_handling) : 0;
+      const otherCosts = deliveredQuote ? money(Number(deliveredQuote.cost_allocation.fx_cost) + Number(deliveredQuote.cost_allocation.export_handling) + Number(deliveredQuote.cost_allocation.import_charges || 0)) : 0;
       const mentor = money(orderItems.reduce((sum, item) => sum + item.organization_fee, 0));
       const lab = money(orderItems.reduce((sum, item) => sum + Number(item.photography_lab_cost || 0), 0));
       frozenSnapshot = {
@@ -849,7 +850,7 @@ export async function POST(request) {
         host_profit_rupees: money(totalAmount - otherCosts - artistPayout - mentor - lab - economics.courier_quote - economics.gateway_provision),
       };
       frozenSnapshot.parcel_accounts = freezeParcelAccounts(shipmentRows, orderItems, frozenSnapshot);
-      if (frozenSnapshot.host_profit_rupees < 0) throw new Error('Delivered order margin needs Host review.');
+      if (money(frozenSnapshot.host_profit_rupees - economics.host_logistics_reserve) < 0) throw new Error('Delivered order margin needs Host review.');
     }
     const razorpayOrder = await createRazorpayOrder({ keyId, keySecret, amountPaise, merchantRef, ids, artworkPrice, shippingAmount, insuredPackingAmount });
     orderRow.razorpay_order_id = razorpayOrder.id;

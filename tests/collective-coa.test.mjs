@@ -142,7 +142,7 @@ test('filled painting certificate keeps the approved fonts, archive colour and f
   assert.equal(paintingSurface({medium:'Acrylic'}),'Not recorded by artist');
 });
 
-test('mixed pickup order gives each artist only their own certificate and personal pickup action', async () => {
+test('mixed pickup order sends every certificate and pickup action to the mentor only', async () => {
   outbox.length = 0;
   const items = [
     {id:'studio-work',artist_id:'one',title:'Studio Work',artist_name:'One',organization_name:'Art O Adda',pickup_origin:'art_o_adda_studio'},
@@ -157,36 +157,20 @@ test('mixed pickup order gives each artist only their own certificate and person
   }}}};
   const certificates = items.map(item => ({status:'fulfilled',value:{bytes:Buffer.from(`PDF-${item.id}`),certificate:{serial_no:item.id}}}));
   assert.equal((await notifyArtOAddaMentor(db,order,items,certificates)).sent,true);
-  assert.equal(outbox.length,3);
-  const mentor=outbox.find(mail=>mail.to==='mentor@example.invalid');
-  assert.equal(mentor.attachments.length,3);
-  assert.match(mentor.html,/shipmentId=shipment-studio-work/);
-  assert.doesNotMatch(mentor.html,/shipmentId=shipment-personal/);
-  for (const id of ['one','two']) {
-    const mail=outbox.find(mail=>mail.to===`${id}@example.invalid`);
-    assert.equal(mail.attachments.length,1);
-    assert.deepEqual(mail.attachments[0].content,Buffer.from(`PDF-personal-${id}`));
-    assert.match(mail.html,new RegExp(`shipmentId=shipment-personal-${id}`));
-    assert.doesNotMatch(mail.html,/shipmentId=shipment-studio/);
-    assert.match(mail.text,/Your personal address was selected/);
-    assert.match(mail.text,/Saved pickup address/);
-  }
+  assert.equal(outbox.length,1);
+  assert.equal(outbox[0].to,'mentor@example.invalid');
+  assert.equal(outbox[0].attachments.length,3);
+  for (const item of items) assert.match(outbox[0].html,new RegExp('shipmentId=shipment-'+item.id));
 });
 
-test('personal pickup still reaches the artist when mentor contact is missing, and tests contain no live actions', async () => {
+test('missing mentor contact keeps dispatch pending', async () => {
   outbox.length=0;
   const db={from(table){return {select(){return this},eq(){return this},maybeSingle(){return {data:table==='artists'?{email:'artist@example.invalid'}:{}}}}}};
   const item={id:'work',artist_id:'artist',artist_name:'Artist',organization_name:'Art O Adda'};
   const order={id:'paid',paid_at:'2026-12-01',shipments:[{id:'shipment',courier_id:1,items:[item]}]};
   const result=await notifyArtOAddaMentor(db,order,[item],[{status:'fulfilled',value:{bytes:Buffer.from('PDF')}}]);
   assert.equal(result.sent,false);
-  assert.equal(outbox.length,1);
-  assert.equal(outbox[0].to,'artist@example.invalid');
-  assert.match(outbox[0].html,/Confirm Packed &amp; Schedule Courier Pickup/);
-  outbox.length=0;
-  await sendArtOAddaMentorOrderEmail(db,{...order,id:'TEST-ONLY-sample'},[item],[],{artistId:'artist'});
-  assert.equal(outbox.length,1);
-  assert.doesNotMatch(outbox[0].html,/href=.*dispatch\/ready/);
+  assert.equal(outbox.length,0);
 });
 
 test('signed collective pickup actions pass the shipment gate and labels reach the selected pickup owner', async () => {
@@ -226,7 +210,7 @@ test('signed collective pickup actions pass the shipment gate and labels reach t
     for (const origin of ['art_o_adda_studio','artist_address']) {
       await endpoint.notifyPacker(db,{id:'order'}, {id:'shipment',artist_id:'artist',items:[{organization_name:'Art O Adda',pickup_origin:origin,packing_mode:'partner'}]},{});
     }
-    assert.deepEqual(endpoint.mails.map(mail=>mail.to),['mentor@example.invalid','artist@example.invalid']);
+    assert.deepEqual(endpoint.mails.map(mail=>mail.to),['mentor@example.invalid','mentor@example.invalid']);
   } finally {
     for (const [key,value] of Object.entries(previous)) {
       if (value === undefined) delete process.env[key]; else process.env[key]=value;
@@ -234,14 +218,23 @@ test('signed collective pickup actions pass the shipment gate and labels reach t
   }
 });
 
-test('artist sale notice explains the selected pickup responsibility in both mail formats', async () => {
-  const {buildArtistSaleContent} = await import(moduleUrl((await source('artist-order-notifications'))
-    .replace(/^import .*$/gm,'')+'\nexport {buildArtistSaleContent};'));
-  const content=buildArtistSaleContent({id:'order'},[
-    {id:'work',artist_id:'artist',title:'Work',organization_name:'Art O Adda',pickup_origin:'art_o_adda_studio'},
-  ],[{id:'artist',artist_name:'Artist'}]);
-  assert.match(content.text,/Sri Pranab Roy \/ Art O Adda handles certificate printing/);
-  assert.match(content.html,/Sri Pranab Roy \/ Art O Adda handles certificate printing/);
+test('collective member sale email contains only their artwork notice', async () => {
+  const {sendToArtist, mails} = await import(moduleUrl((await source('artist-order-notifications'))
+    .replace(/^import .*$/gm,'') + `
+    export const mails=[];
+    function createMailTransport(){}
+    async function sendMailReliably(_, mail){mails.push(mail);}
+    export {sendToArtist};
+  `));
+  await sendToArtist({ id:'private-order', city:'Private City' },[
+    {id:'work',artist_id:'artist',title:'My painting',organization_name:'Art O Adda'},
+    {id:'other',artist_id:'other',title:'Other painting',organization_name:'Art O Adda'}
+  ],{id:'artist', email:'artist@example.invalid'});
+  assert.equal(mails.length,1);
+  for (const message of [mails[0].text,mails[0].html]) {
+    assert.match(message,/My painting/);
+    assert.doesNotMatch(message,/private-order|Private City|Other painting|dispatch.ready|payout/i);
+  }
 });
 
 test('pickup action waits for every certificate in its parcel and recovery sends only owed certificate mail', async () => {
@@ -249,17 +242,17 @@ test('pickup action waits for every certificate in its parcel and recovery sends
   const items=['first','second'].map(id=>({id,artist_id:'artist',artist_name:'Artist',title:id,organization_name:'Art O Adda',pickup_origin:'artist_personal'}));
   const order={id:'certificate-retry',paid_at:'2026-12-01',shipments:[{id:'parcel',courier_id:1,items}]};
   const db={from(table){return {select(){return this},eq(key,value){if(key==='recipient_key')this.recipientKey=value;return this},maybeSingle(){
-    return {data:table==='order_email_log' ? (this.recipientKey==='artist:artist'?{id:'pending',sent_at:null}:null)
+    return {data:table==='order_email_log' ? (this.recipientKey==='pranab_roy'?{id:'pending',sent_at:null}:null)
       : table==='artists'?{email:'artist@example.invalid'}:{art_o_adda_mentor_contact:{email:'mentor@example.invalid'}}};
   }}}};
   const ready=items.map(item=>({status:'fulfilled',value:{bytes:Buffer.from(`PDF-${item.id}`),certificate:{serial_no:item.id}}}));
   await notifyArtOAddaMentor(db,order,items,[ready[0],{status:'rejected',reason:new Error('Signature unavailable')}]);
-  assert.equal(outbox.length,2);
+  assert.equal(outbox.length,1);
   assert.ok(outbox.every(mail=>!mail.html.includes('href="https://example.invalid/dispatch/ready')));
   outbox.length=0;
   await sendPendingMentorCertificate(db,order,items,ready);
   assert.equal(outbox.length,1);
-  assert.equal(outbox[0].to,'artist@example.invalid');
+  assert.equal(outbox[0].to,'mentor@example.invalid');
   assert.equal(outbox[0].attachments.length,2);
   assert.match(outbox[0].html,/shipmentId=parcel/);
 });

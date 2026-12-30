@@ -130,7 +130,7 @@ test('re-adding the same photograph replaces the previous size instead of preser
 
 test('Shiprocket quote parsing keeps real priced services, removes duplicate IDs and rejects null/blank rates', async () => {
   const shiprocket = await read('lib/shiprocket.js');
-  const start = shiprocket.indexOf('async function getRatesForGroup(');
+  const start = shiprocket.indexOf('function compareCourierRates(');
   const end = shiprocket.indexOf('\n}\n\n/** Return only genuine Shiprocket', start) + 2;
   assert.ok(start >= 0 && end > start, 'Shiprocket quote mapper exists');
   const mockRequest = async () => ({ data: { available_courier_companies: [
@@ -140,7 +140,7 @@ test('Shiprocket quote parsing keeps real priced services, removes duplicate IDs
     { courier_company_id: 12, courier_name: 'Missing rate', rate: null },
     { courier_company_id: 13, courier_name: 'Blank rate', rate: '' },
   ] } });
-  const getRatesForGroup = vm.runInNewContext(`${shiprocket.slice(start, end)}; getRatesForGroup`, {
+  const getRatesForGroup = vm.runInNewContext(`${shiprocket.slice(start, end).replace('export async function','async function')}; getRatesForGroup`, {
     shiprocketRequest: mockRequest, URLSearchParams, Map, Number, String, Math, Object,
   });
   const rows = await getRatesForGroup({ pickupPincode: '700001', package: { weight: 1, length_cm: 30, breadth_cm: 20, height_cm: 8, declaredValue: 4800 } }, '400001');

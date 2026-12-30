@@ -328,7 +328,7 @@ const artworkBlank = {
   photo_orientation: '',
   video_urls: '',
   presentation_mode: 'single',
-  pickup_origin: 'artist_personal',
+  pickup_origin: 'art_o_adda_studio',
   unframed_price: '',
   framed_price: '',
 };
@@ -634,6 +634,7 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '', mentorUpload 
     ? 'Art O Adda 70% artist / 15% mentor / 15% Artiste'
     : founder ? 'Founding painter 80% / Artiste 20%' : 'Painter 75% / Artiste 25%';
   const artistShareRate = 1 - artistCommissionRate;
+  const awaitingCollectivePricing = isArtOAdda && !mentorUpload;
   const previewArtworkPrice = Math.max(0, Number(form.presentation_mode === 'both' ? form.unframed_price : form.price) || 0);
   const previewSelfPackingCost = form.packing_mode === 'self' ? Math.max(0, Number(form.self_packing_cost) || 0) : 0;
   const previewSplit = splitSale(saleCreator,previewArtworkPrice,previewSelfPackingCost);
@@ -1418,7 +1419,7 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '', mentorUpload 
           frame_border_in: form.frame_border_in || '1',
           delivered_price_on_request: form.delivered_price_on_request === true,
           self_packing_cost: Number(form.self_packing_cost || 0),
-          ...(isArtOAdda ? { pickup_origin: form.pickup_origin === 'art_o_adda_studio' ? 'art_o_adda_studio' : 'artist_personal' } : {}),
+          ...(isArtOAdda ? { pickup_origin: form.pickup_origin === 'artist_personal' ? 'artist_personal' : 'art_o_adda_studio' } : {}),
           packaging_method: form.packaging_method || getDefaultPainterPackagingMethod({ framedStatus: form.framed_status, deliveryFormat: form.delivery_format }),
           packaging_depth_in: Number(form.packaging_depth_in || getDefaultPainterPackagingDepth(form.packaging_method)),
           manual_packed_weight_kg: !String(form.manual_packed_weight_kg ?? '').trim() ? null : Number(form.manual_packed_weight_kg),
@@ -1792,7 +1793,7 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '', mentorUpload 
     { id: 'listing-photo', label: 'Photo', done: photos.length > 0 && paintingCropperRequest?.kind !== 'upload' },
     { id: 'listing-size', label: 'Size', done: Number(form.artwork_width_in) > 0 && Number(form.artwork_height_in) > 0 },
     { id: 'listing-story', label: 'Title', done: Boolean(form.title.trim() && form.medium.trim()) },
-    { id: 'listing-price', label: 'Price', done: form.presentation_mode === 'both' ? Number(form.unframed_price) > 0 && Number(form.framed_price) > 0 : Number(form.price) > 0 },
+    ...(awaitingCollectivePricing ? [] : [{ id: 'listing-price', label: 'Price', done: form.presentation_mode === 'both' ? Number(form.unframed_price) > 0 && Number(form.framed_price) > 0 : Number(form.price) > 0 }]),
   ];
   const visibleStudioWorks = artistWorksFilter === 'Sold Works' ? soldStudioWorks : listedStudioWorks;
 
@@ -1977,6 +1978,7 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '', mentorUpload 
 
         <label className="text-sm"><input type="checkbox" checked={!!form.delivered_price_on_request} onChange={event => setForm(current => ({ ...current, delivered_price_on_request: event.target.checked }))}/> Oversized or museum-grade work requiring a custom delivered quote</label>
         {/* LISTING PRICE */}
+        {awaitingCollectivePricing ? <p>Sri Pranab Roy or the Host will set the artwork price and packing cost before publishing.</p> : <>
         <EarningsEstimate creator={saleCreator} packing={previewSelfPackingCost} price={previewArtworkPrice} framed={form.presentation_mode === 'both' ? form.framed_price : 0} />
         <div id="listing-price" className="step-anchor" aria-hidden="true" />
 
@@ -2017,6 +2019,7 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '', mentorUpload 
         </section>
 
         {previewArtworkPrice > 0 && <p className="rounded-xl border border-[#D5C5AA] bg-white/70 p-3 text-[13px] leading-6 text-[#51483F]">Collectors outside India see <b>{money(internationalExportPrice(previewArtworkPrice).inr + previewSelfPackingCost)}</b>, calculated for you from this price. It ships unframed, and air courier is added at checkout.</p>}
+        </>}
         <details className="listing-more" open={form.presentation_mode === 'both' || undefined}>
           <summary>Framing, packing and extras <span>Already filled in. Open only to change something.</span></summary>
           <div className="grid grid-cols-1 gap-3 pt-3">
@@ -2039,7 +2042,7 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '', mentorUpload 
             as="choice"
             layout="fill"
             label="Dispatch or pickup location"
-            value={form.pickup_origin || 'artist_personal'}
+            value={form.pickup_origin || 'art_o_adda_studio'}
             onChange={(origin) => setForm((current) => ({ ...current, pickup_origin: origin }))}
             options={[{ value: 'artist_personal', label: 'My studio' }, { value: 'art_o_adda_studio', label: 'Art O Adda Studio' }]}
           />
@@ -2090,7 +2093,7 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '', mentorUpload 
           {form.delivery_format === 'Other (Specify exact format)' && <label className="label mt-3 block">Exact presentation / packing format
             <input className="field mt-1" maxLength={160} required value={form.delivery_format_other} onChange={(e) => setForm((current) => ({ ...current, delivery_format_other: e.target.value }))} placeholder="e.g. 2-Panel Diptych or Textured Relief on Board" />
           </label>}
-          {form.presentation_mode === 'both' && <div className="mt-3 grid gap-3 sm:grid-cols-2"><label className="label">Unframed Price ₹<input className="field mt-1" type="number" min="1" step="0.01" required value={form.unframed_price} onChange={(event) => setForm((current) => ({ ...current, unframed_price: event.target.value, price: event.target.value }))} /></label><label className="label">Framed Price ₹<input className="field mt-1" type="number" min="1" step="0.01" required value={form.framed_price} onChange={(event) => setForm((current) => ({ ...current, framed_price: event.target.value }))} /></label></div>}
+          {!awaitingCollectivePricing && form.presentation_mode === 'both' && <div className="mt-3 grid gap-3 sm:grid-cols-2"><label className="label">Unframed Price ₹<input className="field mt-1" type="number" min="1" step="0.01" required value={form.unframed_price} onChange={(event) => setForm((current) => ({ ...current, unframed_price: event.target.value, price: event.target.value }))} /></label><label className="label">Framed Price ₹<input className="field mt-1" type="number" min="1" step="0.01" required value={form.framed_price} onChange={(event) => setForm((current) => ({ ...current, framed_price: event.target.value }))} /></label></div>}
           <div className="mt-4 rounded-xl border border-[#2F4239]/20 bg-[#F7F2E7] p-3">
             <p className="text-[10px] font-bold uppercase tracking-[.15em] text-[#2F4239]">Packing responsibility</p>
             <p className="mt-1 text-sm font-semibold text-[#2F4239]">Artist Self-Packing</p>
@@ -3052,7 +3055,7 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '', mentorUpload 
                                       <label className="text-sm"><input type="checkbox" checked={!!paintingEditForm.delivered_price_on_request} onChange={event => setPaintingEditForm(current => ({ ...current, delivered_price_on_request: event.target.checked }))}/> Custom delivered quote required</label>
                                       {(() => { try { const previewFramedStatus = paintingEditForm.framed_status === 'Framed' ? 'Framed' : 'Unframed'; const framedOuterDimensions = resolveFramedOuterDimensions(paintingEditForm); const parcel = calculatePainterParcel({ artworkWidthIn: paintingEditForm.artwork_width_in, artworkHeightIn: paintingEditForm.artwork_height_in, framedStatus: previewFramedStatus, outerFramedWidthIn: framedOuterDimensions.framed_outer_width_in, outerFramedHeightIn: framedOuterDimensions.framed_outer_height_in, packagingMethod: previewFramedStatus === 'Framed' ? 'reinforced_framed_box' : paintingEditForm.packaging_method, packagingDepthIn: previewFramedStatus === 'Framed' ? 2.2 : paintingEditForm.packaging_depth_in, manualPackedWeightKg: paintingEditForm.manual_packed_weight_kg, legacyPackedWeightKg: paintingEditForm.legacy_packed_weight_kg, manualPackedDimensionsCm: { length_cm: inchesAsCentimetres(paintingEditForm.manual_packed_length_in), breadth_cm: inchesAsCentimetres(paintingEditForm.manual_packed_breadth_in), height_cm: inchesAsCentimetres(paintingEditForm.manual_packed_height_in) } }); return <div className="mt-2 rounded-lg border border-[#B88746]/45 bg-white p-2 text-xs leading-5"><b>Calculated packed parcel:</b> {centimetresAsInches(parcel.length_cm)} × {centimetresAsInches(parcel.breadth_cm)} × {centimetresAsInches(parcel.height_cm)} in · Dimensional estimate {parcel.volumetric_weight_kg.toFixed(3)} kg · Shiprocket gross-weight input {parcel.weight_kg.toFixed(3)} kg · Indicative billable {parcel.billable_weight_kg.toFixed(3)} kg</div>; } catch (error) { return <p className="mt-2 text-xs text-muted">Enter valid artwork dimensions and packaging details to preview the courier parcel. {error.message}</p>; } })()}<small className="mt-2 block text-[11px] leading-5 text-muted">For an exact packed parcel, enter the measured gross weight and all three outside dimensions of the sealed carton. Dimensions are shown in inches throughout the Artist Studio. Artiste converts them automatically for the courier service; the live courier quote is authoritative because carrier-specific dimensional and chargeable-weight rules can vary.</small>
                                     </section>}
-                                    {artist?.creator_role !== 'Photographer' && <>
+                                    {!isArtOAdda && artist?.creator_role !== 'Photographer' && <>
                                       <div className="rounded-xl border border-[#B88746]/45 bg-[#F7F2E7] p-3 text-xs leading-5 text-[#51483F]">
                                         <b className="block text-[10px] uppercase tracking-[.13em] text-[#2F4239]">Artist Self-Packing Standard</b>
                                         <p className="mt-1">All original paintings are packed by the artist prior to courier pickup using the selected packaging format above. Enter your fair packing material cost below—100% of this packing charge goes directly to you and is shown transparently within the collector's MRP.</p>
@@ -3067,7 +3070,7 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '', mentorUpload 
                                       <p className="rounded-lg border border-[#D5C5AA] bg-[#FAF7F1] p-3 text-xs leading-5 text-[#675B4C]">
                                         Photography edition retail prices are calculated privately from your saved Grade I Artist Fee. You do not need to enter or edit a retail price here.
                                       </p>
-                                    ) : paintingEditForm.presentation_options?.options?.length > 1 ? (
+                                    ) : isArtOAdda ? <p>Pricing is managed by Sri Pranab Roy or the Host.</p> : paintingEditForm.presentation_options?.options?.length > 1 ? (
                                       <div className="grid gap-3 sm:grid-cols-2"><p className="label sm:col-span-2">Paired presentation prices</p>{paintingEditForm.presentation_options.options.map((option) => <label key={option.key} className="label">{option.label} Price ₹<input className="field mt-1" type="number" min="1" step="0.01" required value={option.price || ''} onChange={(event) => setPaintingEditForm((current) => { const options = current.presentation_options.options.map((entry) => entry.key === option.key ? { ...entry, price: event.target.value } : entry); const selected = options.find((entry) => entry.key === current.presentation_options.default_key); return { ...current, presentation_options: { ...current.presentation_options, options }, price: selected?.price || current.price }; })}/></label>)}</div>
                                     ) : (
                                       <label className="label">

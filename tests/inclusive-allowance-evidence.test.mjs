@@ -18,3 +18,14 @@ test('private checkout selection excludes unapproved and studio pickup services'
     { delivery_mode: 'shiprocket', courier_company_id: 12, rate: 50 },
   ], approved), { delivery_mode: 'shiprocket', courier_company_id: 12, rate: 50 });
 });
+
+test('equal insured rates prefer the highest carrier rating', () => {
+  const service = { delivery_mode: 'shiprocket', rate: 50 };
+  const quotes = { A: { service_id: 1 }, B: { service_id: 2 }, C: { service_id: 3 } };
+  const selected = selectVerifiedInsuredCourier([
+    { ...service, courier_company_id: 1, rating: 3 },
+    { ...service, courier_company_id: 2, rating: '4.8' },
+    { ...service, courier_company_id: 3, rate: 51, rating: 5 },
+  ], { quotes });
+  assert.equal(selected.courier_company_id, 2);
+});

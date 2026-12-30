@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import LocalCurrencyEstimate from './LocalCurrencyEstimate';
 import { Globe2 } from 'lucide-react';
 import { INTERNATIONAL_USD_INR_RATE, INTERNATIONAL_ZONES, internationalExportPrice } from '@/lib/art-o-adda';
 
@@ -28,6 +29,7 @@ export default function InternationalPrice({ artworkPrice = 0, packing = 0, avai
         <span className="inline-flex items-center gap-2"><Globe2 size={16} aria-hidden="true" /> Buying from outside India?</span>
         <span aria-hidden="true">{open ? '−' : '+'}</span>
       </button>
+      <LocalCurrencyEstimate rupees={total} />
       {open && (available ? (
         <div className="border-t border-[#E7DCCB] px-4 pb-4 pt-3 text-sm">
           <p className="flex items-baseline justify-between gap-3"><span>International price</span><b className="text-right font-display text-2xl">{rupees(total)} <span className="font-sans text-[13px] font-normal text-[#5C5A50]">about {dollars(total / rate)}</span></b></p>

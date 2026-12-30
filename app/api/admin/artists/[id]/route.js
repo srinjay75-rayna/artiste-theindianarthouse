@@ -29,7 +29,9 @@ export async function PATCH(request, { params }) {
       is_suspended: !body.is_approved,
     }).eq('id', id).select('*').single();
     if (error) throw error;
-    const { error: paintingsError } = await supabase.from('paintings').update({ is_approved: body.is_approved }).eq('artist_id', id).eq('is_sold', false);
+    let paintingUpdate = supabase.from('paintings').update({ is_approved: body.is_approved }).eq('artist_id', id).eq('is_sold', false);
+    if (body.is_approved) paintingUpdate = paintingUpdate.eq('collective_pricing_pending', false);
+    const { error: paintingsError } = await paintingUpdate;
     if (paintingsError) throw paintingsError;
     return NextResponse.json({ artist });
   } catch (error) { return NextResponse.json({ error: error.message || 'Could not update artist.' }, { status: 400 }); }

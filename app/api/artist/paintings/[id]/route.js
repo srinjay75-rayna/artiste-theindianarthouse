@@ -78,6 +78,17 @@ export async function PATCH(request, { params }) {
     if (artist.creator_role === 'Photographer' && (body.stock_quantity !== undefined || body.is_sold !== undefined)) {
       return NextResponse.json({ error: 'Fine-Art Photography stock is managed automatically from Grade I–IV edition sales and cannot be edited manually.' }, { status: 400 });
     }
+    if (isArtOAdda) {
+      const saved = existing.presentation_options || {};
+      if (body.price !== undefined) body.price = existing.price;
+      if (body.self_packing_cost !== undefined) body.self_packing_cost = saved.self_packing_cost ?? 0;
+      if (body.presentation_options) {
+        const options = body.presentation_options.options?.map(option => ({
+          ...option, price: saved.options?.find(row => row.key === option.key)?.price ?? existing.price,
+        }));
+        body.presentation_options = { ...body.presentation_options, options, self_packing_cost: saved.self_packing_cost ?? 0 };
+      }
+    }
     let uploads = Array.isArray(body.uploads) ? body.uploads : [];
     let requestedGalleryImages = body.gallery_images ?? null;
     if (requestedGalleryImages !== null && !Array.isArray(requestedGalleryImages)) return NextResponse.json({ error: 'The photo gallery selection is invalid.' }, { status: 400 });
@@ -141,7 +152,7 @@ export async function PATCH(request, { params }) {
           delivery_format_other: body.delivery_format_other || existing.delivery_format_other,
           price: body.price ?? existing.price,
           self_packing_cost: requestedSelfPackingCost,
-        });
+        }, existing.collective_pricing_pending === true);
         update.presentation_options = {
           ...currentPresentation,
           ...validated,
@@ -188,6 +199,7 @@ export async function PATCH(request, { params }) {
     }
     if (existing.is_sold && update.is_sold !== false && Object.keys(update).some((key) => !['stock_quantity', 'is_sold'].includes(key))) return NextResponse.json({ error: 'Restock this sold-out item before editing its details.' }, { status: 409 });
     for (const key of ['price', 'weight_kg', 'length_cm', 'breadth_cm', 'height_cm']) {
+      if (key === 'price' && isArtOAdda) continue;
       if (update[key] !== undefined && (!Number.isFinite(Number(update[key])) || Number(update[key]) <= 0)) return NextResponse.json({ error: `${key.replaceAll('_', ' ')} must be a positive number.` }, { status: 400 });
     }
     if (update.weight_kg !== undefined && Number(update.weight_kg) < 0.2) return NextResponse.json({ error: 'Packed weight must be at least 0.2 kg.' }, { status: 400 });
@@ -421,6 +433,7 @@ export async function PATCH(request, { params }) {
     }
     if (!Object.keys(update).length) return NextResponse.json({ error: 'No changes supplied.' }, { status: 400 });
     let save = supabase.from('paintings').update(update).eq('id', id).eq('artist_id', artist.id);
+    if (isArtOAdda) save = save.eq('collective_pricing_pending', Boolean(existing.collective_pricing_pending));
     if (resizedBox) save = save.eq('image_url', body.resize_image_url);
     if (replacePrimary) save = save.eq('image_url', body.replace_primary_photo);
     const { data, error } = await save.select('*').single();

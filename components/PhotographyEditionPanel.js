@@ -1,5 +1,6 @@
 'use client';
 
+import LocalCurrencyEstimate from './LocalCurrencyEstimate';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Heart, ShoppingBag, ShieldCheck } from 'lucide-react';
 import { fitPhotographWithinSizeCap, formatPrintDimensions } from '@/lib/photography-ratio';
@@ -109,8 +110,27 @@ export default function PhotographyEditionPanel({ painting, onAdd, onBuy, onWish
   const visibleFrames = needsFrame ? (frames[frameCategory] || []) : [];
   const selectedFrame = visibleFrames.find((row) => row.id === selectedFrameId) || null;
   const delivered = format?.delivered_prices;
-  const onRequest = selectionReady && delivered && delivered[effectiveVariant] == null;
-  const currentPrice = selectionReady && !onRequest ? (delivered ? { ...format, collector_price: delivered[effectiveVariant], discount_active: false } : format) : null;
+  const [selectedDelivery, setSelectedDelivery] = useState(null);
+  const requestSelection = selectionReady && delivered && delivered[effectiveVariant] == null
+    ? JSON.stringify({ paintingId: painting.id, edition_grade: substrate.grade, edition_size_option: size.key,
+      edition_size: effectiveVariant, photography_substrate_key: substrate.key, photography_presentation_format: effectiveFormat }) : '';
+  useEffect(() => {
+    if (!requestSelection) return;
+    const controller = new AbortController();
+    fetch('/api/cart-bundle-pricing', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      signal: controller.signal, body: JSON.stringify({ items: [JSON.parse(requestSelection)] }) })
+      .then(async response => response.ok ? response.json() : null)
+      .then(data => {
+        const price = data?.items?.[painting.id]?.price;
+        if (!controller.signal.aborted) setSelectedDelivery({ selection: requestSelection, price: price > 0 ? price : null });
+      }).catch(() => {
+        if (!controller.signal.aborted) setSelectedDelivery({ selection: requestSelection, price: null });
+      });
+    return () => controller.abort();
+  }, [requestSelection, painting.id]);
+  const deliveredPrice = delivered?.[effectiveVariant] ?? (requestSelection && selectedDelivery?.selection === requestSelection ? selectedDelivery.price : null);
+  const onRequest = selectionReady && delivered && deliveredPrice == null;
+  const currentPrice = selectionReady && !onRequest ? (delivered ? { ...format, collector_price: deliveredPrice, discount_active: false } : format) : null;
   const edition = editionCounts[Number(substrate?.grade)] || {};
   const editionLimit = Number(edition.limit || 0);
   const soldCount = Number(edition.sold || 0);
@@ -150,7 +170,7 @@ export default function PhotographyEditionPanel({ painting, onAdd, onBuy, onWish
   const frameRequired = needsFrame;
   const frameReady = !frameRequired || Boolean(selectedFrame);
   const soldOut = remaining === 0;
-  const selectedPrice = onRequest ? 'Delivered price on request' : currentPrice ? money(currentPrice.collector_price) : 'Price unavailable';
+  const selectedPrice = requestSelection && selectedDelivery?.selection !== requestSelection ? 'Checking delivered price?' : onRequest ? 'Delivered price on request' : currentPrice ? money(currentPrice.collector_price) : 'Price unavailable';
 
   const framingText = useMemo(() => {
     if (!substrate) return '';
@@ -515,6 +535,7 @@ export default function PhotographyEditionPanel({ painting, onAdd, onBuy, onWish
                   <p className="font-display text-3xl text-[#231F1E]">
                     {selectedPrice}
                   </p>
+                  <LocalCurrencyEstimate rupees={currentPrice?.collector_price} />
                   {currentPrice?.discount_active && (
                     <span className="discount-pill">
                       {Math.round(currentPrice.discount_percent)}% DISCOUNT

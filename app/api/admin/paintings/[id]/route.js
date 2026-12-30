@@ -21,7 +21,14 @@ export async function PATCH(request, { params }) {
     if (typeof body.is_sold === 'boolean') { update.is_sold = body.is_sold; update.stock_quantity = body.is_sold ? 0 : 1; }
     if (typeof body.is_approved === 'boolean') update.is_approved = body.is_approved;
     const supabase = requireServiceRole();
-    if (body.is_approved === true) {
+    if (body.artworkPrice !== undefined && body.is_approved === true) {
+        const { data, error } = await supabase.rpc('approve_collective_painting', {
+          p_id: id, p_price: body.artworkPrice, p_packing: body.packing,
+        });
+        if (error) return NextResponse.json({ error: error.message }, { status: 409 });
+        return NextResponse.json({ painting: data });
+      }
+      if (body.is_approved === true) {
       const { data: existing, error: existingError } = await supabase.from('paintings').select('artist_id').eq('id', id).single();
       if (existingError) throw existingError;
       if (existing.artist_id) {
