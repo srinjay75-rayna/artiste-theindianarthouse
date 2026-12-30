@@ -49,9 +49,6 @@ export async function POST(request) {
     const artOAddaFrameById = new Map(rawItems.map((item) => [String(item?.paintingId || item?.id || '').trim(), { id: String(item?.art_o_adda_frame_id || ''), name: String(item?.art_o_adda_frame_name || ''), imageUrl: String(item?.art_o_adda_frame_image_url || '') }]));
     const destinationZone = String(body.destinationCountry || 'IN').trim().toUpperCase();
     const isInternational = destinationZone !== 'IN';
-    if (inclusiveCheckoutConfig().active && isInternational) {
-      return NextResponse.json({ error: 'International delivery requires a confirmed delivered quote before payment.', quoteRequired: true }, { status: 409 });
-    }
     if (inclusiveCheckoutConfig().active) {
       const { POST: resolveCheckout } = await import('@/app/api/create-order/route');
       return resolveCheckout(new Request(request.url, { method: 'POST', headers: request.headers,

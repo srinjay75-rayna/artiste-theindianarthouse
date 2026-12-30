@@ -74,6 +74,7 @@ export async function GET(request) {
     const totalOriginalPrice = Math.round((pricing.original_price + selfPackingCost) * 100) / 100;
     const totalCollectorPrice = Math.round((pricing.collector_price + selfPackingCost) * 100) / 100;
     let inclusivePublicPrice = null;
+    let inclusiveOriginalPrice = null;
     let deliveredPriceOnRequest = false;
     const inclusiveConfig = inclusiveCheckoutConfig();
     if (inclusiveConfig.active) {
@@ -83,12 +84,18 @@ export async function GET(request) {
           artwork_price_excluding_packing: pricing.collector_price, self_packing_cost: selfPackingCost };
         const parcel = groupPaintingsByPickup([item])[0].package;
         const quote = await priceInclusiveUnit(supabase, item, parcel, inclusiveConfig.feeRate);
-        if (quote) inclusivePublicPrice = quote.price.customer_total;
+        if (quote) {
+          inclusivePublicPrice = quote.price.customer_total;
+          inclusiveOriginalPrice = pricing.discount_active
+            ? (await priceInclusiveUnit(supabase, { ...item, artwork_price_excluding_packing: pricing.original_price },
+              parcel, inclusiveConfig.feeRate))?.price.customer_total
+            : inclusivePublicPrice;
+        }
         else deliveredPriceOnRequest = true;
-      } catch { deliveredPriceOnRequest = true; }
+      } catch (error) { throw error; }
     }
     return NextResponse.json({
-      original_price: totalOriginalPrice,
+      original_price: inclusiveConfig.active ? inclusiveOriginalPrice : totalOriginalPrice,
       collector_price: inclusiveConfig.active ? inclusivePublicPrice : totalCollectorPrice,
       shipping_included: inclusiveConfig.active && !deliveredPriceOnRequest,
       delivered_price_on_request: inclusiveConfig.active && deliveredPriceOnRequest,

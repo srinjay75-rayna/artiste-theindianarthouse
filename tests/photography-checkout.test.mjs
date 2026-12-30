@@ -222,7 +222,7 @@ test('photography checkout does not display internal estimated weight or a zero 
   const createOrder = await read('app/api/create-order/route.js');
   assert.doesNotMatch(gallery, /system weight input/i);
   assert.match(gallery, /Shiprocket billable weight/);
-  assert.match(gallery, /Fine-Art Photography MRP includes print preparation, selected presentation and protective packing/);
+  assert.match(gallery, /Fine-Art Photography MRP includes print preparation, selected presentation, protective packing and insured delivery/);
   assert.doesNotMatch(gallery, /hasSeparatePaintingPacking|Painting partner packing|Partner packing \(eligible paintings only\)/);
   assert.match(gallery, /Artist Protective Packaging/);
   assert.match(gallery, /Total MRP/);

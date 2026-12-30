@@ -1,6 +1,7 @@
-import { NextResponse } from 'next/server';
+import { NextResponse, after } from 'next/server';
 import { isAdminRequest } from '@/lib/admin-auth';
 import { requireServiceRole } from '@/lib/supabase';
+import { warmApprovedPaintingById } from '@/lib/inclusive-slab-pricing';
 
 export const runtime = 'nodejs';
 
@@ -26,6 +27,7 @@ export async function PATCH(request, { params }) {
           p_id: id, p_price: body.artworkPrice, p_packing: body.packing,
         });
         if (error) return NextResponse.json({ error: error.message }, { status: 409 });
+        after(async () => { try { await warmApprovedPaintingById(supabase, id); } catch (warmError) { console.error('Inclusive approval price warm-up failed:', warmError); } });
         return NextResponse.json({ painting: data });
       }
       if (body.is_approved === true) {
@@ -40,6 +42,7 @@ export async function PATCH(request, { params }) {
     }
     const { data, error } = await supabase.from('paintings').update(update).eq('id', id).select('*').single();
     if (error) throw error;
+    if (body.is_approved === true) after(async () => { try { await warmApprovedPaintingById(supabase, id); } catch (warmError) { console.error('Inclusive approval price warm-up failed:', warmError); } });
     return NextResponse.json({ painting: data });
   } catch (error) {
     return NextResponse.json({ error: error.message || 'Update failed.' }, { status: 500 });

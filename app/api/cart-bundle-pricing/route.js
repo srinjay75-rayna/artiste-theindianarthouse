@@ -69,7 +69,6 @@ export async function POST(request) {
       return NextResponse.json({ error: 'Host authorisation and Indian pricing are required.' }, { status: 403 });
     }
     const inclusiveActive = config.active && !exportBasis;
-    if (inclusiveActive && isInternational) return NextResponse.json({ quoteRequired: true, error: 'Request a custom delivered quote before payment.' }, { status: 409 });
     const unframedPhotoFormats = new Set(['', 'only_print', 'gallery_wrap', 'rolled', 'unframed', 'unframed_rolled']);
     const supabase = requireServiceRole();
     const [{ data: paintings, error: paintingsError }, { data: global, error: globalError }, { data: bundles, error: bundlesError }] = await Promise.all([
@@ -114,7 +113,6 @@ export async function POST(request) {
         const sizeKey = String(requestMap.get(String(painting.id))?.edition_size_option || ({ 1: '12x18', 2: '16x24', 3: '24x36', 4: '36x48', 5: 'smaller' })[grade.grade]);
         let pricing;
         const presentationFormat = String(requestItem.photography_presentation_format || 'only_print');
-        if (isInternational && !unframedPhotoFormats.has(presentationFormat)) throw new Error(`International checkout is available for unframed / rolled Fine-Art Photography prints only. The selected framed format for “${painting.title}” must be changed to Only Print or Gallery Wrap.`);
         if (substrateKey) {
           const matrix = sanitiseMasterGradationMatrix(global?.photography_master_gradation_matrix);
           resolveMasterSizeVariant({ matrix, substrateKey, sizeKey, exactSizeLabel:requestItem.edition_size, grade:grade.grade });
@@ -140,12 +138,9 @@ export async function POST(request) {
       const isArtOAdda = artist.organization_name === ART_O_ADDA_NAME && painting.category !== 'Photography';
       if (isArtOAdda) {
         const optionKey = String(requestItem.art_o_adda_presentation_key || 'unframed');
-        if (isInternational && optionKey !== 'unframed') throw new Error('International checkout is available for unframed / rolled original paintings only. Please choose Unframed.');
         if (!['unframed','frame_1','frame_2','margin_2_frame_1'].includes(optionKey)) throw new Error(`Choose a valid Art O Adda presentation for “${painting.title}”.`);
         baseArtworkPrice += artOAddaOptionPrice(global?.art_o_adda_framing_rates, artOAddaSizeKey(painting), optionKey);
       }
-      if (!isArtOAdda && isInternational && String(requestItem.presentation_key || '').toLowerCase() && !['unframed', 'rolled', 'unframed_rolled'].includes(String(requestItem.presentation_key || '').toLowerCase())) throw new Error('International checkout is available for unframed / rolled original paintings only. Please choose an Unframed presentation.');
-      if (!isArtOAdda && isInternational && String(painting.framed_status || '').toLowerCase() === 'framed') throw new Error('International checkout is available for unframed / rolled original paintings only. Framed works ship domestically only.');
       if (!isArtOAdda && painting.presentation_options && Array.isArray(painting.presentation_options.options) && painting.presentation_options.options.length) {
         const available = validatePaintingPresentationOptions(painting.presentation_options, { framed_status: painting.framed_status, delivery_format: painting.delivery_format, delivery_format_other: painting.delivery_format_other, price: painting.price });
         selectedPresentation = available.options.find((option) => option.key === String(requestItem.presentation_key || available.default_key));
@@ -198,10 +193,15 @@ export async function POST(request) {
           Object.assign(work, calculatePainterShipmentParcel(work));
         } else {
           const grade = photographyGrade(selection.edition_grade);
-          if (grade.grade === 5 || !selection.photography_substrate_key) throw new Error('Delivered price on request');
-          const variant = resolveMasterSizeVariant({ matrix: sanitiseMasterGradationMatrix(global.photography_master_gradation_matrix),
-            substrateKey: selection.photography_substrate_key, sizeKey: selection.edition_size_option, exactSizeLabel: selection.edition_size, grade: grade.grade });
-          const fitted = fitPhotographWithinSizeCap(item.photo_aspect_ratio, variant.width, variant.height) || variant;
+          if (grade.grade <= 4 && !selection.photography_substrate_key) throw new Error('Select the exact photography size and presentation again.');
+          const variant = grade.grade === 5
+            ? grade.sizes.find(size => size.key === selection.edition_size_option)
+            : resolveMasterSizeVariant({ matrix: sanitiseMasterGradationMatrix(global.photography_master_gradation_matrix),
+              substrateKey: selection.photography_substrate_key, sizeKey: selection.edition_size_option, exactSizeLabel: selection.edition_size, grade: grade.grade });
+          if (!variant) throw new Error('Choose an available Sovereign Edition size.');
+          const fitted = grade.grade === 5
+            ? { width: variant.width_inches, height: variant.height_inches }
+            : fitPhotographWithinSizeCap(item.photo_aspect_ratio, variant.width, variant.height) || variant;
           const parcel = calculatePhotographyShipmentParcel({ grade, widthIn: fitted.width, heightIn: fitted.height,
             presentationFormat: selection.photography_presentation_format, substrateKey: selection.photography_substrate_key });
           Object.assign(work, parcel, { weight_kg: parcel.weight, print_lab_managed: true, edition_grade: grade.grade,
@@ -209,8 +209,9 @@ export async function POST(request) {
             pickup_pincode: photographyPartnerForGrade(global, grade.grade).pincode });
         }
         const parcel = groupPaintingsByPickup([work])[0].package;
-        const unit = await priceInclusiveUnit(supabase, work, parcel, config.feeRate);
-        if (!unit) throw new Error('Delivered price on request');
+        const unit = await priceInclusiveUnit(supabase, work, parcel, config.feeRate,
+          { market: isInternational ? 'international' : 'domestic', destinationGroup: isInternational ? 'GLOBAL' : 'IN' });
+        if (!unit) throw new Error('The international parcel exceeds the available size tiers.');
         finalPrice = unit.price.customer_total;
         if (hostOffer) {
           const artist = artistMap.get(item.artist_id);

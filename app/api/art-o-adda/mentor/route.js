@@ -1,6 +1,7 @@
 import { payoutEligibleAt } from '@/lib/payout-hold';
-import { NextResponse } from 'next/server';
+import { NextResponse, after } from 'next/server';
 import { requireServiceRole } from '@/lib/supabase';
+import { warmApprovedPaintingById } from '@/lib/inclusive-slab-pricing';
 import { encryptPayoutValue } from '@/lib/encryption';
 import {
   PRANAB_ROY_COOKIE,
@@ -264,6 +265,7 @@ export async function POST(request) {
           p_id: paintingId, p_price: body.artworkPrice, p_packing: body.packing,
         });
         if (error) return NextResponse.json({ error: error.message }, { status: 409 });
+        after(async () => { try { await warmApprovedPaintingById(supabase, paintingId); } catch (warmError) { console.error('Inclusive mentor approval price warm-up failed:', warmError); } });
         return NextResponse.json({ ok: true, message: 'Painting approved and published.' });
       }
       if (body.is_approved && painting.collective_pricing_pending) return jsonError('Enter the artwork price and packing charge before publishing this painting.', 409);
@@ -271,6 +273,7 @@ export async function POST(request) {
         .update({ is_approved: body.is_approved })
         .eq('id', paintingId);
       if (updateError) throw updateError;
+      if (body.is_approved) after(async () => { try { await warmApprovedPaintingById(supabase, paintingId); } catch (warmError) { console.error('Inclusive mentor approval price warm-up failed:', warmError); } });
       return NextResponse.json({ ok: true, message: body.is_approved ? 'Painting relisted.' : 'Painting delisted.' });
     }
 

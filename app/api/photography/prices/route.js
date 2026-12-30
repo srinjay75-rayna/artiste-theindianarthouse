@@ -5,8 +5,7 @@ import { PHOTOGRAPHY_SIZE_OPTIONS } from '@/lib/photography-pricing';
 import { GRADE_II_FRAME_FINISHES, GRADE_IV_FRAME_FINISHES } from '@/lib/photography-pricing';
 import { photographyGrade } from '@/lib/photography-pricing';
 import { inclusiveCheckoutConfig } from '@/lib/inclusive-checkout-config';
-import { inclusiveUnitFromAllowance } from '@/lib/inclusive-domestic-quote';
-import { chooseDomesticAllowance } from '@/lib/domestic-delivery-allowance';
+import { calculateInclusiveUnit, loadInclusiveSlabs } from '@/lib/inclusive-slab-pricing';
 import { photographyPartnerForGrade } from '@/lib/photography-partners';
 import { fitPhotographWithinSizeCap } from '@/lib/photography-ratio';
 import { calculatePhotographyShipmentParcel } from '@/lib/shipping-parcel-resolution';
@@ -81,11 +80,11 @@ export async function GET(request) {
       hostProfitMarkupPercent: painting.host_profit_markup_pct,
     });
     const config = inclusiveCheckoutConfig();
+    let domesticSlabs = [];
     if (config.active) {
       const pickupPincode = photographyPartnerForGrade(commerce.global, 1).pincode;
-      const { data: rows, error } = await supabase.from('domestic_delivery_allowances').select('*')
-        .eq('enabled', true).eq('pickup_pincode', pickupPincode);
-      if (error) throw error;
+      const slabs = await loadInclusiveSlabs(supabase, 'domestic', 'IN');
+      domesticSlabs = slabs;
       const matrix = sanitiseMasterGradationMatrix(commerce.global.photography_master_gradation_matrix);
       for (const substrate of masterMatrix) for (const size of substrate.sizes) for (const format of size.formats) {
         if (!format.available) continue;
@@ -94,11 +93,10 @@ export async function GET(request) {
           const variant = resolveMasterSizeVariant({ matrix, substrateKey: substrate.key, sizeKey: size.key, exactSizeLabel: label, grade: substrate.grade });
           const fitted = fitPhotographWithinSizeCap(painting.photo_aspect_ratio, variant.width, variant.height) || variant;
           const box = calculatePhotographyShipmentParcel({ grade: photographyGrade(substrate.grade), widthIn: fitted.width, heightIn: fitted.height, presentationFormat: format.key, substrateKey: substrate.key });
-          const item = { ...box, weight_kg: box.weight, pickup_pincode: pickupPincode, print_lab_managed: true,
+          const item = { ...box, id: painting.id, category: 'Photography', weight_kg: box.weight, pickup_pincode: pickupPincode, print_lab_managed: true,
             edition_grade: substrate.grade, price: format.collector_price, artwork_price_excluding_packing: format.collector_price };
           const parcel = groupPaintingsByPickup([item])[0].package;
-          const allowance = chooseDomesticAllowance(rows, { pickupPincode, presentationKey: 'photo:' + substrate.grade + ':' + size.key + ':' + format.key, parcel });
-          format.delivered_prices[label] = inclusiveUnitFromAllowance(item, parcel, config.feeRate, allowance)?.price.customer_total ?? null;
+          format.delivered_prices[label] = Number(calculateInclusiveUnit(item, parcel, slabs).final_mrp_rupees);
         }
       }
     }
@@ -135,7 +133,19 @@ export async function GET(request) {
       try {
         const base = calculateSovereignPhotographyPricing(fee, sizeKey, commerce.global, { discountPercent: discountActive ? discount.percent : 0 });
         const row = applyConfiguredPhotographyRetail(base, commerce, 5, sizeKey, discountActive ? discount.percent : 0);
-        return row ? { collector_price: row.collector_price, original_price: row.original_collector_price, discount_percent: row.discount_percent, discount_active: row.discount_amount > 0 } : null;
+        if (!row) return null;
+        if (!config.active) return { collector_price: row.collector_price, original_price: row.original_collector_price, discount_percent: row.discount_percent, discount_active: row.discount_amount > 0 };
+        const sovereign = photographyGrade(5);
+        const parcel = sovereign.package;
+        const item = { id: painting.id, category: 'Photography', print_lab_managed: true, price: row.collector_price,
+          artwork_price_excluding_packing: row.collector_price, photographyPricing: row };
+        const current = calculateInclusiveUnit(item, parcel, domesticSlabs);
+        const original = row.discount_amount > 0
+          ? calculateInclusiveUnit({ ...item, price: row.original_collector_price,
+            artwork_price_excluding_packing: row.original_collector_price }, parcel, domesticSlabs)
+          : current;
+        return { collector_price: Number(current.final_mrp_rupees), original_price: Number(original.final_mrp_rupees),
+          discount_percent: row.discount_percent, discount_active: row.discount_amount > 0 };
       } catch (priceError) {
         console.error('Sovereign grade price configuration is invalid:', priceError.message);
         return null;
