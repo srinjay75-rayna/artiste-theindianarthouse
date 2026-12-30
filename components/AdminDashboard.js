@@ -13,6 +13,7 @@ import HostWeeklyJournalPanel from '@/components/HostWeeklyJournalPanel';
 import ExportQuoteReview from './ExportQuoteReview';
 import HostOffersPanel from '@/components/HostOffersPanel';
 import HostAllowancePanel from '@/components/HostAllowancePanel';
+import HostPricingSlabsPanel from '@/components/HostPricingSlabsPanel';
 import SegmentedToggle from '@/components/SegmentedToggle';
 import {commissionTerms, splitSale} from '@/lib/commission';
 import { payoutEligibleAt } from '@/lib/payout-hold';
@@ -1055,7 +1056,7 @@ export default function AdminDashboard() {
         )}
 
 
-        {workspace === 'Host Engine & Operations' && tab === 'Weekly Journal' && <><HostAllowancePanel/><HostWeeklyJournalPanel paintings={paintings} refreshKey={refreshVersion}/></>}
+        {workspace === 'Host Engine & Operations' && tab === 'Weekly Journal' && <><HostPricingSlabsPanel/><HostAllowancePanel/><HostWeeklyJournalPanel paintings={paintings} refreshKey={refreshVersion}/></>}
 
         {workspace === 'Fine-Art Photography' && tab === 'Photography Pricing & Releases' && <MasterGradationController/>}
 

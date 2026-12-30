@@ -58,7 +58,7 @@ button, input, select, textarea { font: inherit; }
 .pill { font-family: 'Montserrat', Arial, sans-serif; display: inline-flex; border-radius: 999px; background: #EAE1D4; padding: .22rem .5rem; font-size: clamp(10.5px, .62rem, 13px); font-weight: 700; letter-spacing: .09em; text-transform: uppercase; color: #5B655C; }
 :focus-visible { outline: 2px solid var(--terracotta); outline-offset: 3px; }
 
-.font-display, h1, h2, h3, h4 { font-family: 'Cormorant Garamond', 'Cinzel', Georgia, serif; }
+.font-display, h1, h2, h3, h4 { font-family: 'Cormorant Garamond', 'Cinzel', Georgia, serif; font-weight: 600; }
 .label { font-family: 'Montserrat', Arial, sans-serif; }
 .discount-pill { display: inline-flex; align-items: center; width: fit-content; border: 1px solid #C69249; border-radius: 999px; padding: .28rem .5rem; background: #ECE2D0; color: #76562D; font-family: 'Montserrat', Arial, sans-serif; font-size: clamp(10.5px, .62rem, 13px); font-weight: 700; letter-spacing: .15em; line-height: 1.2; text-transform: uppercase; }
 .inline-spinner { display: inline-block; width: .8rem; height: .8rem; flex: 0 0 .8rem; border: .09rem solid currentColor; border-right-color: transparent; border-radius: 50%; animation: artiste-spin .7s linear infinite; }
