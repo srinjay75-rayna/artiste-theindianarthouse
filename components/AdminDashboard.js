@@ -1006,7 +1006,7 @@ export default function AdminDashboard() {
                 {visibleOriginalPaintings.map((painting) => {
                   const sold = paintingIsSold(painting);
                   const stock = Math.max(0, Number(painting.stock_quantity ?? (sold ? 0 : 1)));
-                  const status = sold ? 'Sold' : painting.is_approved === true ? 'Listed / Available' : 'Delisted';
+                  const status = sold ? 'Sold' : painting.is_approved === true ? 'Listed / Available' : painting.collective_pricing_pending ? 'Awaiting pricing and approval' : 'Delisted';
                   const dimensions = painting.dimensions || [painting.artwork_width_in, painting.artwork_height_in].filter((value) => Number(value) > 0).join(' × ') + (Number(painting.artwork_width_in) > 0 && Number(painting.artwork_height_in) > 0 ? ' in' : '');
                   return (
                     <article key={painting.id} className="flex min-w-0 flex-col overflow-hidden rounded-2xl border border-[#D5C5AA] bg-[#F9F4EA] shadow-sm">
@@ -1017,7 +1017,7 @@ export default function AdminDashboard() {
                       <div className="p-3">
                         <h3 className="line-clamp-2 min-h-[2.8rem] font-display text-lg leading-tight">{painting.title || 'Untitled painting'}</h3>
                         <p className="mt-1 truncate text-[11px] text-muted">{painting.artist_name || 'Artiste™ Studio'}</p>
-                        <p className="mt-2 text-sm font-bold">{money(painting.price)}</p>
+                        <p className="mt-2 text-sm font-bold">{painting.collective_pricing_pending ? 'Price awaiting approval' : money(painting.price)}</p>
                         <div className="mt-2 flex flex-wrap gap-1.5">
                           <span className="pill">{stock > 1 ? `Stock: ${stock}` : stock === 1 ? 'Stock: 1' : 'Out of stock'}</span>
                           <span className="pill">{painting.is_approved ? 'Published' : 'Unpublished'}</span>

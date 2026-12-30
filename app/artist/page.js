@@ -2458,7 +2458,7 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '', mentorUpload 
               <div role="group" aria-label="Studio sections" className="mt-6 grid w-full gap-5">
                 {[
                   ['upload', photographerStudio ? 'Upload a new photograph' : 'Upload a new painting',
-                    photographerStudio ? 'Add a photograph and set up its print editions.' : 'Add your painting, its dimensions, story and price.'],
+                    photographerStudio ? 'Add a photograph and set up its print editions.' : awaitingCollectivePricing ? 'Add your painting, dimensions and story for mentor or Host pricing and approval.' : 'Add your painting, its dimensions, story and price.'],
                   ...(approvedWorkspace ? [['listings', photographerStudio ? 'My photography editions' : 'My paintings',
                     photographerStudio ? 'Review listed and sold editions and edit your listings.' : 'View listed and sold paintings and edit their details.']] : []),
                   ...(!photographerStudio ? [['orders', `Orders (${pendingPackingOrderCount} pending)`, 'View orders and arrange dispatch.']] : []),
@@ -2704,7 +2704,7 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '', mentorUpload 
                                 <img src={painting.image_url} alt="" loading="lazy" className="h-14 w-14 shrink-0 object-contain" />
                                 <span className="min-w-0">
                                   <span className="block truncate font-display">{painting.title}</span>
-                                  <span className="block text-xs text-muted">{money(painting.price)}</span>
+                                  <span className="block text-xs text-muted">{painting.collective_pricing_pending ? 'Awaiting mentor or Host pricing and approval' : money(painting.price)}</span>
                                 </span>
                               </button>
                             ))}
@@ -2769,7 +2769,7 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '', mentorUpload 
 
                                 {' · '}
 
-                                {money(painting.price)}
+                                {painting.collective_pricing_pending ? 'Awaiting pricing and approval' : money(painting.price)}
 
                                 {' · '}
 
