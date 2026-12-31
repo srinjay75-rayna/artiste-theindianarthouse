@@ -14,7 +14,7 @@ import { ART_O_ADDA_NAME, artOAddaOptionPrice, artOAddaSizeKey, internationalExp
 import { loadHostOffer, priceHostOffer } from '@/lib/host-offers';
 import { inclusiveCheckoutConfig } from '@/lib/inclusive-checkout-config';
 import { priceInclusiveUnit } from '@/lib/inclusive-domestic-quote';
-import { groupPaintingsByPickup } from '@/lib/shiprocket';
+import { aggregatePackage, groupPaintingsByPickup } from '@/lib/shiprocket';
 import { calculatePainterShipmentParcel, calculatePhotographyShipmentParcel } from '@/lib/shipping-parcel-resolution';
 import { fitPhotographWithinSizeCap } from '@/lib/photography-ratio';
 import { photographyPartnerForGrade } from '@/lib/photography-partners';
@@ -208,10 +208,10 @@ export async function POST(request) {
             photography_presentation_format: selection.photography_presentation_format, edition_size_option: selection.edition_size_option,
             pickup_pincode: photographyPartnerForGrade(global, grade.grade).pincode });
         }
-        const parcel = groupPaintingsByPickup([work])[0].package;
+        const parcel = isPainting && !isInternational ? aggregatePackage([work]) : groupPaintingsByPickup([work])[0].package;
         const unit = await priceInclusiveUnit(supabase, work, parcel, config.feeRate,
           { market: isInternational ? 'international' : 'domestic', destinationGroup: isInternational ? 'GLOBAL' : 'IN' });
-        if (!unit) throw new Error('The international parcel exceeds the available size tiers.');
+        if (!unit) throw new Error(isInternational ? 'The international parcel exceeds the available size tiers.' : 'Shiprocket could not confirm the national delivery price. Please retry.');
         finalPrice = unit.price.customer_total;
         if (hostOffer) {
           const artist = artistMap.get(item.artist_id);

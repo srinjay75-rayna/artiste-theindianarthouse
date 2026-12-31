@@ -6,7 +6,7 @@ import { cleanPublicArtworkCopy } from '@/lib/public-copy';
 import { inclusiveCheckoutConfig } from '@/lib/inclusive-checkout-config';
 import { calculatePainterShipmentParcel } from '@/lib/shipping-parcel-resolution';
 import { priceInclusiveUnit } from '@/lib/inclusive-domestic-quote';
-import { groupPaintingsByPickup } from '@/lib/shiprocket';
+import { aggregatePackage } from '@/lib/shiprocket';
 
 export const dynamic = 'force-dynamic';
 
@@ -82,7 +82,7 @@ export async function GET(request) {
       try {
         const item = { ...selectedWork, ...calculatePainterShipmentParcel(selectedWork), price: totalCollectorPrice,
           artwork_price_excluding_packing: pricing.collector_price, self_packing_cost: selfPackingCost };
-        const parcel = groupPaintingsByPickup([item])[0].package;
+        const parcel = aggregatePackage([item]);
         const quote = await priceInclusiveUnit(supabase, item, parcel, inclusiveConfig.feeRate);
         if (quote) {
           inclusivePublicPrice = quote.price.customer_total;

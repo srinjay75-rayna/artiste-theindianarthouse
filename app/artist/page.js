@@ -380,6 +380,33 @@ async function readPhotoDimensions(file) {
 }
 
 
+function PaintingFreightPreview({ parcel, price }) {
+  const { length_cm, breadth_cm, height_cm, weight_kg } = parcel;
+  const body = JSON.stringify({ length_cm, breadth_cm, height_cm, weight_kg, price });
+  const [quote, setQuote] = useState(null);
+  useEffect(() => {
+    if (!(price > 0)) return;
+    const controller = new AbortController();
+    const timer = setTimeout(async () => {
+      let rate = null;
+      try {
+        const response = await portalFetch('/api/artist/painting-freight', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, body, signal: controller.signal,
+        });
+        if (response.ok) rate = (await response.json()).rate;
+      } catch { /* Leave the estimate unavailable until a confirmed quote arrives. */ }
+      if (!controller.signal.aborted) setQuote({ body, rate });
+    }, 650);
+    return () => { clearTimeout(timer); controller.abort(); };
+  }, [body, price]);
+  return <p className="mt-2 font-semibold text-[#2F4239]" aria-live="polite">
+    {!(price > 0) ? 'Enter the painting price to preview shipping.'
+      : quote?.body !== body ? 'Checking Shiprocket rates…'
+      : quote.rate > 0 ? `Estimated shipping included in India MRP · ₹${quote.rate.toLocaleString('en-IN', { minimumFractionDigits: 2 })} · Kanyakumari to Srinagar`
+      : 'Shiprocket estimate unavailable. A confirmed rate is required for India pricing.'}
+  </p>;
+}
+
 export function ArtistStudioWorkspace({ embeddedOrganization = '', mentorUpload = null }) {
   const router = useRouter();
   const isEmbeddedArtOAdda = embeddedOrganization === 'Art O Adda';
@@ -2259,6 +2286,7 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '', mentorUpload 
               });
               return <div className="mt-3 rounded-xl border border-[#B88746]/45 bg-[#F7F2E7] p-3 text-xs leading-5">
                 <p className="font-bold uppercase tracking-wider text-[#2F4239]">Calculated packed outer parcel</p>
+                {!mentorUpload && <PaintingFreightPreview parcel={parcel} price={previewArtworkPrice + previewSelfPackingCost} />}
                 <p className="mt-1">{centimetresAsInches(parcel.length_cm)} × {centimetresAsInches(parcel.breadth_cm)} × {centimetresAsInches(parcel.height_cm)} in</p>
                 <p className="mt-1">Estimated dimensional weight (common ÷ 5,000 guide): <b>{parcel.volumetric_weight_kg.toFixed(3)} kg</b></p>
                 <p>Shiprocket gross-weight input: <b>{parcel.weight_kg.toFixed(3)} kg</b> · {parcel.weight_basis === 'measured_packed_gross_weight' ? 'measured packed weight' : 'estimated packed weight'}</p>
@@ -3053,7 +3081,7 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '', mentorUpload 
                                         </div>
                                       </div>
                                       <label className="text-sm"><input type="checkbox" checked={!!paintingEditForm.delivered_price_on_request} onChange={event => setPaintingEditForm(current => ({ ...current, delivered_price_on_request: event.target.checked }))}/> Custom delivered quote required</label>
-                                      {(() => { try { const previewFramedStatus = paintingEditForm.framed_status === 'Framed' ? 'Framed' : 'Unframed'; const framedOuterDimensions = resolveFramedOuterDimensions(paintingEditForm); const parcel = calculatePainterParcel({ artworkWidthIn: paintingEditForm.artwork_width_in, artworkHeightIn: paintingEditForm.artwork_height_in, framedStatus: previewFramedStatus, outerFramedWidthIn: framedOuterDimensions.framed_outer_width_in, outerFramedHeightIn: framedOuterDimensions.framed_outer_height_in, packagingMethod: previewFramedStatus === 'Framed' ? 'reinforced_framed_box' : paintingEditForm.packaging_method, packagingDepthIn: previewFramedStatus === 'Framed' ? 2.2 : paintingEditForm.packaging_depth_in, manualPackedWeightKg: paintingEditForm.manual_packed_weight_kg, legacyPackedWeightKg: paintingEditForm.legacy_packed_weight_kg, manualPackedDimensionsCm: { length_cm: inchesAsCentimetres(paintingEditForm.manual_packed_length_in), breadth_cm: inchesAsCentimetres(paintingEditForm.manual_packed_breadth_in), height_cm: inchesAsCentimetres(paintingEditForm.manual_packed_height_in) } }); return <div className="mt-2 rounded-lg border border-[#B88746]/45 bg-white p-2 text-xs leading-5"><b>Calculated packed parcel:</b> {centimetresAsInches(parcel.length_cm)} × {centimetresAsInches(parcel.breadth_cm)} × {centimetresAsInches(parcel.height_cm)} in · Dimensional estimate {parcel.volumetric_weight_kg.toFixed(3)} kg · Shiprocket gross-weight input {parcel.weight_kg.toFixed(3)} kg · Indicative billable {parcel.billable_weight_kg.toFixed(3)} kg</div>; } catch (error) { return <p className="mt-2 text-xs text-muted">Enter valid artwork dimensions and packaging details to preview the courier parcel. {error.message}</p>; } })()}<small className="mt-2 block text-[11px] leading-5 text-muted">For an exact packed parcel, enter the measured gross weight and all three outside dimensions of the sealed carton. Dimensions are shown in inches throughout the Artist Studio. Artiste converts them automatically for the courier service; the live courier quote is authoritative because carrier-specific dimensional and chargeable-weight rules can vary.</small>
+                                      {(() => { try { const previewFramedStatus = paintingEditForm.framed_status === 'Framed' ? 'Framed' : 'Unframed'; const framedOuterDimensions = resolveFramedOuterDimensions(paintingEditForm); const parcel = calculatePainterParcel({ artworkWidthIn: paintingEditForm.artwork_width_in, artworkHeightIn: paintingEditForm.artwork_height_in, framedStatus: previewFramedStatus, outerFramedWidthIn: framedOuterDimensions.framed_outer_width_in, outerFramedHeightIn: framedOuterDimensions.framed_outer_height_in, packagingMethod: previewFramedStatus === 'Framed' ? 'reinforced_framed_box' : paintingEditForm.packaging_method, packagingDepthIn: previewFramedStatus === 'Framed' ? 2.2 : paintingEditForm.packaging_depth_in, manualPackedWeightKg: paintingEditForm.manual_packed_weight_kg, legacyPackedWeightKg: paintingEditForm.legacy_packed_weight_kg, manualPackedDimensionsCm: { length_cm: inchesAsCentimetres(paintingEditForm.manual_packed_length_in), breadth_cm: inchesAsCentimetres(paintingEditForm.manual_packed_breadth_in), height_cm: inchesAsCentimetres(paintingEditForm.manual_packed_height_in) } }); return <div className="mt-2 rounded-lg border border-[#B88746]/45 bg-white p-2 text-xs leading-5"><b>Calculated packed parcel:</b> {centimetresAsInches(parcel.length_cm)} × {centimetresAsInches(parcel.breadth_cm)} × {centimetresAsInches(parcel.height_cm)} in · Dimensional estimate {parcel.volumetric_weight_kg.toFixed(3)} kg · Shiprocket gross-weight input {parcel.weight_kg.toFixed(3)} kg · Indicative billable {parcel.billable_weight_kg.toFixed(3)} kg{!mentorUpload && <PaintingFreightPreview parcel={parcel} price={editArtworkPrice + editSelfPackingCost} />}</div>; } catch (error) { return <p className="mt-2 text-xs text-muted">Enter valid artwork dimensions and packaging details to preview the courier parcel. {error.message}</p>; } })()}<small className="mt-2 block text-[11px] leading-5 text-muted">For an exact packed parcel, enter the measured gross weight and all three outside dimensions of the sealed carton. Dimensions are shown in inches throughout the Artist Studio. Artiste converts them automatically for the courier service; the live courier quote is authoritative because carrier-specific dimensional and chargeable-weight rules can vary.</small>
                                     </section>}
                                     {!isArtOAdda && artist?.creator_role !== 'Photographer' && <>
                                       <div className="rounded-xl border border-[#B88746]/45 bg-[#F7F2E7] p-3 text-xs leading-5 text-[#51483F]">
