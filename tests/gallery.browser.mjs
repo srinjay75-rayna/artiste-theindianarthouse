@@ -193,6 +193,9 @@ try {
   await page.setViewportSize({width:390,height:850});
   const banner = page.locator('.occasion-privilege-track');
   await banner.waitFor();
+  assert.equal(await page.getByText('Original works · Carefully packed · Free shipping across India').count(),1);
+  assert.ok(await banner.evaluate(el=>parseFloat(getComputedStyle(el).fontSize)>=11));
+  assert.equal(await page.locator('main > p').filter({hasText:'Free Insured Shipping Across India'}).count(),0);
   const firstBannerPosition = await banner.evaluate(el=>getComputedStyle(el).transform);
   await page.waitForTimeout(300);
   assert.notEqual(await banner.evaluate(el=>getComputedStyle(el).transform),firstBannerPosition);
@@ -232,6 +235,29 @@ try {
   await page.getByText('Hello, Test Host!',{exact:true}).waitFor();
   await page.locator('.studio-welcome[data-phase=exit]').waitFor();
   await welcome.waitFor({state:'detached',timeout:8500});
+  const makeSession = suffix => {
+    const payload = {profileId:'fixture-profile',userId:'fixture-customer',email:'fixture@example.test',accountType:'customer',exp:Math.floor(Date.now()/1000)+3600};
+    return {access_token:`v1.${Buffer.from(JSON.stringify(payload)).toString('base64url')}.${suffix}`,user:{id:payload.userId,email:payload.email,user_metadata:{full_name:'Fixture Collector'}}};
+  };
+  await page.evaluate(session => {
+    localStorage.setItem('artiste.portal.session.v1',JSON.stringify(session));
+    dispatchEvent(new Event('artiste:portal-session-change'));
+  },makeSession('first'));
+  await page.getByText('Hello, Fixture Collector!',{exact:true}).waitFor();
+  await page.getByRole('button',{name:'Dismiss welcome'}).click();
+  await page.reload();
+  assert.equal(await page.locator('.studio-welcome').count(),0,'greeting must stay dismissed across navigation');
+  await page.evaluate(() => {
+    localStorage.removeItem('artiste.portal.session.v1');
+    localStorage.removeItem('artiste:greeted-session');
+    dispatchEvent(new Event('artiste:portal-session-change'));
+  });
+  await page.evaluate(session => {
+    localStorage.setItem('artiste.portal.session.v1',JSON.stringify(session));
+    dispatchEvent(new Event('artiste:portal-session-change'));
+  },makeSession('second'));
+  await page.getByText('Hello, Fixture Collector!',{exact:true}).waitFor();
+  await page.getByRole('button',{name:'Dismiss welcome'}).click();
   await page.setViewportSize({width:1280,height:850});
   const frameAnimation = () => page.locator('.hero-frame').evaluate(el => getComputedStyle(el).animationName);
   assert.equal(await frameAnimation(),'frame-sway');

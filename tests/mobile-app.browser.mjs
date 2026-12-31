@@ -95,7 +95,7 @@ try {
   await page.getByText('Add Artiste to Home Screen', { exact: true }).tap();
   await page.getByText(/In Chrome, open the three-dot menu/).waitFor();
   await page.evaluate(() => window.dispatchEvent(new Event('appinstalled')));
-  assert.equal(await page.getByText('Add Artiste to Home Screen', { exact: true }).count(), 0);
+  await page.getByText('Add Artiste to Home Screen', { exact: true }).waitFor({ state:'detached' });
 
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.evaluate(() => localStorage.setItem('artiste-motion', 'paused'));
@@ -193,14 +193,17 @@ try {
   await studio.getByRole('button', { name:'Upload a new painting' }).click();
   await studio.getByRole('heading', { name:'List an Artwork' }).waitFor();
   paidAmount = 3500;
+  await studio.getByRole('button', { name:'Back to studio options' }).click();
   await studio.getByRole('button', { name:'Accounts & details' }).click();
   await studio.getByRole('heading', { name:'Your sales & net payout ledger' }).waitFor();
   await studio.getByText('Received / Paid', { exact:true }).waitFor();
   await studio.getByText('Sold landscape', { exact:true }).waitFor();
   await studio.locator('#earnings').getByText(/Mentor Sri Pranab Roy/).waitFor();
+  await studio.getByRole('button', { name:'Back to studio options' }).click();
   await studio.getByRole('button', { name:'My paintings' }).click();
   await studio.getByRole('tab', { name:/Sold/ }).click();
   await studio.getByText('No sold works yet.').waitFor();
+  await studio.getByRole('button', { name:'Back to inventory options' }).click();
   await studio.getByRole('tab', { name:/Listed/ }).click();
   await studio.getByRole('button', { name:/Landscape/ }).click();
   await studio.getByRole('button', { name:'Edit Details', exact:true }).first().click();

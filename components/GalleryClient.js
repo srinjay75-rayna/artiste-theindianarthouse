@@ -271,7 +271,6 @@ export default function GalleryClient({ paintings = [], artists = [], galleryErr
   const [couponInput, setCouponInput] = useState('');
   const [appliedCouponCode, setAppliedCouponCode] = useState('');
   const [couponFeedback, setCouponFeedback] = useState({ status:'', message:'' });
-  const [deliveryIncluded, setDeliveryIncluded] = useState(false);
   const [hostOffers, setHostOffers] = useState([]);
   const [offerId, setOfferId] = useState('');
   const [activeBundleOffers, setActiveBundleOffers] = useState([]);
@@ -411,7 +410,6 @@ export default function GalleryClient({ paintings = [], artists = [], galleryErr
         return data;
       })
       .then((data) => {
-        if (active) setDeliveryIncluded(data.shipping_included === true);
         if (active) setHostOffers(data.hostOffers || []);
         if (active) setActiveBundleOffers(Array.isArray(data.offers) ? data.offers : []);
       })
@@ -1353,7 +1351,6 @@ export default function GalleryClient({ paintings = [], artists = [], galleryErr
   function closeDrawer() { if (!busy) { setDrawer(false); setError(''); setMessage(''); setGateStep(''); setPendingIntent(null); setCopyrightConsentAccepted(false); } }
 
   return <main className="paper-grain min-h-screen overflow-hidden">
-    {deliveryIncluded && <p className="bg-[#2F4239] px-4 py-2 text-center text-sm font-semibold text-white">Free Insured Shipping Across India</p>}
 
     {pageMode === 'home' ? <section id="top" className="artiste-hero relative mx-auto grid w-[92vw] max-w-none gap-10 px-[max(12px,2vw)] pb-20 pt-8 lg:grid-cols-[1.05fr_.95fr] lg:items-center md:pb-28 md:pt-12"><div className="relative z-10"><p className="mb-6 flex items-center gap-3 text-[.62rem] font-bold uppercase tracking-[.28em] text-clay"><span className="h-px w-9 bg-clay"/> Art with a sense of place</p><h1 className="max-w-full font-display text-[clamp(3rem,4.7vw,6rem)] leading-[.99] tracking-[-.055em] text-ink lg:max-w-[42vw]">A little more <em className="font-normal text-clay hero-word">soul<svg aria-hidden="true" viewBox="0 0 160 18"><path pathLength="1" d="M3 14 Q76 -4 157 6 Q100 6 60 15" /></svg></em> for your walls.</h1><p className="mt-7 max-w-full text-[clamp(1rem,0.95vw,1.25rem)] leading-[1.7] text-muted lg:max-w-[38vw]">Artiste™ — The Indian Art House · Where Indian Heritage Meets Modern Walls. Every painting &amp; photograph carries a human heartbeat — curated from independent studios and delivered with love.</p><div className="hero-actions mt-9 flex flex-wrap items-center gap-3">
         <a href="#collection" className="house-action">Explore the collection <ArrowUpRight size={15}/></a>
