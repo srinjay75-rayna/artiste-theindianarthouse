@@ -16,11 +16,12 @@ const price = (kind, extra = {}) => calculateAllInclusivePrice({
   artworkBaseRupees: 1000, artistPayoutRupees: 300, ...extra,
 });
 
-test('rounds upward to a rupee price ending in 9', () => {
-  assert.equal(roundUpToNine(899), 900);
-  assert.equal(roundUpToNine(900), 900);
-  assert.equal(roundUpToNine(901), 1900);
-  assert.equal(roundUpToNine(9999), 10900);
+test('rounds upward to a rupee price ending in 499 or 999', () => {
+  assert.equal(roundUpToNine(899), 49900);
+  assert.equal(roundUpToNine(49900), 49900);
+  assert.equal(roundUpToNine(49901), 99900);
+  assert.equal(roundUpToNine(99900), 99900);
+  assert.equal(roundUpToNine(99901), 149900);
 });
 
 test('unframed and framed use their own packing and insured courier slabs', () => {
@@ -40,7 +41,7 @@ test('unframed and framed use their own packing and insured courier slabs', () =
     const subtotal = Number(result.final_mrp_rupees) - Number(result.rounding_buffer_rupees);
     assert.ok(subtotal * (1 - 0.0236) >= Number(result.artwork_base_rupees) +
       Number(result.artist_packing_payable_rupees) + Number(result.packing_buffer_rupees) + Number(result.courier_buffer_rupees) - 0.01);
-    assert.equal(Number(result.final_mrp_rupees) % 10, 9);
+    assert.ok([499, 999].includes(Number(result.final_mrp_rupees) % 1000));
   }
 });
 
@@ -50,12 +51,11 @@ test('photography production includes packing, so no separate packing buffer is 
   assert.equal(result.production_cost_in_base_rupees, '500.00');
 });
 
-test('domestic oversized and high carrier quotes still receive one fixed MRP', () => {
+test('domestic oversized parcels use the largest tier before live surface pricing', () => {
   const result = price('painting_unframed', { parcel: { ...parcel, length_cm: 250, weight_kg: 30 },
     insuredCourierQuoteRupees: 100000 });
   assert.equal(result.quote_required, false);
   assert.equal(result.pricing_inputs.domestic_tier_exceeded, true);
-  assert.equal(result.courier_buffer_rupees, '450.00');
 });
 
 test('international oversized parcels and courier overruns require a quote', () => {

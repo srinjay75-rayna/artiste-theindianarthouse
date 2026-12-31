@@ -6,6 +6,7 @@ import { GRADE_II_FRAME_FINISHES, GRADE_IV_FRAME_FINISHES } from '@/lib/photogra
 import { photographyGrade } from '@/lib/photography-pricing';
 import { inclusiveCheckoutConfig } from '@/lib/inclusive-checkout-config';
 import { calculateInclusiveUnit, loadInclusiveSlabs } from '@/lib/inclusive-slab-pricing';
+import { quoteNationalSurfaceReserve } from '@/lib/national-delivery-allowance';
 import { photographyPartnerForGrade } from '@/lib/photography-partners';
 import { fitPhotographWithinSizeCap } from '@/lib/photography-ratio';
 import { calculatePhotographyShipmentParcel } from '@/lib/shipping-parcel-resolution';
@@ -96,7 +97,12 @@ export async function GET(request) {
           const item = { ...box, id: painting.id, category: 'Photography', weight_kg: box.weight, pickup_pincode: pickupPincode, print_lab_managed: true,
             edition_grade: substrate.grade, price: format.collector_price, artwork_price_excluding_packing: format.collector_price };
           const parcel = groupPaintingsByPickup([item])[0].package;
-          format.delivered_prices[label] = Number(calculateInclusiveUnit(item, parcel, slabs).final_mrp_rupees);
+          const base = calculateInclusiveUnit(item, parcel, slabs);
+          if (base.quote_required) continue;
+          const reserve = await quoteNationalSurfaceReserve(pickupPincode, parcel);
+          const priced = calculateInclusiveUnit(item, parcel, slabs.map(slab => slab.id === base.slab_id
+            ? { ...slab, courier_buffer_rupees: reserve } : slab));
+          format.delivered_prices[label] = Number(priced.final_mrp_rupees);
         }
       }
     }
@@ -128,7 +134,7 @@ export async function GET(request) {
       discount_active: discountActive && row.discount_amount > 0,
     }));
     const grade5PricesPublished = Boolean(commerce.global?.grade_5_prices_published);
-    const sovereignPrice = (sizeKey) => {
+    const sovereignPrice = async (sizeKey) => {
       if (!grade5PricesPublished) return null;
       try {
         const base = calculateSovereignPhotographyPricing(fee, sizeKey, commerce.global, { discountPercent: discountActive ? discount.percent : 0 });
@@ -139,10 +145,15 @@ export async function GET(request) {
         const parcel = sovereign.package;
         const item = { id: painting.id, category: 'Photography', print_lab_managed: true, price: row.collector_price,
           artwork_price_excluding_packing: row.collector_price, photographyPricing: row };
-        const current = calculateInclusiveUnit(item, parcel, domesticSlabs);
+        const unreserved = calculateInclusiveUnit(item, parcel, domesticSlabs);
+        if (unreserved.quote_required) return null;
+        const reserve = await quoteNationalSurfaceReserve(photographyPartnerForGrade(commerce.global, 5).pincode, parcel);
+        const pricedSlabs = domesticSlabs.map(slab => slab.id === unreserved.slab_id
+          ? { ...slab, courier_buffer_rupees: reserve } : slab);
+        const current = calculateInclusiveUnit(item, parcel, pricedSlabs);
         const original = row.discount_amount > 0
           ? calculateInclusiveUnit({ ...item, price: row.original_collector_price,
-            artwork_price_excluding_packing: row.original_collector_price }, parcel, domesticSlabs)
+            artwork_price_excluding_packing: row.original_collector_price }, parcel, pricedSlabs)
           : current;
         return { collector_price: Number(current.final_mrp_rupees), original_price: Number(original.final_mrp_rupees),
           discount_percent: row.discount_percent, discount_active: row.discount_amount > 0 };
@@ -161,7 +172,7 @@ export async function GET(request) {
       photo_aspect_ratio: String(painting.photo_aspect_ratio || ''),
       size_prices: sizePrices,
       size_options: PHOTOGRAPHY_SIZE_OPTIONS,
-      grade5_prices: { smaller: sovereignPrice('smaller'), large: sovereignPrice('large') },
+      grade5_prices: { smaller: await sovereignPrice('smaller'), large: await sovereignPrice('large') },
       grade5_prices_published: grade5PricesPublished,
       grade5_unlocked: Boolean(commerce.global?.grade_5_unlocked),
       grade_config: safeGradeConfig,
