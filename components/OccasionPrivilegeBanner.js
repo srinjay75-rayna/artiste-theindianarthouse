@@ -39,8 +39,8 @@ export default function OccasionPrivilegeBanner() {
   return (
     <aside className="occasion-privilege-banner" style={{ "--artiste-banner-duration": `${banner?.scroll_duration_seconds || 14}s` }} role="status" aria-label="Artiste™ announcement">
       <div className="occasion-privilege-track" aria-live="polite">
-        <span>? {message} ?</span>
-        <span aria-hidden="true">? {message} ?</span>
+        <span>{'\u2728'} {message} {'\u2728'}</span>
+        <span aria-hidden="true">{'\u2728'} {message} {'\u2728'}</span>
       </div>
     </aside>
   );
