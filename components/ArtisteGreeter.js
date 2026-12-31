@@ -14,6 +14,16 @@ const characters = {
   mentor: { animal: 'cat' },
 };
 
+const GREETED_SESSION_KEY = 'artiste:greeted-session';
+
+function sessionFingerprint(token) {
+  let hash = 2166136261;
+  for (let index = 0; index < token.length; index += 1) {
+    hash = Math.imul(hash ^ token.charCodeAt(index), 16777619);
+  }
+  return String(hash >>> 0);
+}
+
 export default function ArtisteGreeter() {
   const [guest, setGuest] = useState(null);
   const [expanded, setExpanded] = useState(false);
@@ -39,12 +49,19 @@ export default function ArtisteGreeter() {
       const collective = role === 'artist' && (location.pathname.startsWith('/art-o-adda/') ||
         [session?.organization_name,session?.artist?.organization_name,metadata?.organization_name].includes('Art O Adda'));
       const characterRole = collective ? 'collective' : role === 'artist' && creatorRole === 'Photographer' ? 'photographer' : role;
-      const identity = (role === 'customer' || role === 'artist') && session?.user?.id
-        ? JSON.stringify([characterRole, session.user.id]) : '';
+      const identity = (role === 'customer' || role === 'artist') && session?.access_token
+        ? sessionFingerprint(session.access_token) : '';
       if (identity === activeIdentity) return;
       activeIdentity = identity;
       request?.abort();
-      if (!identity) { setGuest(null); return; }
+      if (!identity) { setGuest(null); setExpanded(false); return; }
+
+      try {
+        if (window.localStorage.getItem(GREETED_SESSION_KEY) === identity) return;
+        window.localStorage.setItem(GREETED_SESSION_KEY, identity);
+      } catch {
+        // The current mount still prevents repeats when browser storage is blocked.
+      }
 
       const name = (role === 'artist' && metadata?.artist_name) || metadata?.full_name || metadata?.name || '';
       setGuest({ role: characterRole, name });
