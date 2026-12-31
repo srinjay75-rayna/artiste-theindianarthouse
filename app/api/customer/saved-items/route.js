@@ -25,6 +25,10 @@ function cleanSavedItems(value, maximum) {
     const id = String(source.id || source.paintingId || '').trim();
     if (!/^[0-9a-f-]{20,40}$/i.test(id)) continue;
     const item = { id };
+    const quantity = Number(source.quantity ?? 1);
+    if (Number.isSafeInteger(quantity) && quantity > 1 && quantity <= 20 && source.category !== 'Photography') {
+      item.quantity = quantity;
+    }
     for (const field of ITEM_FIELDS) {
       if (field === 'id' || source[field] === undefined) continue;
       const entry = source[field];
