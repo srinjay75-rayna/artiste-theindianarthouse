@@ -39,7 +39,7 @@ export async function GET() {
       .map(serializeActiveBundleOffer);
     let hostOffers = [];
     if (inclusiveCheckoutConfig().active) {
-      const result = await supabase.from('host_collaborative_offers').select('id,name,offer_type,buy_quantity,reward_quantity,qualifying_artwork_ids,reward_artwork_ids,allow_stacking,starts_at,ends_at,maximum_redemptions,redeemed_count').eq('enabled', true);
+      const result = await supabase.from('host_collaborative_offers').select('id,name,offer_type,discount_percent,discount_rupees,same_artist_and_pickup_only,buy_quantity,reward_quantity,qualifying_artwork_ids,reward_artwork_ids,allow_stacking,starts_at,ends_at,maximum_redemptions,redeemed_count').eq('enabled', true);
       if (result.error) throw result.error;
       hostOffers = (result.data || []).filter((offer) =>
         (!offer.starts_at || now >= new Date(offer.starts_at)) &&
@@ -60,6 +60,10 @@ export async function POST(request) {
     const ids = [...new Set(requested.map((item) => String(item.paintingId || item.id || '').trim()))];
     if (!ids.length || ids.length > 20 || ids.some((id) => !/^[0-9a-f-]{20,40}$/i.test(id))) {
       return NextResponse.json({ error: 'Cart items are invalid.' }, { status: 400 });
+    }
+    if (ids.length !== requested.length || requested.some(item => !Number.isSafeInteger(Number(item.quantity ?? 1)) || Number(item.quantity ?? 1) < 1)
+      || requested.reduce((sum, item) => sum + Number(item.quantity ?? 1), 0) > 20) {
+      throw new Error('Choose up to 20 items with one selection per artwork.');
     }
     const requestMap = new Map(requested.map((item) => [String(item.paintingId || item.id || '').trim(), item]));
     const isInternational = String(body.destinationCountry || 'IN').trim().toUpperCase() !== 'IN';
@@ -100,6 +104,8 @@ export async function POST(request) {
       const artist = artistMap.get(String(painting.artist_id || ''));
       if (!artist || !artist.is_approved) throw new Error(`The creator for “${painting.title || 'this artwork'}” is not currently approved.`);
       const isPhotographer = artist.creator_role === 'Photographer' && painting.category === 'Photography';
+      const count = Number(requestMap.get(painting.id)?.quantity ?? 1);
+      if (count > Number(painting.stock_quantity) || (isPhotographer && count !== 1)) throw new Error('The requested quantity is unavailable.');
       if (isPhotographer) {
         const requestItem = requestMap.get(String(painting.id)) || {};
         const grade = photographyGrade(requestItem.edition_grade || 1);

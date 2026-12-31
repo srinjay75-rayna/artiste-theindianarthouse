@@ -11,6 +11,7 @@ export default function HostOffersPanel({ paintings = [] }) {
   const [reserve, setReserve] = useState(null);
   const [offers, setOffers] = useState([]);
   const [checkoutMissing, setCheckoutMissing] = useState([]);
+  const [dirty, setDirty] = useState(false);
   const [draft, setDraft] = useState(empty);
   const [message, setMessage] = useState('');
   const [loading, setLoading] = useState(false);
@@ -23,7 +24,11 @@ export default function HostOffersPanel({ paintings = [] }) {
     setCheckoutMissing(body.checkoutMissing || []);
   };
   useEffect(() => { load().catch((error) => setMessage(error.message)); }, []);
-  const patch = (key, value) => setDraft((current) => ({ ...current, [key]: value }));
+  const patch = (key, value) => {
+    setDirty(true);
+    setDraft(current => ({ ...current, [key]: value,
+      ...(key === 'offer_type' ? { discount_percent: '', discount_rupees: '', reward_artwork_ids: [], allow_stacking: false, buy_quantity: 1, reward_quantity: 1 } : {}) }));
+  };
   const submit = async (action = 'save') => {
     setLoading(true);
     setMessage('');
@@ -31,7 +36,7 @@ export default function HostOffersPanel({ paintings = [] }) {
       const response = await hostFetch('/api/owner/offers', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...draft, action, enabled: false }) });
       const body = await response.json();
       if (!response.ok) throw new Error(body.error || 'Could not save the offer.');
-      setDraft(empty);
+      setDraft(empty); setDirty(false);
       await load();
       setMessage(action === 'activate' ? 'Offer activated.' : action === 'stop' ? 'Offer stopped.' : 'Offer saved OFF. Activation waits for verified costs, payout previews and artist opt-ins.');
     } catch (error) { setMessage(error.message); }
@@ -55,8 +60,25 @@ export default function HostOffersPanel({ paintings = [] }) {
       <label className="text-xs">Minimum Host order pool (₹)<input className="input mt-1 w-full" type="number" min="0" step="0.01" value={draft.minimum_host_pool_rupees} onChange={(event) => patch('minimum_host_pool_rupees', event.target.value)}/></label>
     </div>
     <div className="mt-3 flex flex-wrap gap-4 text-xs">{draft.offer_type === 'buy_x_get_y' ? <p>Buy X Get Y applies to eligible works even when another discount is active.</p> : <label><input type="checkbox" checked={draft.allow_stacking} onChange={(event) => patch('allow_stacking', event.target.checked)}/> Apply on top of product discounts and other eligible offers</label>}<label><input type="checkbox" checked={draft.same_artist_and_pickup_only} onChange={(event) => patch('same_artist_and_pickup_only', event.target.checked)}/> Same artist and pickup only</label></div>
-    <div className="mt-4 grid gap-3 md:grid-cols-2">{[['qualifying_artwork_ids', 'Qualifying works'], ['reward_artwork_ids', 'Reward-eligible works']].map(([key, label]) => <fieldset key={key} className="max-h-64 overflow-y-auto rounded-lg border bg-white p-3"><legend className="text-xs font-bold">{label}</legend>{works.map((work) => <label key={work.id} className="block py-1 text-xs"><input type="checkbox" checked={draft[key].includes(work.id)} onChange={() => patch(key, toggle(draft[key], work.id))}/> {work.title} · {work.artist_name || work.category}</label>)}</fieldset>)}</div>
-    <div className="mt-4 flex gap-2"><button type="button" className="btn-primary" disabled={loading} onClick={() => submit('save')}>Save OFF draft</button>{draft.id && <button type="button" className="btn-secondary" disabled={loading || checkoutMissing.length > 0} onClick={() => submit('activate')}>Activate accepted offer</button>}{draft.id && <button type="button" className="btn-secondary" disabled={loading} onClick={() => submit('stop')}>Stop offer</button>}</div>
-    <div className="mt-5 space-y-2">{offers.map((offer) => <div key={offer.id} className="flex items-center justify-between gap-3 rounded-lg border bg-white p-3 text-xs"><span>{offer.name} · {offer.offer_type === 'buy_x_get_y' ? `Buy ${offer.buy_quantity} Get ${offer.reward_quantity}` : offer.discount_rupees > 0 ? `₹${offer.discount_rupees} off` : `${offer.discount_percent}% off`} · {offer.enabled ? 'ON' : 'OFF'}</span><button type="button" className="underline" onClick={() => setDraft({ ...empty, ...offer, starts_at: localDate(offer.starts_at), ends_at: localDate(offer.ends_at) })}>Edit</button></div>)}</div>
+    {draft.offer_type === 'buy_x_get_y' && <p className="mt-3 text-xs">Buy and reward quantities can differ. Together they must fit within 20 items. Each copy counts once.</p>}
+    <div className="mt-4 grid gap-3 md:grid-cols-2">
+      {['qualifying_artwork_ids', ...(draft.offer_type === 'buy_x_get_y' ? ['reward_artwork_ids'] : [])].map(key => {
+        const available = works.filter(work => work.is_approved !== false && !work.is_sold && Number(work.stock_quantity ?? 1) > 0);
+        return <fieldset key={key} className="max-h-64 overflow-y-auto rounded-lg border bg-white p-3">
+          <legend className="text-xs font-bold">{key === 'qualifying_artwork_ids' ? 'Qualifying works' : 'Reward works'} ({draft[key].length})</legend>
+          <div className="flex gap-4 pb-2 text-xs underline">
+            <button type="button" onClick={() => patch(key, available.map(work => work.id))}>Select all available</button>
+            <button type="button" onClick={() => patch(key, [])}>Clear selection</button>
+          </div>
+          {works.map(work => <label key={work.id} className="block py-1 text-xs">
+            <input type="checkbox" disabled={!available.includes(work) && !draft[key].includes(work.id)} checked={draft[key].includes(work.id)}
+              onChange={() => patch(key, toggle(draft[key], work.id))}/> {work.title} - {work.artist_name || work.category}
+          </label>)}
+        </fieldset>;
+      })}
+    </div>
+    {dirty && draft.id && <p className="mt-2 text-xs">Save the new terms and obtain fresh artist approval before activation.</p>}
+    <div className="mt-4 flex gap-2"><button type="button" className="btn-primary" disabled={loading} onClick={() => submit('save')}>Save OFF draft</button>{draft.id && <button type="button" className="btn-secondary" disabled={loading || dirty || checkoutMissing.length > 0} onClick={() => submit('activate')}>Activate accepted offer</button>}{draft.id && <button type="button" className="btn-secondary" disabled={loading} onClick={() => submit('stop')}>Stop offer</button>}</div>
+    <div className="mt-5 space-y-2">{offers.map((offer) => <div key={offer.id} className="flex items-center justify-between gap-3 rounded-lg border bg-white p-3 text-xs"><span>{offer.name} · {offer.offer_type === 'buy_x_get_y' ? `Buy ${offer.buy_quantity} Get ${offer.reward_quantity}` : offer.discount_rupees > 0 ? `₹${offer.discount_rupees} off` : `${offer.discount_percent}% off`} · {offer.enabled ? 'ON' : 'OFF'}</span><button type="button" className="underline" onClick={() => { setDirty(false); setDraft({ ...empty, ...offer, starts_at: localDate(offer.starts_at), ends_at: localDate(offer.ends_at) }); }}>Edit</button></div>)}</div>
   </section>;
 }

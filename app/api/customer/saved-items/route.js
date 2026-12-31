@@ -82,6 +82,7 @@ async function decorateAvailability(supabase, savedItems) {
         artist_id: painting.artist_id || item.artist_id,
         artist_name: painting.artist_name || item.artist_name,
         category: painting.category || item.category,
+        stock_quantity: painting.stock_quantity,
       } : {}),
       is_unavailable: Boolean(unavailableReason),
       availability_message: unavailableReason ? 'Out of Stock / Sold — Unavailable for Purchase' : '',

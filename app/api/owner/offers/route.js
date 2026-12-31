@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { isAdminRequest } from '@/lib/admin-auth';
 import { requireServiceRole } from '@/lib/supabase';
 import { inclusiveCheckoutConfig } from '@/lib/inclusive-checkout-config';
+import { offerProgress } from '@/lib/offer-progress.mjs';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -44,14 +45,25 @@ export async function POST(request) {
     const { data: old, error: readError } = id ? await supabase.from('host_collaborative_offers').select('*').eq('id', id).maybeSingle() : { data: null, error: null };
     if (readError) throw readError;
     if (id && !old) throw new Error('The saved offer was not found.');
+    if (old && old.version !== body.version) throw new Error('This offer has changed. Reload the latest version.');
     if (body.action === 'activate') {
       if (!old || old.version !== body.version || !inclusiveCheckoutConfig().active) throw new Error('Verified checkout and current offer terms are required.');
       const selectedIds = [...new Set([...old.qualifying_artwork_ids, ...old.reward_artwork_ids])];
-      const works = await supabase.from('paintings').select('id,artist_id,is_approved,is_sold,stock_quantity').in('id', selectedIds);
+      const works = await supabase.from('paintings').select('id,artist_id,category,is_approved,is_sold,stock_quantity').in('id', selectedIds);
       const accepts = await supabase.from('host_offer_artist_opt_ins').select('artist_id').eq('offer_id', id).eq('offer_version', old.version);
       if (works.error || accepts.error) throw new Error(works.error?.message || accepts.error?.message);
       if (works.data.length !== selectedIds.length || works.data.some(work => !work.is_approved || work.is_sold || Number(work.stock_quantity) < 1)) throw new Error('Every selected work must be published and available before activation.');
       if (works.data.some(work => !work.artist_id || !accepts.data.some(row => row.artist_id === work.artist_id))) throw new Error('Every participating artist must accept the current terms.');
+      if (old.offer_type === 'buy_x_get_y') {
+        const groups = new Map();
+        for (const work of works.data) {
+          const key = old.same_artist_and_pickup_only ? work.artist_id : 'all';
+          if (!groups.has(key)) groups.set(key, []);
+          groups.get(key).push({ id: work.id, quantity: work.category === 'Photography' ? 1 : Number(work.stock_quantity) });
+        }
+        if (old.buy_quantity + old.reward_quantity > 20 || ![...groups.values()].some(items => offerProgress(old, items).cycles))
+          throw new Error('Select enough available works for separate purchases and rewards within the 20-item cart limit.');
+      }
       const result = await supabase.from('host_collaborative_offers').update({ enabled: true }).eq('id', id).eq('version', old.version).select('id').single();
       if (result.error) throw result.error;
       return reply({ offer: result.data });
@@ -67,14 +79,15 @@ export async function POST(request) {
     const type = String(body.offer_type || '');
     if (!['discount', 'buy_x_get_y'].includes(type)) throw new Error('Choose a percentage, fixed-rupee, or Buy X Get Y offer.');
     const qualifying = ids(body.qualifying_artwork_ids, 'Qualifying works');
-    const reward = ids(body.reward_artwork_ids || [], 'Reward works');
+    const reward = type === 'discount' ? [] : ids(body.reward_artwork_ids || [], 'Reward works');
     if (!qualifying.length || (type === 'buy_x_get_y' && !reward.length)) throw new Error('Choose exact qualifying and reward-eligible works.');
     const allIds = [...new Set([...qualifying, ...reward])];
     const { data: paintings, error: paintingsError } = await supabase.from('paintings').select('id').in('id', allIds);
     if (paintingsError) throw paintingsError;
     if ((paintings || []).length !== allIds.length) throw new Error('One or more chosen artworks no longer exist.');
-    const buyQuantity = Number(body.buy_quantity || 1);
-    const rewardQuantity = Number(body.reward_quantity || 0);
+    const buyQuantity = type === 'discount' ? 1 : Number(body.buy_quantity);
+    const rewardQuantity = type === 'discount' ? 0 : Number(body.reward_quantity);
+    if (buyQuantity + rewardQuantity > 20) throw new Error('Buy and reward quantities together must fit in a 20-item cart.');
     if (!Number.isInteger(buyQuantity) || buyQuantity < 1 || buyQuantity > 20 || !Number.isInteger(rewardQuantity) || rewardQuantity < 0 || rewardQuantity > 20 || (type === 'buy_x_get_y' && !rewardQuantity)) throw new Error('Choose valid Buy X Get Y quantities.');
     const percent = money(body.discount_percent || 0, 'Discount percent');
     const fixed = money(body.discount_rupees || 0, 'Fixed discount');
