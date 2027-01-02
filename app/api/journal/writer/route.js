@@ -63,11 +63,16 @@ export async function POST(request) {
       return session(slug);
     }
     if (!authorized(request,slug)) return fail('Please sign in again.',401);
-    if (action === 'profile') {
+    if (action === 'profile' || action === 'portrait') {
       if (Number(request.headers.get('content-length')) > 2200000) return fail('Photo too large.',413);
       const fields = await request.formData();
       const file = fields.get('portrait');
+      if (action === 'portrait' && !file?.size) return fail('Choose a photo.',400);
       if (file?.size && (file.size > 2097152 || !['image/jpeg','image/png','image/webp'].includes(file.type))) return fail('Choose a JPEG, PNG or WebP up to 2 MB.',400);
+      if (action === 'portrait') {
+        await saveProfile(slug,{},file);
+        return json({ok:true});
+      }
       const name = String(fields.get('name') || '').trim();
       const description = String(fields.get('description') || '').trim();
       const bio = String(fields.get('bio') || '').trim();

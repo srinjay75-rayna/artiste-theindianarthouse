@@ -64,6 +64,7 @@ export default function OpenJournal() {
       const still = reduce.matches;
       const begin = performance.now();
       function draw(now) {
+        if (!writing.current || !pen.current) return;
         const time = still ? 15000 : Math.max(0, now - begin) % 18000;
         const row = Math.min(3, Math.floor(time / 3600));
         const phase = (time - row * 3600) / 3000;
