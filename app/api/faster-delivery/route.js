@@ -6,7 +6,7 @@ export async function POST(request) {
   const body = await request.clone().json().catch(() => null);
   if (!inclusiveCheckoutConfig().active || body?.destinationCountry !== 'IN' ||
       body.offerId || body.deliveredQuoteId) {
-    return Response.json({ error: 'Faster delivery is unavailable for this order.' }, { status: 409 });
+    return Response.json({ error: 'Express delivery is unavailable for this order.' }, { status: 409 });
   }
   return fasterDelivery.run([], () => checkout(request));
 }
