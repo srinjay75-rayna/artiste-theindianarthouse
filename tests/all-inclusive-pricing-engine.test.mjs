@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { calculateAllInclusivePrice, roundUpToNine } from '../lib/all-inclusive-pricing.mjs';
+import { calculateAllInclusivePrice, domesticPaintingMrpPaise, roundUpToNine } from '../lib/all-inclusive-pricing.mjs';
 
 const slab = (kind, market = 'domestic', overrides = {}) => ({
   id: `${kind}-${market}`, version: 1, enabled: true, market,
@@ -24,24 +24,33 @@ test('rounds upward to a rupee price ending in 499 or 999', () => {
   assert.equal(roundUpToNine(99901), 149900);
 });
 
-test('unframed and framed use their own packing and insured courier slabs', () => {
+test('India painting MRP covers freight without increasing commission or adding a packing slab', () => {
+  const result = price('painting_unframed', { artworkBaseRupees: 2500, artistPayoutRupees: 2000,
+    slabs: [slab('painting_unframed', 'domestic', { courier_buffer_rupees: 361.08 })] });
+  assert.equal(result.final_mrp_rupees, '2899.00');
+  assert.equal(result.rounding_buffer_rupees, '37.92');
+  assert.equal(result.artist_payout_rupees, '2000.00');
+  assert.equal(result.gateway_buffer_rupees, '0.00');
+  assert.equal(domesticPaintingMrpPaise(289900), 289900);
+  assert.equal(domesticPaintingMrpPaise(289901), 299900);
+  assert.equal(domesticPaintingMrpPaise(299901), 319900);
+});
+
+test('India paintings include only the artist packing cost and quoted freight', () => {
   const unframed = price('painting_unframed');
   const framed = price('painting_framed', { slabs: [slab('painting_framed', 'domestic', {
     packing_buffer_rupees: 350, courier_buffer_rupees: 700,
   })], artistPackingPayableRupees: 125 });
   assert.equal(unframed.quote_required, false);
-  assert.equal(unframed.packing_buffer_rupees, '200.00');
-  assert.equal(framed.packing_buffer_rupees, '350.00');
+  assert.equal(unframed.packing_buffer_rupees, '0.00');
+  assert.equal(framed.packing_buffer_rupees, '0.00');
   assert.equal(framed.artist_packing_payable_rupees, '125.00');
   assert.ok(Number(framed.final_mrp_rupees) > Number(unframed.final_mrp_rupees));
   for (const result of [unframed, framed]) {
     const components = ['artwork_base', 'artist_packing_payable', 'packing_buffer', 'courier_buffer',
       'export_handling_buffer', 'gateway_buffer', 'rounding_buffer'];
     assert.equal(components.reduce((sum, key) => sum + Number(result[`${key}_rupees`]), 0).toFixed(2), result.final_mrp_rupees);
-    const subtotal = Number(result.final_mrp_rupees) - Number(result.rounding_buffer_rupees);
-    assert.ok(subtotal * (1 - 0.0236) >= Number(result.artwork_base_rupees) +
-      Number(result.artist_packing_payable_rupees) + Number(result.packing_buffer_rupees) + Number(result.courier_buffer_rupees) - 0.01);
-    assert.ok([499, 999].includes(Number(result.final_mrp_rupees) % 1000));
+    assert.equal(Number(result.final_mrp_rupees) % 100, 99);
   }
 });
 

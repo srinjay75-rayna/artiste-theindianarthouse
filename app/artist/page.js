@@ -1,5 +1,6 @@
 "use client";
 
+import { domesticPaintingMrpPaise } from '@/lib/all-inclusive-pricing.mjs';
 import { PAINTING_DISPLAY_VERSION } from '@/lib/painting-window';
 import { Component, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
@@ -399,11 +400,21 @@ function PaintingFreightPreview({ parcel, price }) {
     }, 650);
     return () => { clearTimeout(timer); controller.abort(); };
   }, [body, price]);
+  const rate = quote?.body === body ? quote.rate : null;
+  if (price > 0 && rate > 0) {
+    const subtotal = Math.round(price * 100) + Math.round(rate * 100);
+    const mrp = domesticPaintingMrpPaise(subtotal);
+    return <div className="mt-2 text-[#2F4239]" aria-live="polite">
+      <p>Road shipping · Kanyakumari to Srinagar · {money(rate)}</p>
+      <p>Price rounding · {money((mrp - subtotal) / 100)}</p>
+      <p className="font-bold">Estimated India MRP · {money(mrp / 100)} · Free shipping</p>
+      <p>Based on your price and packing before offers. Shipping and rounding are excluded from the commission split.</p>
+    </div>;
+  }
   return <p className="mt-2 font-semibold text-[#2F4239]" aria-live="polite">
     {!(price > 0) ? 'Enter the painting price to preview shipping.'
       : quote?.body !== body ? 'Checking Shiprocket rates…'
-      : quote.rate > 0 ? `Estimated shipping included in India MRP · ₹${quote.rate.toLocaleString('en-IN', { minimumFractionDigits: 2 })} · Kanyakumari to Srinagar`
-      : 'Shiprocket estimate unavailable. A confirmed rate is required for India pricing.'}
+      : 'Road shipping estimate unavailable. A confirmed rate is required for India pricing.'}
   </p>;
 }
 
@@ -2041,7 +2052,7 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '', mentorUpload 
           <div className="mt-3 grid gap-2 sm:grid-cols-3">
             <div className="rounded-xl border border-[#2F4239] bg-[#2F4239] p-3 text-[#F7F2E7]"><span className="block text-[9px] font-bold uppercase tracking-[.14em] text-[#E6D4B2]">Artist share</span><b className="mt-1 block font-display text-2xl">{money(previewArtistTotal)}</b><small className="mt-1 block text-[10px] leading-4 text-[#E5E7DF]">Includes 100% self-packing recovery</small></div>
             <div className="rounded-xl border border-[#D6C6A9] bg-white/75 p-3"><span className="block text-[9px] font-bold uppercase tracking-[.14em] text-[#78684F]">Platform commission</span><b className="mt-1 block font-display text-xl text-[#3E463F]">{money(previewPlatformShare)}</b>{isArtOAdda && <p>Mentor Sri Pranab Roy {money(previewSplit.organization_fee)}</p>}<small className="mt-1 block text-[10px] leading-4 text-muted">Artwork selling price only</small></div>
-            <div className="rounded-xl border border-[#D6C6A9] bg-white/75 p-3"><span className="block text-[9px] font-bold uppercase tracking-[.14em] text-[#78684F]">Collector total</span><b className="mt-1 block font-display text-xl text-[#3E463F]">{money(previewArtworkPrice + previewSelfPackingCost)}</b><small className="mt-1 block text-[10px] leading-4 text-muted">Before courier charges</small></div>
+            <div className="rounded-xl border border-[#D6C6A9] bg-white/75 p-3"><span className="block text-[9px] font-bold uppercase tracking-[.14em] text-[#78684F]">Artwork + packing</span><b className="mt-1 block font-display text-xl text-[#3E463F]">{money(previewArtworkPrice + previewSelfPackingCost)}</b><small className="mt-1 block text-[10px] leading-4 text-muted">Before shipping and rounding</small></div>
           </div>
         </section>
 
@@ -3132,7 +3143,7 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '', mentorUpload 
                                     )}
                                     {artist?.creator_role !== 'Photographer' && <section className="overflow-hidden rounded-xl border border-[#B88746]/70 bg-[#F7F2E7] p-3 shadow-sm sm:col-span-2">
                                       <p className="border-b border-[#B88746]/45 pb-2 text-xs leading-5 text-[#51483F]">Your artwork selling price (excluding packing cost) is split <b>{isArtOAdda ? '70% Artist / 15% Mentor Sri Pranab Roy / 15% Artiste' : `${Math.round(artistShareRate * 100)}% Artist / ${Math.round(artistCommissionRate * 100)}% Platform`}</b>{!isArtOAdda ? ` (${artist?.is_founding_artist ? 'Founding Artist' : 'Standard Artist'})` : ''}. Any self-packing cost entered above is added separately and 100% recovered by you.</p>
-                                      <div className="mt-2 grid grid-cols-3 gap-2 text-xs"><div className="rounded-lg bg-[#2F4239] p-2 text-[#F7F2E7]"><span className="block text-[9px] font-bold uppercase tracking-wider text-[#E6D4B2]">Artist share</span><b className="mt-1 block">{money(editArtistPayout)}</b></div><div className="rounded-lg border border-[#D6C6A9] bg-white/75 p-2"><span className="block text-[9px] font-bold uppercase tracking-wider text-[#78684F]">Platform commission</span><b className="mt-1 block text-[#3E463F]">{money(editPlatformPayout)}</b>{isArtOAdda && <p>Mentor {money(editMentorShare)}</p>}</div><div className="rounded-lg border border-[#D6C6A9] bg-white/75 p-2"><span className="block text-[9px] font-bold uppercase tracking-wider text-[#78684F]">Collector total</span><b className="mt-1 block text-[#3E463F]">{money(editArtworkPrice + editSelfPackingCost)}</b></div></div>
+                                      <div className="mt-2 grid grid-cols-3 gap-2 text-xs"><div className="rounded-lg bg-[#2F4239] p-2 text-[#F7F2E7]"><span className="block text-[9px] font-bold uppercase tracking-wider text-[#E6D4B2]">Artist share</span><b className="mt-1 block">{money(editArtistPayout)}</b></div><div className="rounded-lg border border-[#D6C6A9] bg-white/75 p-2"><span className="block text-[9px] font-bold uppercase tracking-wider text-[#78684F]">Platform commission</span><b className="mt-1 block text-[#3E463F]">{money(editPlatformPayout)}</b>{isArtOAdda && <p>Mentor {money(editMentorShare)}</p>}</div><div className="rounded-lg border border-[#D6C6A9] bg-white/75 p-2"><span className="block text-[9px] font-bold uppercase tracking-wider text-[#78684F]">Artwork + packing</span><b className="mt-1 block text-[#3E463F]">{money(editArtworkPrice + editSelfPackingCost)}</b></div></div>
                                     </section>}
 
                                   </div>

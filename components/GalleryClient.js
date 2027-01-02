@@ -25,6 +25,7 @@ import { PHOTOGRAPHY_GRADES } from '@/lib/photography-pricing';
 import { approximatePaperSizeLabel } from '@/lib/standard-paper-size';
 import { ART_O_ADDA_NAME, ART_O_ADDA_PRESENTATIONS, INTERNATIONAL_DESTINATIONS, artOAddaOptionPrice, artOAddaSizeKey, expandArtOAddaDimensions } from '@/lib/art-o-adda';
 
+const deliveryMoney = amount => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', minimumFractionDigits: 0, maximumFractionDigits: 2 }).format(amount);
 const inr = (v) => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }).format(Number(v || 0));
 const cmToInchesLabel = (value) => { const number = Number(value); return Number.isFinite(number) && number > 0 ? String(Number((number / 2.54).toFixed(2))) : ''; };
 // Explicit close controls can ease out. Escape and backdrop clicks always
@@ -870,7 +871,9 @@ export default function GalleryClient({ paintings = [], artists = [], galleryErr
     const quoted = bundleQuoteItems[String(item.id)];
     return sum + (item.category === 'Photography' || item.creator_role === 'Photographer' || item.print_lab_managed === true ? Number(quoted?.total_mrp ?? quoted?.price ?? 0) : 0);
   }, 0) : null;
-  const total = subtotal !== null && shippingTotal !== null ? subtotal + shippingTotal : null;
+  const fasterSelected = ratesReady && inclusiveQuote?.faster_selected === true;
+  const total = subtotal !== null && shippingTotal !== null
+    ? (fasterSelected ? inclusiveQuote.customer_total : subtotal + shippingTotal) : null;
   useEffect(() => {
     if (!cartUserId || cartOwnerRef.current !== cartUserId || !savedItemsHydrated) return;
     const savedCart = cart;
@@ -1211,7 +1214,7 @@ export default function GalleryClient({ paintings = [], artists = [], galleryErr
     setRatesBusy(false);
   }
 
-  async function fetchRates(event) {
+  async function fetchRates(event, faster = false) {
     event?.preventDefault();
     const deliveryPincode = String(profile.pincode || '').trim();
     if (destinationCountry === 'IN' && !/^\d{6}$/.test(deliveryPincode)) {
@@ -1241,11 +1244,11 @@ export default function GalleryClient({ paintings = [], artists = [], galleryErr
     setRatesFeedback({ status: 'loading', message: 'Checking delivery availability…' });
     setRatesBusy(true);
     try {
-      const response = await portalFetch('/api/shipping-rates', {
+      const response = await portalFetch(faster ? '/api/faster-delivery' : '/api/shipping-rates', {
         method: 'POST',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ items: requestedItems, offerId, coupon_code: appliedCouponCode, deliveryPincode, deliveryCity: profile.city, deliveryState: profile.state, destinationCountry, internationalAddress }),
+        body: JSON.stringify({ ...(faster ? { action: 'inclusive_quote' } : {}), items: requestedItems, offerId, coupon_code: appliedCouponCode, deliveryPincode, deliveryCity: profile.city, deliveryState: profile.state, destinationCountry, internationalAddress }),
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error || 'Could not fetch courier rates.');
@@ -1253,9 +1256,13 @@ export default function GalleryClient({ paintings = [], artists = [], galleryErr
         if (requestId !== rateRequestRef.current) return;
         setRates([]);
         setChosen({});
+        if (faster && (!data.faster_selected || Math.round(data.customer_total * 100) !==
+            Math.round(subtotal * 100) + Math.round(data.faster_extra * 100))) {
+          throw new Error('The price changed. Please refresh your basket.');
+        }
         setInclusiveQuote(data);
         setRatesQuoteFingerprint(requestQuoteFingerprint);
-        setRatesFeedback({ status: 'success', message: destinationCountry === 'IN' ? 'Free Insured Shipping Across India' : 'Insured international delivery is included in the displayed price.' });
+        setRatesFeedback({ status: 'success', message: faster ? 'Faster delivery selected' : destinationCountry === 'IN' ? 'Free Insured Shipping Across India' : 'Insured international delivery is included in the displayed price.' });
         return;
       }
       if (!data.groups?.length || data.groups.some((group) => !group.couriers?.length)) throw new Error('No courier service is available for one or more Artist pickup locations.');
@@ -1267,6 +1274,13 @@ export default function GalleryClient({ paintings = [], artists = [], galleryErr
       setMessage(rateMessage);
       setRatesFeedback({ status: 'success', message: rateMessage });
     } catch (err) {
+      if (faster && requestId === rateRequestRef.current) {
+        setInclusiveQuote(inclusiveQuote);
+        setRatesQuoteFingerprint(requestQuoteFingerprint);
+        setError(err.message);
+        setRatesFeedback({ status: 'error', message: 'Standard delivery remains selected.' });
+        return;
+      }
       if (requestId === rateRequestRef.current) { lastAutoRateKeyRef.current = ''; setError(err.message); setRatesFeedback({ status: 'error', message: err.message || 'Could not fetch courier rates.' }); }
     } finally {
       if (requestId === rateRequestRef.current) setRatesBusy(false);
@@ -1315,7 +1329,7 @@ export default function GalleryClient({ paintings = [], artists = [], galleryErr
         printLabManaged: Boolean(group.printLabManaged ?? (group.dispatchType === 'photography')),
         dispatchType: group.dispatchType || '',
       }));
-      const response = await portalFetch('/api/create-order', { method: 'POST', credentials: 'include', headers, body: JSON.stringify({ items: availableCart.map((p) => ({ paintingId: p.id, quantity: Number(p.quantity || 1), archival_print_requested: false, edition_grade: Number(p.edition_grade || 1), edition_size_option: p.edition_size_option || '', edition_size: p.edition_size || '', photography_substrate_key: p.photography_substrate_key || '', photography_presentation_format: p.photography_presentation_format || '', presentation_key: p.presentation_key || '', frame_finish_id: p.frame_finish_id || '', frame_catalogue_category: p.frame_catalogue_category || '', frame_finish_image_url: p.frame_finish_image_url || '', frame_finish_name: p.frame_finish_name || '', frame_finish_color: p.frame_finish_color || '', art_o_adda_presentation_key: p.art_o_adda_presentation_key || '', art_o_adda_frame_id: p.art_o_adda_frame_id || '', art_o_adda_frame_name: p.art_o_adda_frame_name || '', art_o_adda_frame_finish: p.art_o_adda_frame_finish || '', art_o_adda_frame_color: p.art_o_adda_frame_color || '', art_o_adda_frame_image_url: p.art_o_adda_frame_image_url || '' })), offerId, coupon_code: appliedCouponCode, destinationCountry, internationalAddress, deliveryPincode: destinationCountry === 'IN' ? profile.pincode : internationalAddress.postalCode, couriers, pricingToken: inclusiveQuote?.token, expectedTotals: { artworkSubtotal: subtotal, shippingTotal, packingTotal, totalPayable: total }, copyrightConsent: copyrightConsentAccepted }) });
+      const response = await portalFetch(fasterSelected ? '/api/faster-delivery' : '/api/create-order', { method: 'POST', credentials: 'include', headers, body: JSON.stringify({ items: availableCart.map((p) => ({ paintingId: p.id, quantity: Number(p.quantity || 1), archival_print_requested: false, edition_grade: Number(p.edition_grade || 1), edition_size_option: p.edition_size_option || '', edition_size: p.edition_size || '', photography_substrate_key: p.photography_substrate_key || '', photography_presentation_format: p.photography_presentation_format || '', presentation_key: p.presentation_key || '', frame_finish_id: p.frame_finish_id || '', frame_catalogue_category: p.frame_catalogue_category || '', frame_finish_image_url: p.frame_finish_image_url || '', frame_finish_name: p.frame_finish_name || '', frame_finish_color: p.frame_finish_color || '', art_o_adda_presentation_key: p.art_o_adda_presentation_key || '', art_o_adda_frame_id: p.art_o_adda_frame_id || '', art_o_adda_frame_name: p.art_o_adda_frame_name || '', art_o_adda_frame_finish: p.art_o_adda_frame_finish || '', art_o_adda_frame_color: p.art_o_adda_frame_color || '', art_o_adda_frame_image_url: p.art_o_adda_frame_image_url || '' })), offerId, coupon_code: appliedCouponCode, destinationCountry, internationalAddress, deliveryPincode: destinationCountry === 'IN' ? profile.pincode : internationalAddress.postalCode, couriers, pricingToken: inclusiveQuote?.token, expectedTotals: { artworkSubtotal: fasterSelected ? total : subtotal, shippingTotal, packingTotal, totalPayable: total }, copyrightConsent: copyrightConsentAccepted }) });
       const data = await response.json();
       if (!response.ok && data.refreshRequired) {
         lastAutoRateKeyRef.current = '';
@@ -1708,9 +1722,21 @@ export default function GalleryClient({ paintings = [], artists = [], galleryErr
               {!bundleQuote?.shipping_included && hasPaintingItems && <><div className="mt-4 flex justify-between text-sm"><span>Artwork Price</span><b>{cartPricingReady ? inr(paintingArtworkSubtotal) : 'Verifying…'}</b></div><div className="mt-2 flex justify-between text-sm"><span>Artist Protective Packaging</span><b>{cartPricingReady ? (paintingPackingSubtotal > 0 ? inr(paintingPackingSubtotal) : 'Included') : 'Verifying…'}</b></div></>}
               {hasPaintingItems && hasPhotographyItems && <div className="mt-2 flex justify-between text-sm"><span>Fine-Art Photography MRP</span><b>{cartPricingReady ? inr(photographyMrpSubtotal) : 'Verifying…'}</b></div>}
               <div className="mt-2 flex justify-between text-sm"><span>{hasPaintingItems ? 'Total MRP' : 'Artwork / Photography MRP Subtotal'}</span><b>{cartPricingReady ? inr(subtotal) : 'Verifying…'}</b></div>
-              {bundleQuote?.shipping_included ? <p className="mt-2 text-sm font-semibold text-green-800">{destinationCountry === 'IN' ? 'Free Insured Shipping Across India' : 'Insured international delivery included'}</p> : <div className="mt-2 flex justify-between text-sm"><span>{destinationCountry === 'IN' ? 'Live Courier Shipping' : 'International Air Courier · DDU'}</span><b>{ratesReady ? inr(shippingTotal) : (ratesBusy ? 'Calculating…' : 'Awaiting rate')}</b></div>}
+              {ratesReady && !offerId && inclusiveQuote?.faster_extra != null ? (
+                <fieldset className="mt-3 space-y-2 rounded-xl border border-[#D5C5AA] p-3 text-sm">
+                  <legend className="px-1 font-semibold">Delivery</legend>
+                  <label className="flex cursor-pointer items-center gap-2">
+                    <input type="radio" name="deliverySpeed" checked={!fasterSelected} onChange={() => fetchRates()} />
+                    Standard insured delivery <b className="ml-auto text-green-800">Free</b>
+                  </label>
+                  <label className="flex cursor-pointer items-center gap-2">
+                    <input type="radio" name="deliverySpeed" checked={fasterSelected} onChange={() => fetchRates(null, true)} />
+                    Faster delivery <b className="ml-auto">{inclusiveQuote.faster_extra ? '+' + deliveryMoney(inclusiveQuote.faster_extra) : 'Free'}</b>
+                  </label>
+                </fieldset>
+              ) : bundleQuote?.shipping_included ? <p className="mt-2 text-sm font-semibold text-green-800">{destinationCountry === 'IN' ? 'Free Insured Shipping Across India' : 'Insured international delivery included'}</p> : <div className="mt-2 flex justify-between text-sm"><span>{destinationCountry === 'IN' ? 'Live Courier Shipping' : 'International Air Courier · DDU'}</span><b>{ratesReady ? inr(shippingTotal) : (ratesBusy ? 'Calculating…' : 'Awaiting rate')}</b></div>}
               {!bundleQuote?.shipping_included && hasPhotographyItems && <p className="mt-3 text-[10px] leading-5 text-muted">{bundleQuote?.shipping_included ? 'Fine-Art Photography MRP includes print preparation, selected presentation, protective packing and insured delivery.' : 'Fine-Art Photography MRP includes print preparation, selected presentation and protective packing. Live courier delivery is calculated separately.'}</p>}
-              <div className="mt-3 flex justify-between border-t border-[#D5C5AA] pt-3 font-semibold"><span>Total Payable</span><span className="text-clay">{total !== null ? inr(total) : 'Awaiting verified prices'}</span></div>{destinationCountry !== 'IN' && total !== null && <p className="mt-2 text-right text-[10px] text-muted">International MRP includes insured delivery · Import duties may apply <LocalCurrencyEstimate rupees={total} /></p>}
+              <div className="mt-3 flex justify-between border-t border-[#D5C5AA] pt-3 font-semibold"><span>Total Payable</span><span className="text-clay">{total !== null ? deliveryMoney(total) : 'Awaiting verified prices'}</span></div>{destinationCountry !== 'IN' && total !== null && <p className="mt-2 text-right text-[10px] text-muted">International MRP includes insured delivery · Import duties may apply <LocalCurrencyEstimate rupees={total} /></p>}
               {!cartPricingReady && <p className="mt-2 text-[9px] leading-4 text-muted">Payment remains disabled until the server verifies the exact selected size, presentation and current artwork prices.</p>}
             </div>
           </div>
@@ -1806,7 +1832,7 @@ export default function GalleryClient({ paintings = [], artists = [], galleryErr
           </label>
           <div className="mt-4 rounded-xl border border-[#D5C5AA] bg-white/70 p-3 text-[10px] leading-5 text-muted"><b className="text-ink">Shipping &amp; cancellation policy — please review before payment.</b> Orders are prepared and handed over to the exact courier you selected within 72 hours of order confirmation, with a signed COA; photography editions also include white cotton art-handling gloves. You may cancel from Account → My Orders only while Awaiting Packing / In Preparation and before “Mark Packed &amp; Schedule Courier Pickup” is selected. A valid pre-packing cancellation is fully refunded to your original payment method within 5–7 business days. Once packed, in production or scheduled for pickup, the order is non-cancellable and non-returnable. Report physical transit damage to artiste.galleryindia@gmail.com within 48 hours with clear outer-box photographs and a continuous unboxing video. <a href="/shipping-returns" className="font-semibold text-clay underline">Read the full policy.</a></div>
           <button onClick={checkout} disabled={busy || pendingOffer || !copyrightConsentAccepted || !cartPricingReady || !ratesReady || total === null} aria-busy={busy} className="btn-primary mt-4 w-full">
-            {busy ? <><span className="inline-spinner"/> Processing payment…</> : <>Pay {total !== null ? inr(total) : '—'} with Razorpay <IndianRupee size={15}/></>}
+            {busy ? <><span className="inline-spinner"/> Processing payment…</> : <>Pay {total !== null ? deliveryMoney(total) : '—'} with Razorpay <IndianRupee size={15}/></>}
           </button>
           {checkoutFeedback.message && <p className={`mt-3 rounded-xl border p-3 text-xs ${checkoutFeedback.status === 'error' ? 'border-red-200 bg-red-50 text-red-800' : checkoutFeedback.status === 'success' ? 'border-green-200 bg-green-50 text-green-800' : 'border-[#D5C5AA] bg-white/70 text-muted'}`} role={checkoutFeedback.status === 'error' ? 'alert' : 'status'}>{checkoutFeedback.status === 'loading' && <span className="inline-spinner mr-2 align-middle"/>}{checkoutFeedback.message}</p>}
 
