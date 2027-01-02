@@ -25,6 +25,7 @@ import { PHOTOGRAPHY_GRADES } from '@/lib/photography-pricing';
 import { approximatePaperSizeLabel } from '@/lib/standard-paper-size';
 import { ART_O_ADDA_NAME, ART_O_ADDA_PRESENTATIONS, INTERNATIONAL_DESTINATIONS, artOAddaOptionPrice, artOAddaSizeKey, expandArtOAddaDimensions } from '@/lib/art-o-adda';
 
+const transitEstimate = days => days ? `Estimated ${days} day${days === 1 ? '' : 's'} after dispatch` : '';
 const deliveryMoney = amount => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', minimumFractionDigits: 0, maximumFractionDigits: 2 }).format(amount);
 const inr = (v) => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }).format(Number(v || 0));
 const cmToInchesLabel = (value) => { const number = Number(value); return Number.isFinite(number) && number > 0 ? String(Number((number / 2.54).toFixed(2))) : ''; };
@@ -1265,7 +1266,7 @@ export default function GalleryClient({ paintings = [], artists = [], galleryErr
         }
         setInclusiveQuote(data);
         setRatesQuoteFingerprint(requestQuoteFingerprint);
-        setRatesFeedback({ status: 'success', message: data.location_extra ? 'Delivery confirmed for your PIN. The total includes the location surcharge.' : faster ? 'Express delivery selected' : destinationCountry === 'IN' ? 'Free Insured Shipping Across India' : 'Insured international delivery is included in the displayed price.' });
+        setRatesFeedback({ status: 'success', message: data.location_extra || data.express_only ? '' : faster ? 'Express delivery selected' : destinationCountry === 'IN' ? 'Free Insured Shipping Across India' : 'Insured international delivery is included in the displayed price.' });
         return;
       }
       if (!data.groups?.length || data.groups.some((group) => !group.couriers?.length)) throw new Error('No courier service is available for one or more Artist pickup locations.');
@@ -1726,10 +1727,17 @@ export default function GalleryClient({ paintings = [], artists = [], galleryErr
               {hasPaintingItems && hasPhotographyItems && <div className="mt-2 flex justify-between text-sm"><span>Fine-Art Photography MRP</span><b>{cartPricingReady ? inr(photographyMrpSubtotal) : 'Verifying…'}</b></div>}
               <div className="mt-2 flex justify-between text-sm"><span>{hasPaintingItems ? 'Total MRP' : 'Artwork / Photography MRP Subtotal'}</span><b>{cartPricingReady ? inr(subtotal) : 'Verifying…'}</b></div>
               {cartPricingReady && !verifiedLocationTotal && <p role="alert" className="mt-2 text-sm text-red-700">Your basket price changed. Reopen the basket to refresh the delivery total.</p>}
-              {locationExtra > 0 ? (
+              {ratesReady && (locationExtra > 0 || inclusiveQuote?.express_only) ? (
                 <div className="mt-3 rounded-xl border border-[#D5C5AA] bg-white/60 p-3 text-sm" role="status">
-                  <div className="flex justify-between gap-3 font-semibold"><span>Location delivery surcharge</span><span>+{deliveryMoney(locationExtra)}</span></div>
-                  <p className="mt-1 text-xs text-muted">The included shipping credit has been applied. This is the remaining delivery cost for PIN {profile.pincode}.</p>
+                  <div className="flex items-baseline justify-between gap-3 font-semibold">
+                    <span>{inclusiveQuote.express_only ? 'Only Express delivery is available' : 'Delivery'} for PIN {profile.pincode}</span>
+                    <span className="shrink-0">{locationExtra > 0 ? '+' + deliveryMoney(locationExtra) : 'Free'}</span>
+                  </div>
+                  {inclusiveQuote.delivery_days && <p className="mt-1 text-xs">{transitEstimate(inclusiveQuote.delivery_days)}</p>}
+                  {locationExtra > 0 && <>
+                    <p className="mt-2 text-xs leading-5 text-muted">We’ve applied your included shipping credit. You pay only the remaining delivery cost.</p>
+                    <a className="house-action mt-3" href="/account">Change delivery address <ArrowUpRight size={15} /></a>
+                  </>}
                 </div>
               ) : ratesReady && !offerId && inclusiveQuote?.faster_extra != null ? (
                 <fieldset className="mt-3" disabled={busy}>
@@ -1742,12 +1750,13 @@ export default function GalleryClient({ paintings = [], artists = [], galleryErr
                         <span className="block rounded-xl border border-[#D5C5AA] bg-white/60 p-3 text-sm text-[#2F4239] peer-checked:border-[#2F4239] peer-checked:bg-[#2F4239] peer-checked:text-white peer-focus-visible:ring-2 peer-focus-visible:ring-[#B88746] peer-focus-visible:ring-offset-2">
                           <b className="block">{express ? 'Express' : 'Standard'}</b>
                           {express && inclusiveQuote.faster_extra ? '+' + deliveryMoney(inclusiveQuote.faster_extra) : 'Free'}
+                          <small className="mt-1 block text-[11px] leading-4">{transitEstimate(express ? inclusiveQuote.faster_days : inclusiveQuote.delivery_days)}</small>
                         </span>
                       </label>
                     ))}
                   </div>
                 </fieldset>
-              ) : bundleQuote?.shipping_included ? <p className="mt-2 text-sm font-semibold text-green-800">{destinationCountry === 'IN' ? (ratesReady ? 'Standard delivery · Free' : 'Checking delivery for your PIN…') : 'Insured international delivery included'}</p> : <div className="mt-2 flex justify-between text-sm"><span>{destinationCountry === 'IN' ? 'Live Courier Shipping' : 'International Air Courier · DDU'}</span><b>{ratesReady ? inr(shippingTotal) : (ratesBusy ? 'Calculating…' : 'Awaiting rate')}</b></div>}
+              ) : bundleQuote?.shipping_included ? <p className="mt-2 text-sm font-semibold text-green-800">{destinationCountry === 'IN' ? (ratesReady ? ['Standard delivery · Free', transitEstimate(inclusiveQuote?.delivery_days)].filter(Boolean).join(' · ') : 'Checking delivery for your PIN…') : 'Insured international delivery included'}</p> : <div className="mt-2 flex justify-between text-sm"><span>{destinationCountry === 'IN' ? 'Live Courier Shipping' : 'International Air Courier · DDU'}</span><b>{ratesReady ? inr(shippingTotal) : (ratesBusy ? 'Calculating…' : 'Awaiting rate')}</b></div>}
               {!bundleQuote?.shipping_included && hasPhotographyItems && <p className="mt-3 text-[10px] leading-5 text-muted">{bundleQuote?.shipping_included ? 'Fine-Art Photography MRP includes print preparation, selected presentation, protective packing and insured delivery.' : 'Fine-Art Photography MRP includes print preparation, selected presentation and protective packing. Live courier delivery is calculated separately.'}</p>}
               <div className="mt-3 flex justify-between border-t border-[#D5C5AA] pt-3 font-semibold"><span>Total Payable</span><span className="text-clay">{total !== null ? deliveryMoney(total) : 'Awaiting verified prices'}</span></div>{destinationCountry !== 'IN' && total !== null && <p className="mt-2 text-right text-[10px] text-muted">International MRP includes insured delivery · Import duties may apply <LocalCurrencyEstimate rupees={total} /></p>}
               {!cartPricingReady && <p className="mt-2 text-[9px] leading-4 text-muted">Payment remains disabled until the server verifies the exact selected size, presentation and current artwork prices.</p>}
