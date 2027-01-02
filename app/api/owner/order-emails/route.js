@@ -12,7 +12,7 @@ async function deliveryStatus(supabase) {
   const [orders, notifications, log] = await Promise.all([
     supabase.from('orders').select('id,merchant_order_ref,paid_at,created_at,status,is_test_order,items').eq('status', 'Paid').order('created_at', { ascending: false }).limit(12),
     supabase.from('order_customer_notifications').select('order_id,email_status,last_error,artist_email_status,artist_email_last_error').order('created_at', { ascending: false }).limit(60),
-    supabase.from('order_email_log').select('order_id,email_kind,status,last_error').order('created_at', { ascending: false }).limit(200),
+    supabase.from('order_email_log').select('order_id,email_kind,recipient_key,status,last_error').order('created_at', { ascending: false }).limit(200),
   ]);
   if (orders.error) throw orders.error;
   if (notifications.error) throw notifications.error;
@@ -24,14 +24,14 @@ async function deliveryStatus(supabase) {
     orders: (orders.data || []).filter((order) => order.is_test_order !== true).map((order) => {
       const saved = notificationByOrder.get(String(order.id)) || {};
       const mentorOwed = (Array.isArray(order.items) ? order.items : []).some((item) => item?.organization_name === 'Art O Adda' && item?.category !== 'Photography');
-      const mentor = (log.data || []).find((row) => String(row.order_id) === String(order.id) && row.email_kind === 'mentor_order');
+      const mentor = (log.data || []).find((row) => String(row.order_id) === String(order.id) && row.email_kind === 'mentor_order' && row.recipient_key === 'pranab_roy');
       const certificate = (log.data || []).find((row) => String(row.order_id) === String(order.id) && row.email_kind === 'mentor_certificate' && row.status !== 'sent');
       return {
         id: order.id,
         order_ref: order.merchant_order_ref || order.id,
         paid_at: order.paid_at || order.created_at,
         collector: { status: saved.email_status || 'unknown', error: saved.last_error || '' },
-        artist: { status: saved.artist_email_status || 'unknown', error: saved.artist_email_last_error || '' },
+        artist: mentorOwed && order.items.every(item => item.organization_name === 'Art O Adda' && item.category !== 'Photography') ? { status: 'mentor only', error: '' } : { status: saved.artist_email_status || 'unknown', error: saved.artist_email_last_error || '' },
         mentor: mentorOwed ? { status: mentor?.status || 'unknown', error: mentor?.last_error || certificate?.last_error || '' } : null,
       };
     }),

@@ -1,5 +1,6 @@
 
 "use client";
+import { paintingPriceForCard, photographyStartingPrice } from '@/lib/storefront-prices';
 import LocalCurrencyEstimate from './LocalCurrencyEstimate';
 import ArtHouse3DStage from '@/components/ArtHouse3DStage';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -156,7 +157,7 @@ function ArtImage({ painting, src, title, surface = 'canvas', isPainting = false
     </ArtworkProtectionOverlay>
   ) : <div className="flex h-full min-h-[280px] items-center justify-center bg-gradient-to-br from-[#E7DCC7] via-[#EFE6D5] to-[#D8CBB8]"><div className="border border-[#B88746]/40 px-7 py-10 text-center text-[#625746]"><b className="font-display text-5xl">A</b><p className="mt-2 text-[9px] uppercase tracking-[.2em]">Artiste™ original</p><p className="mt-2 text-sm">{title}</p></div></div>;
 }
-function ArtCard({ painting, onDetails, onAdd, onBuy, onWishlist, isWishlisted = false, onArtistFilter, showCommerceActions = true, bundleEligible = false }) {
+function ArtCard({ revision, painting, onDetails, onAdd, onBuy, onWishlist, isWishlisted = false, onArtistFilter, showCommerceActions = true, bundleEligible = false }) {
   const [photographyPrice, setPhotographyPrice] = useState(null);
   const [paintingPrice, setPaintingPrice] = useState(null);
   const [paintingPriceFailed, setPaintingPriceFailed] = useState(false);
@@ -169,8 +170,8 @@ function ArtCard({ painting, onDetails, onAdd, onBuy, onWishlist, isWishlisted =
           if (!active || !data) return;
           const masterRates = (data.master_matrix || []).flatMap((substrate) => (substrate.sizes || []).flatMap((size) => (size.formats || []).filter((format) => format.available).map((format) => ({ ...format, substrate }))));
           if (data.shipping_included) {
-            const amounts = masterRates.flatMap(format => Object.values(format.delivered_prices || {})).filter(Number.isFinite);
-            setPhotographyPrice({ collector_price: amounts.length ? Math.min(...amounts) : null, delivered_price_on_request: !amounts.length, shipping_included: true });
+            const amount = photographyStartingPrice(data);
+            setPhotographyPrice({ collector_price: amount, delivered_price_on_request: !amount, shipping_included: true });
             return;
           }
           masterRates.sort((a, b) => Number(a.collector_price) - Number(b.collector_price));
@@ -197,13 +198,12 @@ function ArtCard({ painting, onDetails, onAdd, onBuy, onWishlist, isWishlisted =
         }).catch(() => {});
     } else if (painting.category !== 'Photography') {
       setPaintingPriceFailed(false);
-      fetch(`/api/artwork-prices?paintingId=${encodeURIComponent(painting.id)}`, { cache: 'no-store' })
-        .then(async (response) => response.ok ? response.json() : null)
+      paintingPriceForCard(painting.id)
         .then((data) => { if (!active) return; if (data?.collector_price != null || data?.delivered_price_on_request) setPaintingPrice(data); else setPaintingPriceFailed(true); })
         .catch(() => { if (active) setPaintingPriceFailed(true); });
     }
     return () => { active = false; };
-  }, [painting.id, painting.category, painting.creator_role]);
+  }, [painting.id, painting.category, painting.creator_role, revision]);
   const activePrice = painting.category === 'Photography' ? photographyPrice : paintingPrice;
   const showDiscount = Boolean(activePrice?.discount_active && Number(activePrice.discount_percent) > 0);
   const publicPrice = activePrice && (activePrice.collector_price != null || activePrice.delivered_price_on_request) ? {
@@ -426,6 +426,22 @@ export default function GalleryClient({ paintings = [], artists = [], galleryErr
       })
       .catch(() => { if (active) setActiveBundleOffers([]); });
     return () => { active = false; controller.abort(); };
+  }, [priceRefresh]);
+  useEffect(() => {
+    let last = Date.now();
+    function refresh(event) {
+      if (event.type === 'storage' && event.key !== 'artiste:prices') return;
+      if ((document.hidden && event.type !== 'storage') || (event.type === 'focus' && Date.now() - last < 15000)) return;
+      last = Date.now();
+      lastAutoRateKeyRef.current = '';
+      setPriceRefresh(value => value + 1);
+    }
+    window.addEventListener('focus', refresh);
+    window.addEventListener('storage', refresh);
+    return () => {
+      window.removeEventListener('focus', refresh);
+      window.removeEventListener('storage', refresh);
+    };
   }, []);
 
   // Curatorial privilege links carry an offer ID. Wait for the public offer
@@ -805,7 +821,7 @@ export default function GalleryClient({ paintings = [], artists = [], galleryErr
       .then((data) => { if (active && (data?.collector_price != null || data?.delivered_price_on_request)) setDetail((current) => current?.id === detail.id ? { ...current, public_price: data } : current); })
       .catch(() => {});
     return () => { active = false; };
-  }, [detail?.id, detail?.category, presentationChoice, artOAddaPresentationChoice, isArtOAddaDetail]);
+  }, [detail?.id, detail?.category, presentationChoice, artOAddaPresentationChoice, isArtOAddaDetail, priceRefresh]);
   useEffect(() => {
     if (!savedItemsHydrated || !availableCart.length) {
       setBundleQuote(null);
@@ -1577,7 +1593,7 @@ export default function GalleryClient({ paintings = [], artists = [], galleryErr
         {!galleryError && viewingRoomWorks.length > 0 && (
           <div className="mt-8 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
             {viewingRoomWorks.map((painting) => (
-              <ArtCard key={painting.id} painting={painting} showCommerceActions={canShop} bundleEligible={bundleEligibleArtworkIds.has(String(painting.id))}
+              <ArtCard revision={priceRefresh} key={painting.id} painting={painting} showCommerceActions={canShop} bundleEligible={bundleEligibleArtworkIds.has(String(painting.id))}
                 onDetails={(item) => openArtworkDetails(item)}
                 onWishlist={canShop ? toggleWishlist : undefined} isWishlisted={wishlist.some((item) => String(item.id) === String(painting.id))}
                 onAdd={(item) => item.category === 'Photography' ? openArtworkDetails(item) : startCartIntent(item, 'add')}

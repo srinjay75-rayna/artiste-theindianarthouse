@@ -107,7 +107,7 @@ export async function GET(request) {
     const supabase = requireServiceRole();
     const [globalResult, paintingsResult, artistsResult, settingsResult, paintingSettingsResult, bundleResult] = await Promise.all([
       supabase.from('photography_global_settings').select('*').eq('id', 1).maybeSingle(),
-      supabase.from('paintings').select('id,title,artist_id,category,is_approved,price,host_profit_markup_pct,capture_year').order('created_at', { ascending: false }),
+      supabase.from('paintings').select('id,title,artist_id,category,is_approved,is_sold,stock_quantity,medium,price,host_profit_markup_pct,capture_year').order('created_at', { ascending: false }),
       supabase.from('artists').select('id,artist_name,creator_role,experience_years_15_plus,grade_1_artist_fee,commission_rate,is_founding_artist,organization_name'),
       supabase.from('photography_artwork_settings').select('*'),
       supabase.from('painting_discount_settings').select('*'),
@@ -166,14 +166,14 @@ export async function GET(request) {
     }));
     const artworks = (paintingsResult.data || []).map((painting) => {
       const artist = artistMap.get(String(painting.artist_id));
-      const isPhotography = painting.category === 'Photography' || artist?.creator_role === 'Photographer';
+      const isPhotography = painting.category === 'Photography' || (!painting.category && artist?.creator_role === 'Photographer');
       const artworkSettings = (isPhotography ? settingsMap : paintingSettingsMap).get(String(painting.id)) || {};
       let grades = [];
       let globalGrades = [];
       let sizePricing = [];
       if (!isPhotography) {
         const pricing = artist && Number(painting.price) > 0 ? calculatePaintingDiscountedPrice(painting.price, commissionTerms(artist).rate, effectivePaintingDiscountSettings(global, artworkSettings), new Date(), painting.host_profit_markup_pct) : null;
-        return { id: painting.id, title: painting.title, category: 'Painting', artist_name: artist?.artist_name || 'Painter', is_approved: Boolean(painting.is_approved), host_profit_markup_pct: painting.host_profit_markup_pct ?? null, settings: artworkSettings, grades: [], global_grades: [], painting_pricing: pricing ? { original_price: pricing.original_price, retail_price: pricing.collector_price, artist_payout_locked: pricing.artist_payout, platform_margin: splitSale(artist,pricing.collector_price).platform_fee, mentor_share: splitSale(artist,pricing.collector_price).organization_fee, discount_amount: pricing.discount_amount } : null };
+        return { id: painting.id, artist_id: painting.artist_id, title: painting.title, medium: painting.medium, stock_quantity: painting.stock_quantity, is_sold: painting.is_sold, category: 'Painting', artist_name: artist?.artist_name || 'Painter', is_approved: Boolean(painting.is_approved), host_profit_markup_pct: painting.host_profit_markup_pct ?? null, settings: artworkSettings, grades: [], global_grades: [], painting_pricing: pricing ? { original_price: pricing.original_price, retail_price: pricing.collector_price, artist_payout_locked: pricing.artist_payout, platform_margin: splitSale(artist,pricing.collector_price).platform_fee, mentor_share: splitSale(artist,pricing.collector_price).organization_fee, discount_amount: pricing.discount_amount } : null };
       }
       if (artist) {
         const fee = validateGradeOneArtistFee(

@@ -1,4 +1,5 @@
 "use client";
+import { ArrowUpRight } from 'lucide-react';
 import CollectivePriceApproval from './CollectivePriceApproval';
 import HostIsolation from './HostIsolation';
 import { useCallback, useEffect, useState } from 'react';
@@ -24,7 +25,7 @@ const workspaceTabs = {
   'Fine-Art Photography': ['Photography Pricing & Releases'],
   'Original Paintings': ['Paintings'],
   'Host Engine & Operations': ['Weekly Journal'],
-  'Consolidated Discounts & Offers': ['Discounts & Offers'],
+  'Consolidated Discounts & Offers': ['Discounts & Offers', 'Collaborative offers', 'Export quotes'],
   'Orders, Artists & Vault Ledger': ['Orders', 'Artists', 'Founding Applications', 'Open Creative Entries', 'ACCOUNTS & LEDGER'],
 };
 const workspaceNames = Object.keys(workspaceTabs);
@@ -324,7 +325,8 @@ export default function AdminDashboard() {
     setApprovedApplications(fa.approvedApplications || []);
     setAccountingLedgers(ac.ledgers || []);
     setAccountingEntries(ac.entries || []);
-    setPaintings(p.paintings || []);
+    const names = new Map((o.artists || []).map(artist => [artist.id, artist.artist_name]));
+    setPaintings((p.paintings || []).map(work => ({ ...work, artist_name: names.get(work.artist_id) || work.artist_name })));
     setArtists(o.artists || []);
     setOrders(o.orders || []);
     setPayouts(o.payouts || []);
@@ -857,15 +859,15 @@ export default function AdminDashboard() {
         <section className="mb-8 rounded-3xl border border-[#D5C5AA] bg-[#F9F4EA] p-6 shadow-soft md:p-7">
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div>
-              <p className="eyebrow">Host / Studio Vault Profile</p>
+              <p className="eyebrow">Private studio vault</p>
               <h1 className="mt-2 font-display text-3xl">Artiste<sup className="ml-0.5 align-super text-[10px]">™</sup> Host</h1>
-              <p className="mt-1 text-xs text-muted">Private owner control centre · Founding artist approvals and studio operations</p>
+              <p className="mt-1 text-xs text-muted">Sales, approvals and artist payouts at a glance</p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              <button type="button" onClick={generateSampleCoaPreview} disabled={coaPreviewBusy} className="inline-flex items-center gap-2 rounded-full border border-[#C69249] bg-white/80 px-4 py-2 text-xs font-bold text-[#815F2E] disabled:opacity-60">
-                <FileText size={14}/>{coaPreviewBusy ? 'Generating PDF…' : 'GENERIC LAYOUT ONLY · NOT AN ARTWORK COA (PDF)'}
+              <button type="button" onClick={generateSampleCoaPreview} disabled={coaPreviewBusy} title="GENERIC LAYOUT ONLY · NOT AN ARTWORK COA" className="house-action">
+                <FileText size={14}/>{coaPreviewBusy ? 'Generating PDF…' : 'Sample certificate layout (PDF)'} <ArrowUpRight size={14}/>
               </button>
-              <span className="rounded-full bg-[#18221D] px-4 py-2 text-xs font-semibold text-white">Artist packing window: 72 hours · Shiprocket pickup follows completion</span>
+              <span className="rounded-full bg-[#18221D] px-4 py-2 text-xs font-semibold text-white">Packing window · 72 hours</span>
             </div>
           </div>
           <div className="mt-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
@@ -891,12 +893,12 @@ export default function AdminDashboard() {
           <div className="flex min-w-0 flex-1 gap-2 overflow-x-auto xl:grid xl:grid-cols-5" role="tablist" aria-label="Host Vault workspaces">
           {workspaceNames.map((name) => (
             <button key={name} type="button" role="tab" aria-selected={workspace === name} onClick={() => chooseWorkspace(name)} className={`min-h-12 shrink-0 max-w-[60vw] rounded-2xl border px-4 py-3 text-left text-xs font-bold uppercase tracking-wider transition-colors duration-200 ${workspace === name ? 'border-[#B88746]/45 bg-[#2F4239] text-[#F7F1E3]' : 'border-[#D5C5AA] bg-[#F9F4EA] text-[#18221D] hover:border-[#A6722E]'}`}>
-              {name}
+              {({'Fine-Art Photography':'Photography', 'Original Paintings':'Paintings', 'Host Engine & Operations':'Operations', 'Consolidated Discounts & Offers':'Discounts & offers', 'Orders, Artists & Vault Ledger':'Orders & artists'})[name]}
             </button>
           ))}
         </div>
-          <button type="button" onClick={refreshVault} disabled={refreshing} aria-busy={refreshing} className="studio-pill">
-            <RefreshCw size={14} className={refreshing ? 'animate-spin' : ''}/> {refreshing ? 'Refreshing…' : 'Refresh'}
+          <button type="button" onClick={refreshVault} disabled={refreshing} aria-busy={refreshing} className="house-action">
+            <RefreshCw size={14} className={refreshing ? 'animate-spin' : ''}/> {refreshing ? 'Refreshing…' : 'Refresh'} <ArrowUpRight size={14}/>
           </button>
         </div>
 
@@ -908,7 +910,7 @@ export default function AdminDashboard() {
               onChange={setTab}
               options={(workspaceTabs[workspace] || []).map((name) => ({
                 value: name,
-                label: name === 'ACCOUNTS & LEDGER' ? 'Accounts & Ledger' : name,
+                label: name === 'Discounts & Offers' ? 'Discounts & codes' : name === 'ACCOUNTS & LEDGER' ? 'Accounts & Ledger' : name,
                 count: name === 'Founding Applications' && foundingApplications.length > 0 ? foundingApplications.length
                   : name === 'Open Creative Entries' && creativeEntries.length > 0 ? creativeEntries.length : null,
               }))}
@@ -1060,7 +1062,8 @@ export default function AdminDashboard() {
 
         {workspace === 'Fine-Art Photography' && tab === 'Photography Pricing & Releases' && <MasterGradationController/>}
 
-        {workspace === 'Consolidated Discounts & Offers' && tab === 'Discounts & Offers' && <><HostOffersPanel paintings={paintings}/><ExportQuoteReview paintings={paintings}/></>}
+        {workspace === 'Consolidated Discounts & Offers' && <div hidden={tab !== 'Collaborative offers'}><HostOffersPanel paintings={paintings}/></div>}
+        {tab === 'Export quotes' && <ExportQuoteReview paintings={paintings}/>}
 
         <OwnerCommerceSettings
           paintings={paintings}

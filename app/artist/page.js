@@ -1,5 +1,6 @@
 "use client";
 
+import { paintingPriceForCard, photographyStartingPrice } from '@/lib/storefront-prices';
 import { domesticPaintingMrpPaise } from '@/lib/all-inclusive-pricing.mjs';
 import { PAINTING_DISPLAY_VERSION } from '@/lib/painting-window';
 import { Component, useEffect, useRef, useState } from 'react';
@@ -380,6 +381,32 @@ async function readPhotoDimensions(file) {
   }
 }
 
+
+function StudioListingPrice({ painting }) {
+  const [quote, setQuote] = useState(null);
+  const photo = painting.category === 'Photography';
+  useEffect(() => {
+    if (!painting.is_approved || painting.collective_pricing_pending) return;
+    let active = true;
+    async function load() {
+      let amount = null;
+      try {
+        if (photo) {
+          const result = await fetch('/api/photography/prices?paintingId=' + encodeURIComponent(painting.id), { cache: 'no-store' });
+          if (result.ok) amount = photographyStartingPrice(await result.json());
+        } else amount = (await paintingPriceForCard(painting.id))?.collector_price;
+      } catch { /* Keep the published amount distinct from the editable price. */ }
+      if (active) setQuote({ id: painting.id, amount });
+    }
+    load();
+    window.addEventListener('focus', load);
+    return () => { active = false; window.removeEventListener('focus', load); };
+  }, [painting.id, painting.is_approved, painting.collective_pricing_pending, painting.price, photo]);
+  if (painting.collective_pricing_pending) return 'Awaiting mentor pricing';
+  if (!painting.is_approved) return 'Unpublished · Submitted price ' + money(painting.price);
+  if (quote?.id !== painting.id) return 'Checking India MRP…';
+  return quote.amount ? (photo ? 'India MRP from ' : 'India MRP ') + money(quote.amount) : 'India MRP unavailable';
+}
 
 function PaintingFreightPreview({ parcel, price }) {
   const { length_cm, breadth_cm, height_cm, weight_kg } = parcel;
@@ -2743,7 +2770,7 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '', mentorUpload 
                                 <img src={painting.image_url} alt="" loading="lazy" className="h-14 w-14 shrink-0 object-contain" />
                                 <span className="min-w-0">
                                   <span className="block truncate font-display">{painting.title}</span>
-                                  <span className="block text-xs text-muted">{painting.collective_pricing_pending ? 'Awaiting mentor or Host pricing and approval' : money(painting.price)}</span>
+                                  <span className="block text-xs text-muted"><StudioListingPrice painting={painting} /></span>
                                 </span>
                               </button>
                             ))}
@@ -2808,7 +2835,7 @@ export function ArtistStudioWorkspace({ embeddedOrganization = '', mentorUpload 
 
                                 {' · '}
 
-                                {painting.collective_pricing_pending ? 'Awaiting pricing and approval' : money(painting.price)}
+                                <StudioListingPrice painting={painting} />
 
                                 {' · '}
 

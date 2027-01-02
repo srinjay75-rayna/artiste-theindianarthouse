@@ -6,6 +6,7 @@ import { cleanPublicArtworkCopy } from '@/lib/public-copy';
 import { inclusiveCheckoutConfig } from '@/lib/inclusive-checkout-config';
 import { calculatePainterShipmentParcel } from '@/lib/shipping-parcel-resolution';
 import { priceInclusiveUnit } from '@/lib/inclusive-domestic-quote';
+import { loadInclusiveSlabs } from '@/lib/inclusive-slab-pricing';
 import { aggregatePackage } from '@/lib/shiprocket';
 
 export const dynamic = 'force-dynamic';
@@ -21,28 +22,45 @@ function cleanPublicValue(value) {
 export async function GET(request) {
   try {
     const query = new URL(request.url).searchParams;
-    const paintingId = String(query.get('paintingId') || '').trim();
-    const requestedPresentationKey = String(query.get('presentationKey') || '').trim().toLowerCase();
-    if (!/^[0-9a-f-]{20,40}$/i.test(paintingId)) {
-      return NextResponse.json({ error: 'A valid painting ID is required.' }, { status: 400 });
+    const batch = query.has('ids');
+    const ids = [...new Set(String(query.get(batch ? 'ids' : 'paintingId') || '').split(',').map(id => id.trim()))];
+    if (ids.length > 10 || ids.some(id => !/^[0-9a-f-]{20,40}$/i.test(id))) {
+      return NextResponse.json({ error: 'Choose up to ten valid paintings.' }, { status: 400 });
     }
     const supabase = requireServiceRole();
-    const [{ data: painting, error: paintingError }, { data: global, error: globalError }, { data: artwork, error: artworkError }] = await Promise.all([
-      supabase.from('paintings').select('id,artist_id,category,is_approved,price,host_profit_markup_pct,presentation_options,framed_status,delivery_format,delivery_format_other,packing_mode,dimensions,artwork_width_in,artwork_height_in,artwork_width_cm,artwork_height_cm,weight_kg,length_cm,breadth_cm,height_cm').eq('id', paintingId).maybeSingle(),
+    const [works, settings, overrides, slabs] = await Promise.all([
+      supabase.from('paintings').select('id,artist_id,category,is_approved,price,host_profit_markup_pct,presentation_options,framed_status,delivery_format,delivery_format_other,packing_mode,dimensions,artwork_width_in,artwork_height_in,artwork_width_cm,artwork_height_cm,weight_kg,length_cm,breadth_cm,height_cm').in('id', ids).eq('is_approved', true),
       supabase.from('photography_global_settings').select('painting_discount_enabled,painting_discount_percent,painting_discount_starts_at,painting_discount_ends_at').eq('id', 1).maybeSingle(),
-      supabase.from('painting_discount_settings').select('discount_enabled,discount_percent,discount_starts_at,discount_ends_at').eq('painting_id', paintingId).maybeSingle(),
+      supabase.from('painting_discount_settings').select('painting_id,discount_enabled,discount_percent,discount_starts_at,discount_ends_at').in('painting_id', ids),
+      inclusiveCheckoutConfig().active ? loadInclusiveSlabs(supabase, 'domestic', 'IN') : null,
     ]);
-    if (paintingError) throw paintingError;
-    if (globalError) throw globalError;
-    if (artworkError) throw artworkError;
-    if (!painting || painting.category === 'Photography' || !painting.is_approved) {
-      return NextResponse.json({ error: 'This original painting is not available.' }, { status: 404 });
-    }
-    const { data: artist, error: artistError } = await supabase.from('artists')
-      .select('id,commission_rate,is_founding_artist,creator_role,pickup_pincode,organization_name')
-      .eq('id', painting.artist_id)
-      .maybeSingle();
-    if (artistError) throw artistError;
+    for (const result of [works, settings, overrides]) if (result.error) throw result.error;
+    const paintings = works.data.filter(row => row.category !== 'Photography');
+    if (!paintings.length) return NextResponse.json({ error: 'Painting unavailable.' }, { status: 404 });
+    const artists = await supabase.from('artists').select('id,commission_rate,is_founding_artist,creator_role,pickup_pincode,organization_name')
+      .in('id', [...new Set(paintings.map(p => p.artist_id))]);
+    if (artists.error) throw artists.error;
+    const resolve = painting => pricePainting({ request, query, supabase, painting, slabs,
+      global: settings.data, artist: artists.data.find(a => a.id === painting.artist_id),
+      artwork: overrides.data.find(row => row.painting_id === painting.id) });
+    if (!batch) return await resolve(paintings[0]);
+    const prices = {};
+    await Promise.all(paintings.map(async painting => {
+      try {
+        const result = await resolve(painting);
+        if (result.ok) prices[painting.id] = await result.json();
+      } catch (error) { console.error('Painting quote failed:', painting.id, error.message); }
+    }));
+    return NextResponse.json({ prices }, { headers: { 'Cache-Control': 'no-store' } });
+  } catch (error) {
+    console.error('Painting retail price calculation failed:', error?.message || error);
+    return NextResponse.json({ error: 'Painting price is temporarily unavailable.' }, { status: 500 });
+  }
+}
+
+async function pricePainting({ request, query, supabase, painting, artist, global, artwork, slabs }) {
+    const paintingId = painting.id;
+    const requestedPresentationKey = String(query.get('presentationKey') || '').trim().toLowerCase();
     if (!artist || artist.creator_role === 'Photographer') {
       return NextResponse.json({ error: 'This artwork does not use painting retail pricing.' }, { status: 404 });
     }
@@ -83,12 +101,12 @@ export async function GET(request) {
         const item = { ...selectedWork, ...calculatePainterShipmentParcel(selectedWork), price: totalCollectorPrice,
           artwork_price_excluding_packing: pricing.collector_price, self_packing_cost: selfPackingCost };
         const parcel = aggregatePackage([item]);
-        const quote = await priceInclusiveUnit(supabase, item, parcel, inclusiveConfig.feeRate);
+        const quote = await priceInclusiveUnit(supabase, item, parcel, inclusiveConfig.feeRate, { slabs });
         if (quote) {
           inclusivePublicPrice = quote.price.customer_total;
           inclusiveOriginalPrice = pricing.discount_active
             ? (await priceInclusiveUnit(supabase, { ...item, artwork_price_excluding_packing: pricing.original_price },
-              parcel, inclusiveConfig.feeRate))?.price.customer_total
+              parcel, inclusiveConfig.feeRate, { slabs }))?.price.customer_total
             : inclusivePublicPrice;
         }
         else deliveredPriceOnRequest = true;
@@ -122,8 +140,4 @@ export async function GET(request) {
         self_packing_cost: selfPackingCost,
       } : null,
     }, { headers: { 'Cache-Control': 'no-store, max-age=0' } });
-  } catch (error) {
-    console.error('Painting retail price calculation failed:', error?.message || error);
-    return NextResponse.json({ error: 'Painting price is temporarily unavailable.' }, { status: 500 });
-  }
 }

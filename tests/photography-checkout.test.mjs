@@ -173,7 +173,7 @@ test('the screenshot total mismatch is detected before payment creation', async 
 test('Razorpay order creation requires expected totals and compares them before calling Razorpay', async () => {
   const gallery = await read('components/GalleryClient.js');
   const createOrder = await read('app/api/create-order/route.js');
-  assert.match(gallery, /expectedTotals: \{ artworkSubtotal: subtotal, shippingTotal, packingTotal, totalPayable: total \}/);
+  assert.match(gallery, /expectedTotals: \{ artworkSubtotal: fasterSelected \|\| locationExtra > 0 \? total : subtotal, shippingTotal, packingTotal, totalPayable: total \}/);
   const guard = createOrder.indexOf('const expectedTotals =');
   const createCall = createOrder.indexOf('await createRazorpayOrder(');
   assert.ok(guard > 0 && createCall > guard);
@@ -190,7 +190,7 @@ test('post-payment route verifies customer/order ownership and routes captured p
   assert.match(verify, /processCapturedOrder\(\{ order, paymentId \}\)/);
   assert.match(processing, /confirm_artiste_payment/);
   assert.match(processing, /after\(async \(\) =>/);
-  for (const name of ['saveArtistLedger', 'postPaidOrderAccounting', 'fulfilPaidOrder', 'sendCustomerOrderConfirmation', 'sendPartnerPackingNotifications', 'sendPainterSelfPackNotifications', 'sendPrintLabFulfilment']) {
+  for (const name of ['saveArtistLedger', 'postPaidOrderAccounting', 'fulfilPaidOrder', 'sendCustomerOrderConfirmation', 'sendPainterSelfPackNotifications', 'sendPrintLabFulfilment']) {
     assert.match(processing, new RegExp(name));
   }
 });

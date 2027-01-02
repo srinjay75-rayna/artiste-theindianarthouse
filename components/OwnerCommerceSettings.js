@@ -1,4 +1,6 @@
 "use client";
+import { ArrowUpRight } from 'lucide-react';
+import ArtworkPicker from './ArtworkPicker';
 import { hostFetch } from '@/lib/host-fetch';
 import { formatIndianPhone, lookupIndianPincode, normaliseIndianPhone } from '@/lib/india-address';
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -105,7 +107,7 @@ export default function OwnerCommerceSettings({ paintings = [], artists = [], in
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
-  const [collapsedSections, setCollapsedSections] = useState({ supportPhone: true, profit: true, discount: true, release: true, photoStop: true, grade5: true, bundle: true, occasion: true, artOAddaPickup: true });
+  const [collapsedSections, setCollapsedSections] = useState({ supportPhone: true, profit: true, discount: false, release: true, photoStop: true, grade5: true, bundle: true, occasion: true, artOAddaPickup: true });
 
   useEffect(() => {
     const objectUrl = testCoaResult?.blobUrl;
@@ -122,7 +124,6 @@ export default function OwnerCommerceSettings({ paintings = [], artists = [], in
     setPricingArtistId((current) => current || data.pricing_artists?.[0]?.id || '');
     setReleaseArtworkId((current) => current || data.artworks?.find((item) => item.category === 'Photography')?.id || '');
     setTestArtworkId((current) => current || data.artworks?.find((item) => item.category === 'Photography' && item.is_approved)?.id || data.artworks?.find((item) => item.category === 'Photography')?.id || '');
-    setDiscountArtworkId((current) => current || data.artworks?.find((item) => item.category === 'Photography')?.id || '');
     setGrade5({ small: String(data.global?.grade_5_small_retail_price ?? ''), large: String(data.global?.grade_5_large_retail_price ?? ''), cost: String(data.global?.grade_5_vendor_cost ?? ''), note: data.global?.grade_5_material_note || '', finishes: Array.isArray(data.global?.grade_5_frame_finishes) ? data.global.grade_5_frame_finishes : [], pricesPublished: Boolean(data.global?.grade_5_prices_published) });
     setPackingCostsByGradeSize(data.global?.photography_packing_costs_by_grade_size && typeof data.global.photography_packing_costs_by_grade_size === 'object' ? data.global.photography_packing_costs_by_grade_size : {});
     setArtOAddaFrames(Array.isArray(data.global?.art_o_adda_painting_frame_catalogue) ? data.global.art_o_adda_painting_frame_catalogue : []);
@@ -158,11 +159,12 @@ export default function OwnerCommerceSettings({ paintings = [], artists = [], in
   }, []);
 
   useEffect(() => {
+    if (!workspaceVisible) return;
     let active = true;
     setLoading(true);
     load().catch((loadError) => { if (active) setError(loadError.message); }).finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
-  }, [load, refreshKey]);
+  }, [load, refreshKey, workspaceVisible, view]);
 
   useEffect(() => {
     const pin = String(photoStop.pincode || '');
@@ -350,7 +352,8 @@ export default function OwnerCommerceSettings({ paintings = [], artists = [], in
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error || 'Could not save these settings.');
-      setNotice('✓ Saved Successfully');
+      setNotice('Changes saved.');
+      window.localStorage.setItem('artiste:prices', String(Date.now()));
       setSectionCollapsed(key, true);
       await load();
       if (Object.prototype.hasOwnProperty.call(payload || {}, 'support_phone') || Object.prototype.hasOwnProperty.call(payload || {}, 'secondary_support_phone')) {
@@ -735,11 +738,11 @@ export default function OwnerCommerceSettings({ paintings = [], artists = [], in
   }
 
   const spin = (key) => busy === key ? <span className="inline-spinner" aria-hidden="true"/> : <Save size={14}/>;
-  const savedSummary = (key, label, value) => <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#CFC0A8] bg-[#FAF5EB] p-4"><div className="min-w-0"><p className="inline-flex items-center gap-2 text-[9px] font-bold uppercase tracking-[.14em] text-[#24332C]"><LockKeyhole size={13}/> LOCKED</p><p className="mt-1 text-sm font-semibold text-[#231F1E]">{label}</p><p className="mt-1 truncate text-[10px] text-muted">{value || 'No saved configuration yet'}</p></div><button type="button" className="btn-secondary" onClick={() => setSectionCollapsed(key, false)}>EDIT</button></div>;
+  const savedSummary = (key, label, value) => <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#CFC0A8] bg-[#FAF5EB] p-4"><div className="min-w-0"><p className="inline-flex items-center gap-2 text-[9px] font-bold uppercase tracking-[.14em] text-[#24332C]"><LockKeyhole size={13}/> LOCKED</p><p className="mt-1 text-sm font-semibold text-[#231F1E]">{label}</p><p className="mt-1 truncate text-[10px] text-muted">{value || 'No saved configuration yet'}</p></div><button type="button" className="house-action" onClick={() => setSectionCollapsed(key, false)}>Edit <ArrowUpRight size={14}/></button></div>;
 
   return <section className="grid grid-cols-1 gap-6">
-    <div hidden={!workspaceVisible}>
-    <div className="flex flex-wrap items-end justify-between gap-3"><div><p className="eyebrow">Private Host workspace</p><h2 className="mt-1 font-display text-3xl">{view === 'photography' ? 'Fine-Art Photography' : view === 'art-o-adda' ? 'Art O Adda Mentor & Order Settings' : 'Consolidated Discounts & Offers'}</h2><p className="mt-1 max-w-3xl text-xs leading-5 text-muted">{view === 'photography' ? 'Grade I–V pricing, edition release locks, bespoke Sovereign configuration and confidential production partner routing.' : view === 'art-o-adda' ? 'Private Host-only contact and payout routing for Art O Adda Mentor Sri Pranab Roy, including automatic paid-order and Painting COA email notifications.' : 'Global and individual discounts, curated series / bundle offers and the floating occasion announcement banner.'}</p></div><span className="pill"><LockKeyhole size={11} className="mr-1"/> Host authenticated</span></div>
+    <div hidden={!workspaceVisible} className="space-y-5">
+    <div className="flex flex-wrap items-end justify-between gap-3"><div><p className="eyebrow">Private Host workspace</p><h2 className="mt-1 font-display text-3xl">{view === 'photography' ? 'Fine-Art Photography' : view === 'art-o-adda' ? 'Art O Adda Mentor & Order Settings' : 'Discounts & promo codes'}</h2><p className="mt-1 max-w-3xl text-xs leading-5 text-muted">{view === 'photography' ? 'Grade I–V pricing, edition release locks, bespoke Sovereign configuration and confidential production partner routing.' : view === 'art-o-adda' ? 'Private Host-only contact and payout routing for Art O Adda Mentor Sri Pranab Roy, including automatic paid-order and Painting COA email notifications.' : 'Global and individual discounts, curated series / bundle offers and the floating occasion announcement banner.'}</p></div><span className="pill"><LockKeyhole size={11} className="mr-1"/> Host authenticated</span></div>
     {loading && <p className="rounded-xl border border-[#D5C5AA] bg-white/70 p-4 text-xs text-muted">Loading private host settings…</p>}
     {error && <p role="alert" className="rounded-xl bg-red-50 p-3 text-sm text-red-800">{error}</p>}
     {notice && <p role="status" className="rounded-xl bg-green-50 p-3 text-sm text-green-800">{notice}</p>}
@@ -791,16 +794,18 @@ export default function OwnerCommerceSettings({ paintings = [], artists = [], in
 {collapsedSections.discount ? savedSummary('discount', 'Discounts & Promo Offers', `${discountCategory === 'painting' ? 'Original Paintings' : 'Fine-Art Photography'} · ${discountCategory === 'painting' ? (snapshot.global.painting_discount_enabled && Number(snapshot.global.painting_discount_percent) > 0 ? `${snapshot.global.painting_discount_percent}% MASTER ON` : 'GLOBAL MASTER OFF') : (snapshot.global.discount_enabled && Number(snapshot.global.discount_percent) > 0 ? `${snapshot.global.discount_percent}% MASTER ON` : 'GLOBAL MASTER OFF')} · ${savedDiscountOverrides.length} saved artwork override(s)`) : <>
       <div className="flex items-center gap-3"><span className="rounded-full bg-[#ECE2D0] p-2 text-[#C69249]"><BadgePercent size={18}/></span><div><p className="eyebrow">Timed discounts</p><h3 className="font-display text-2xl">Discount</h3></div></div>
       <div className="mt-4 grid gap-3 md:grid-cols-3">
-        <label className="label">Artwork category<select className="field mt-1" value={discountCategory} onChange={(event) => { setDiscountCategory(event.target.value); const next = snapshot.artworks.find((item) => item.category === (event.target.value === 'painting' ? 'Painting' : 'Photography')); setDiscountArtworkId(next?.id || ''); }}><option value="painting">All Original Paintings</option><option value="photography">All Fine-Art Photography</option></select></label>
+        <label className="label">Artwork category<select className="field mt-1" value={discountCategory} onChange={(event) => { setDiscountCategory(event.target.value); setDiscountArtworkId(''); }}><option value="painting">All Original Paintings</option><option value="photography">All Fine-Art Photography</option></select></label>
         <label className="label">Discount scope<select className="field mt-1" value={discountScope} onChange={(event) => setDiscountScope(event.target.value)}><option value="global">Global Default</option><option value="artwork">Individual Artwork</option></select></label>
-        {discountScope === 'artwork' && <label className="label">Select artwork<select className="field mt-1" value={discountArtworkId} onChange={(event) => setDiscountArtworkId(event.target.value)}><option value="">Choose an artwork</option>{discountArtworks.map((item) => <option key={item.id} value={item.id}>{item.title} · {item.artist_name} · {Number(item.stock_quantity || 0)} in stock · G1 / G2 / G3 / G4: {(item.edition_inventory?.grade_breakdown || [0, 0, 0, 0]).join(' / ')}</option>)}</select></label>}
+        {discountScope === 'artwork' && <ArtworkPicker key={discountCategory} label="Select artwork" works={discountArtworks} value={discountArtworkId} onChange={setDiscountArtworkId} />}
         <label className="label">Discount Percentage (%)<input className="field mt-1" type="number" min="0" max="100" step="0.5" value={discount.percent} onChange={(event) => setDiscount((current) => ({ ...current, percent: event.target.value }))}/></label>
         <label className="label">Start date &amp; time<input className="field mt-1" type="datetime-local" value={discount.starts} onChange={(event) => setDiscount((current) => ({ ...current, starts: event.target.value }))}/></label>
         <label className="label">End date &amp; time<input className="field mt-1" type="datetime-local" value={discount.ends} onChange={(event) => setDiscount((current) => ({ ...current, ends: event.target.value }))}/></label>
       </div>
-      <div className="mt-4 flex flex-wrap items-center justify-between gap-3"><label className="inline-flex items-center gap-3 text-xs font-semibold"><input type="checkbox" checked={discount.enabled} onChange={(event) => setDiscount((current) => ({ ...current, enabled: event.target.checked }))} className="h-4 w-4 accent-[#C69249]"/> {discountScope === 'global' ? 'CATEGORY MASTER ON' : 'ARTWORK OVERRIDE ON'}</label><div className="flex gap-2"><button type="button" className="btn-secondary" disabled={Boolean(busy) || (discountScope === 'artwork' && !selectedDiscountArtwork)} onClick={resetDiscount}>Reset / Remove</button><button type="button" className="btn-primary" disabled={Boolean(busy) || (discountScope === 'artwork' && !selectedDiscountArtwork)} onClick={saveDiscount} aria-busy={busy === 'discount'}>{spin('discount')} {busy === 'discount' ? 'Saving…' : 'SAVE & LOCK DISCOUNT'}</button></div></div>
-      <p className="mt-3 text-[10px] leading-5 text-muted">The final artwork price sets the split. Independent painters receive 80% for the first ten approved applications and 75% thereafter. Art O Adda painters receive 70%, with 15% each for the mentor and Artiste. Self-packing goes to the painter in full. Photographers receive 75% excluding packing. Only active date windows are advertised or charged. A 0% setting never produces a discount badge or crossed-out price.</p>
+      <div className="mt-4 flex flex-wrap items-center justify-between gap-3"><label className="inline-flex items-center gap-3 text-xs font-semibold"><input type="checkbox" checked={discount.enabled} onChange={(event) => setDiscount((current) => ({ ...current, enabled: event.target.checked }))} className="h-4 w-4 accent-[#C69249]"/> {discountScope === 'global' ? 'Enable category discount' : 'Enable individual discount'}</label><div className="flex flex-wrap gap-2"><button type="button" className="house-action" disabled={Boolean(busy) || (discountScope === 'artwork' && !selectedDiscountArtwork)} onClick={resetDiscount}>Reset <ArrowUpRight size={15}/></button><button type="button" className="house-action" disabled={Boolean(busy) || (discountScope === 'artwork' && !selectedDiscountArtwork)} onClick={saveDiscount} aria-busy={busy === 'discount'}>{spin('discount')} {busy === 'discount' ? 'Saving…' : 'Save discount'} <ArrowUpRight size={15}/></button></div></div>
+<details className="mt-4 text-xs"><summary className="cursor-pointer font-semibold">How discounts affect payouts</summary>
+      <p className="mt-3 text-xs leading-5 text-muted">The final artwork price sets the split. Independent painters receive 80% for the first ten approved applications and 75% thereafter. Art O Adda painters receive 70%, with 15% each for the mentor and Artiste. Self-packing goes to the painter in full. Photographers receive 75% excluding packing. Only active date windows are advertised or charged. A 0% setting never produces a discount badge or crossed-out price.</p>
       <p className="mt-5 rounded-xl border border-[#D5C5AA] bg-white/60 p-3 text-xs leading-5 text-muted">The Global Default applies to artworks without an individual override. An Individual Artwork override marked ON with a percentage above 0% runs independently, even when the Global Default is OFF. An individual override marked OFF or set to 0% never creates a discount; stored percentages with their ON control disabled are ignored.</p>
+</details>
 
       </>}
       <div className="mt-4 border-t border-[#D5C5AA] pt-4">

@@ -340,7 +340,7 @@ test('post-capture automation keeps accounting, shipments and partner/collector 
     'postPaidOrderAccounting',
     'fulfilPaidOrder',
     'sendCustomerOrderConfirmation',
-    'sendPartnerPackingNotifications',
+    'sendPainterSelfPackNotifications',
     'sendPainterSelfPackNotifications',
     'sendPrintLabFulfilment',
     'refreshOrderNotificationFlag',
@@ -354,7 +354,7 @@ test('owner automation retry is restricted to admins and retries only already-pa
   assert.match(route, /retryPaidOrderAutomation\(orderId\)/);
   assert.match(processing, /\.eq\('status', 'Paid'\)\.maybeSingle\(\)/);
   assert.match(processing, /Could not reset every notification status for retry/);
-  for (const table of ['order_customer_notifications', 'packer_dispatches', 'print_lab_dispatches', 'painter_self_pack_dispatches', 'certificates']) {
+  for (const table of ['order_customer_notifications', 'print_lab_dispatches', 'painter_self_pack_dispatches', 'certificates']) {
     assert.match(processing, new RegExp(`from\\('${table}'\\)`));
   }
   assert.match(processing, /fulfilPaidOrder\(order\)/);

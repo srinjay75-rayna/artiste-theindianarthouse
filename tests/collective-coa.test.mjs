@@ -218,7 +218,7 @@ test('signed collective pickup actions pass the shipment gate and labels reach t
   }
 });
 
-test('collective member sale email contains only their artwork notice', async () => {
+test('independent sale mail reports the captured offer, allocated prices and payouts without other artists', async () => {
   const {sendToArtist, mails} = await import(moduleUrl((await source('artist-order-notifications'))
     .replace(/^import .*$/gm,'') + `
     export const mails=[];
@@ -226,15 +226,35 @@ test('collective member sale email contains only their artwork notice', async ()
     async function sendMailReliably(_, mail){mails.push(mail);}
     export {sendToArtist};
   `));
+  await sendToArtist({id:'sale',offer_summary:'Winter · Buy 1, get 1 free'}, [
+    {artist_id:'artist',title:'A',price:900,artist_payout:500},
+    {artist_id:'artist',title:'B',price:600,artist_payout:320},
+    {artist_id:'another',title:'Private work',price:500,artist_payout:280},
+  ], {id:'artist',email:'painter@example.invalid'});
+  assert.equal(mails.length,1);
+  for (const content of [mails[0].text,mails[0].html]) {
+    assert.match(content,/Buy 1, get 1 free/);
+    assert.match(content,/1,500/);
+    assert.match(content,/900/);
+    assert.match(content,/320/);
+    assert.doesNotMatch(content,/Private work/);
+  }
+});
+
+test('collective member sale email is suppressed', async () => {
+  const {sendToArtist, mails} = await import(moduleUrl((await source('artist-order-notifications'))
+    .replace(/^import .*$/gm,'') + `
+    export const mails=[];
+    function createMailTransport(){}
+    async function sendMailReliably(_, mail){mails.push(mail);}
+    export {sendToArtist};
+  `));
+  mails.length = 0;
   await sendToArtist({ id:'private-order', city:'Private City' },[
     {id:'work',artist_id:'artist',title:'My painting',organization_name:'Art O Adda'},
     {id:'other',artist_id:'other',title:'Other painting',organization_name:'Art O Adda'}
   ],{id:'artist', email:'artist@example.invalid'});
-  assert.equal(mails.length,1);
-  for (const message of [mails[0].text,mails[0].html]) {
-    assert.match(message,/My painting/);
-    assert.doesNotMatch(message,/private-order|Private City|Other painting|dispatch.ready|payout/i);
-  }
+  assert.equal(mails.length,0);
 });
 
 test('pickup action waits for every certificate in its parcel and recovery sends only owed certificate mail', async () => {

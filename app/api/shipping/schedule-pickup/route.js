@@ -15,7 +15,7 @@ import {
   isShiprocketAuthorizationFailure,
   isValidShiprocketId,
 } from '@/lib/shiprocket';
-import { getGaneshPartnerContact, verifyReadyPickupToken } from '@/lib/packer-dispatch';
+import { verifyReadyPickupToken } from '@/lib/packer-dispatch';
 import { photographyPartnerForGrade } from '@/lib/photography-partners';
 import { fulfilPaidOrder } from '@/lib/order-processing';
 import { registerArtOAddaStudioPickup } from '@/lib/art-o-adda-pickup';
@@ -118,17 +118,8 @@ async function notifyPacker(supabase, order, shipment, documents) {
     const { data: artist, error } = await supabase.from('artists').select('email,artist_name').eq('id', shipment.artist_id).maybeSingle();
     if (error) throw error;
     const artistEmail = clean(artist?.email);
-    const partnerPackedPainting = items.some((item) => item?.packing_mode === 'partner')
-      && !items.some(item => item?.organization_name === 'Art O Adda');
-    if (partnerPackedPainting) {
-      const contact = await getGaneshPartnerContact(supabase);
-      recipient = clean(contact.partner_email);
-      packerName = clean(contact.partner_business_name || contact.ledger_name || 'Ganesh Packers and Movers');
-      if (artistEmail) copyAddresses.push(artistEmail);
-    } else {
-      recipient = artistEmail;
-      packerName = clean(artist?.artist_name || shipment.artist_name || 'Painter');
-    }
+    recipient = artistEmail;
+    packerName = clean(artist?.artist_name || shipment.artist_name || 'Painter');
   }
   if (!recipient) throw new Error('The responsible Painter / production-partner email is not configured.');
   const hostEmail = clean(process.env.HOST_ALERT_EMAIL || process.env.SMTP_USER);
