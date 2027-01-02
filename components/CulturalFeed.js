@@ -3,11 +3,27 @@
 import { useEffect, useState } from 'react';
 import { ArrowUpRight, BookOpen, CalendarDays, Feather, X } from 'lucide-react';
 import { FALLBACK_CULTURAL_STORIES } from '@/lib/cultural-stories';
+import JournalPosts from './JournalPosts';
 
 export default function CulturalFeed({ onExploreCollection }) {
   const [stories, setStories] = useState(FALLBACK_CULTURAL_STORIES);
   const [source, setSource] = useState('Artiste™ Journal');
   const [activeStory, setActiveStory] = useState(null);
+  const [posts, setPosts] = useState([]);
+
+  useEffect(() => {
+    let active = true;
+    async function refresh() {
+      try {
+        const response = await fetch("/api/journal/writer?latest=1");
+        const data = response.ok && await response.json();
+        if (active && data) setPosts(data);
+      } catch { /* The six weekly stories remain available offline. */ }
+    }
+    refresh();
+    window.addEventListener('focus', refresh);
+    return () => { active = false; window.removeEventListener('focus', refresh); };
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -52,6 +68,7 @@ export default function CulturalFeed({ onExploreCollection }) {
             </div>
             <span className="inline-flex items-center gap-2 rounded-full border border-[#C69249]/70 bg-[#F9F4EA] px-4 py-2 text-[9px] font-bold uppercase tracking-[.15em] text-[#6B665C]"><Feather size={13}/> Six stories · Refreshed weekly</span>
           </div>
+          <JournalPosts posts={posts} home />
           <div className="relative grid gap-4 md:grid-cols-2 xl:grid-cols-3">
             {stories.map((story, index) => (
               <article key={story.id || `${story.hookHeadline}-${index}`} className="group flex min-h-[250px] flex-col rounded-2xl border border-[#D5C5AA]/75 bg-[#F9F4EA] p-5 transition duration-300 hover:-translate-y-1 hover:shadow-[0_16px_38px_rgba(38,56,50,.10)]">

@@ -1,0 +1,26 @@
+.cover {
+  background: radial-gradient(ellipse at top right,#456153,transparent 68%),#21362d;
+  box-shadow: inset 0 0 0 7px #263b32,inset 0 0 0 8px #ba995e80,0 18px 45px #31271820;
+}
+.ink {
+  stroke-dasharray: 100;
+  animation: ink 5s ease-in-out infinite;
+}
+.pen { animation: write 5s ease-in-out infinite; }
+@keyframes ink {
+  0%,10% {stroke-dashoffset:100}
+  75%,95% {stroke-dashoffset:0}
+  100% {opacity:0}
+}
+@keyframes write {
+  0%,10% {transform:translate(0,0)}
+  26% {transform:translate(18px,-4px)}
+  42% {transform:translate(36px,0)}
+  58% {transform:translate(54px,-4px)}
+  75%,95% {transform:translate(72px,0)}
+  100% {transform:translate(0,-6px)}
+}
+@media (prefers-reduced-motion:reduce) {
+  .ink,.pen { animation:none }
+  .pen {transform:translateX(72px)}
+}

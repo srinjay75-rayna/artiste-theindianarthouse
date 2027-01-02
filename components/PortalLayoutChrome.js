@@ -26,6 +26,7 @@ function artistAllowedPath(pathname) {
 }
 
 export default function PortalLayoutChrome({ children }) {
+  const path = usePathname() || '';
   const [supportPhones, setSupportPhones] = useState([siteConfig.phoneNumber]);
   useEffect(() => {
     let active = true;
@@ -44,6 +45,7 @@ export default function PortalLayoutChrome({ children }) {
       window.removeEventListener('artiste:support-contacts-updated', refreshSupportPhones);
     };
   }, []);
+  if (/^\/journal\/[^/]+\/?$/.test(path)) return children;
   return <>
     <PortalContent supportPhones={supportPhones}>{children}</PortalContent>
     <ChatWidget supportPhones={supportPhones} />

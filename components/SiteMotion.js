@@ -67,6 +67,6 @@ export default function SiteMotion() {
   return <>
     <span ref={spark} className="link-dots" aria-hidden="true" />
     <div key={pathname} className="artiste-route-light" aria-hidden="true" />
-    <ArtisteGreeter />
+    {!/^\/journal\/[^/]+\/?$/.test(pathname) && <ArtisteGreeter />}
   </>;
 }

@@ -67,6 +67,7 @@ export function GlobalArtMotionLayer(){
   const path=usePathname() || '/';
   const motif=path.includes('photography')?'lens':/^\/(invoice|certificate|journal|verify)/.test(path)?'gilt':path.includes('artist') || path.startsWith('/art-o-adda')?'studio':'leaf';
   useEffect(runStageClock,[]);
+  if (/^\/journal\/[^/]+\/?$/.test(path)) return null;
   return <>
     <ArtHouse3DStage kind="background" />
     <div className="art-rails" aria-hidden="true" key={path}>

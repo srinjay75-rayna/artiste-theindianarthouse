@@ -1,4 +1,6 @@
 import Link from 'next/link';
+import JournalPosts from '@/components/JournalPosts';
+import { latestPosts } from '@/lib/journal-store';
 import { WeeklyJournalIssue } from '@/components/WeeklyJournalSection';
 import { getWeeklyJournal, parseJournalWeek } from '@/lib/weekly-journal';
 
@@ -10,6 +12,14 @@ export const metadata = {
 
 export default async function JournalPage({ searchParams }) {
   const params = await searchParams;
+  const page = Math.max(1, parseInt(params?.page, 10) || 1);
+  const start = (page - 1) * 12;
+  let posts = [];
+  try {
+    posts = await latestPosts(start, 13);
+  } catch (error) {
+    console.error('Journal posts unavailable', error.message);
+  }
   let journal = { issue: null, archive: [] };
   try {
     journal = await getWeeklyJournal({ week: parseJournalWeek(params?.week) });
@@ -21,6 +31,12 @@ export default async function JournalPage({ searchParams }) {
   return (
     <main className="paper-grain min-h-screen">
       <div className="mx-auto max-w-6xl px-5 pb-20 pt-10 md:px-10 md:pt-14">
+        {!params?.week && <JournalPosts posts={posts.slice(0,12)} />}
+        {!params?.week && <div className="flex gap-6 text-sm underline">
+          {page > 1 && <Link href={`/journal?page=${page-1}`}>← Newer entries</Link>}
+          {posts.length > 12 && <Link href={`/journal?page=${page+1}`}>Older entries →</Link>}
+        </div>}
+        {params?.week && <Link href="/journal" className="mb-6 inline-block underline">All journal entries</Link>}
         {issue ? <WeeklyJournalIssue issue={issue} /> : (
           <div className="py-20 text-center">
             <h1 className="font-display text-4xl text-[#18221D]">The next issue is on its way</h1>
