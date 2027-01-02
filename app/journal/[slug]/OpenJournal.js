@@ -38,15 +38,25 @@ function script(text) {
   }).join('');
 }
 
-const lines = ['in the stillness', 'of morning', 'words find', 'their way'].map(script);
+// SVG restarts the dash pattern at each move. Time each continuous stroke separately.
+const lines = ['in the stillness', 'of morning', 'words find', 'their way'].map(line =>
+  script(line).split(/(?=M)/).filter(stroke => /[QLCl]/.test(stroke))
+);
 const page = 'M0 0 Q42 -22 127 -15 T259 -13 L259 269 C189 277 66 255 0 282Z';
 
 export default function OpenJournal() {
   const writing = useRef(null);
   const pen = useRef(null);
   useEffect(() => {
-    const paths = Array.from(writing.current.children);
-    const lengths = paths.map(path => path.getTotalLength());
+    const rows = Array.from(writing.current.children, group => {
+      let length = 0;
+      const strokes = Array.from(group.children, path => {
+        const start = length;
+        length += path.getTotalLength();
+        return { path, start, end: length };
+      });
+      return { strokes, length };
+    });
     const reduce = matchMedia('(prefers-reduced-motion: reduce)');
     let frame;
     function start() {
@@ -58,11 +68,19 @@ export default function OpenJournal() {
         const row = Math.min(3, Math.floor(time / 3600));
         const phase = (time - row * 3600) / 3000;
         const fraction = Math.min(1, phase);
-        paths.forEach((path, i) => {
-          path.style.strokeDashoffset = String(i < row ? 0 : i > row ? 1 : 1 - fraction);
-        });
+        const { strokes, length } = rows[row];
+        const distance = length * fraction;
+        const active = strokes.find(s => s.end >= distance);
+        rows.forEach((line, i) => line.strokes.forEach(stroke => {
+          const offset = i < row || (i === row && stroke.end <= distance) ? 0
+            : stroke === active ? (stroke.end - distance) / (stroke.end - stroke.start) : 1;
+          if (stroke.offset !== offset) {
+            stroke.path.style.strokeDashoffset = String(offset);
+            stroke.offset = offset;
+          }
+        }));
         writing.current.style.opacity = String(Math.min(1, (18000 - time) / 950));
-        const tip = paths[row].getPointAtLength(lengths[row] * fraction);
+        const tip = active.path.getPointAtLength(distance - active.start);
         const lift = Math.min(1, Math.max(0, (phase - 1) * 5));
         const turn = (1 - Math.cos(Math.PI * lift)) / 2;
         const x = tip.x * (row === 3 ? 1 : 1 - turn);
@@ -116,7 +134,9 @@ export default function OpenJournal() {
         {['a new day','a fresh page','a little time','to think'].map((line,i) => <path key={line} transform={`translate(-213 ${128+i*28})`} d={script(line)}/>)}
         <g transform="translate(38 89)">
           <g ref={writing}>
-            {lines.map((d,i) => <path key={i} d={d} transform={`translate(0 ${i*39})`} pathLength="1" strokeDasharray="1"/>)}
+            {lines.map((line,i) => <g key={i} transform={`translate(0 ${i*39})`}>
+              {line.map((d,j) => <path key={j} d={d} pathLength="1" strokeDasharray="1" strokeDashoffset="1"/>)}
+            </g>)}
           </g>
           <g ref={pen} transform="translate(100 105) rotate(-35)" stroke="none" filter="url(#penShadow)">
             <path d="M0 0Q14 -2 24 -10L43 -8V8L24 10Q14 3 0 0" fill="url(#brass)" stroke="#90632a"/>
