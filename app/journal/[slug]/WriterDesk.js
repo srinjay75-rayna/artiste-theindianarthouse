@@ -8,6 +8,7 @@ import PasswordInput from '@/components/PasswordInput';
 import { Portrait } from '@/components/JournalPosts';
 import { journalDate } from '@/lib/journal-posts';
 import styles from './desk.module.css';
+import OpenJournal from './OpenJournal';
 
 function Manuscript() {
   return <svg aria-hidden="true" viewBox="0 0 220 148" className="mx-auto w-48 md:w-60">
@@ -104,9 +105,9 @@ export default function WriterDesk({ author, posts }) {
 
   return <main className="paper-grain min-h-screen text-[#21362d]">
     <div className="mx-auto max-w-6xl px-5 pb-20">
-      <header className="flex flex-wrap items-center justify-between gap-4 py-7">
-        <a className="flex items-center gap-3 font-display text-3xl" href="/"><ArtisteLogoMark size={42}/> Artiste™</a>
-        <a className="eyebrow" href="/journal">The Journal ↗</a>
+      <header className="flex flex-wrap items-center justify-between gap-2 py-7">
+        <a className="flex items-center gap-1 font-display text-xl sm:gap-3 sm:text-3xl" href="/"><ArtisteLogoMark size={42}/> Artiste™</a>
+        <a className="btn-primary" href="/journal">The Journal ↗</a>
       </header>
       <div className="grid items-start gap-9 md:grid-cols-[320px_minmax(0,1fr)] lg:gap-16">
         <aside className={styles.cover + ' rounded-2xl p-8 text-center text-[#FCF6EA]'}>
@@ -115,7 +116,7 @@ export default function WriterDesk({ author, posts }) {
           <h1 className="break-words font-display text-4xl">{author.name}</h1>
           <p className="my-3 break-words font-display text-xl italic text-[#E7C993]">{author.description}</p>
           <p className="whitespace-pre-wrap break-words text-sm leading-7">{author.bio}</p>
-          <button disabled={busy} className="mt-6 inline-flex items-center gap-2 border-t border-[#C69249] pt-5 text-xs" onClick={() => owner ? run(async () => {
+          <button disabled={busy} className="btn-secondary mt-6" onClick={() => owner ? run(async () => {
             await request('action=logout', {});
             setOwner(false);
             setEntry(empty);
@@ -129,12 +130,12 @@ export default function WriterDesk({ author, posts }) {
           {panel === 'list' ? <>
             {owner && <div className="mb-7 flex flex-wrap items-center gap-6">
               <button className="btn-primary" disabled={busy} onClick={() => { setEntry(empty); open('write'); }}><PencilLine size={16}/> Write a journal</button>
-              <button disabled={busy} className="text-sm underline" onClick={() => open('profile')}>Edit profile</button>
+              <button disabled={busy} className="btn-secondary" onClick={() => open('profile')}>Edit profile</button>
             </div>}
             {!posts.length && <p className="text-muted">{owner ? 'Your first journal will appear here when you post it.' : 'The first entry is yet to come.'}</p>}
             {posts.map(post => <div key={post.id} className="flex items-center justify-between gap-4 border-t border-[#D5C5AA] py-6">
               <a className="min-w-0 break-words hover:underline" href={`/journal/read/${post.id}`}><time className="eyebrow">{journalDate(post.published_at)}</time><h3 className="mt-2 font-display text-3xl">{post.title}</h3></a>
-              {owner && <button disabled={busy} className="text-sm underline" onClick={() => edit(post.id)}>Edit</button>}
+              {owner && <button disabled={busy} className="btn-secondary" onClick={() => edit(post.id)}>Edit</button>}
             </div>)}
           </> : <form key={panel} onSubmit={submit}>
             <fieldset disabled={busy} className="grid min-w-0 gap-5 disabled:opacity-60">
@@ -150,12 +151,13 @@ export default function WriterDesk({ author, posts }) {
                 <label>Journal text<textarea className="field mt-2" style={{fontFamily:'Georgia,serif',fontSize:18,lineHeight:1.8}} required rows={12} maxLength={60000} value={entry.body} onChange={e => setEntry({...entry,body:e.target.value})}/></label>
                 <p className="text-sm text-muted">Written by {author.name} · Changes appear publicly as soon as you {entry.id ? 'save' : 'post'}.</p>
               </>}
-              <div className="flex items-center gap-6">
+              <div className="flex flex-wrap items-center gap-4">
                 <button className="btn-primary">{busy ? 'Please wait…' : panel === 'login' ? 'Sign in' : panel === 'profile' ? 'Save profile' : entry.id ? 'Save changes' : 'Post'}</button>
-                <button type="button" onClick={() => open('list')}>Cancel</button>
+                <button type="button" className="btn-secondary" onClick={() => open('list')}>Cancel</button>
               </div>
             </fieldset>
           </form>}
+          {(panel === 'list' || panel === 'login') && <OpenJournal/>}
         </section>
       </div>
     </div>

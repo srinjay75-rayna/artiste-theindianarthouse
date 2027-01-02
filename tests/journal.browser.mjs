@@ -54,11 +54,17 @@ try {
   const page = await browser.newPage({viewport:{width:390,height:844}});
   await page.route('**/*',r => [host,url].includes(new URL(r.request().url()).origin) ? r.continue() : r.abort());
   page.setDefaultTimeout(7500);
-  page.on('pageerror',e => console.error(e.message));
+  const errors = [];
+  page.on('pageerror',e => errors.push(e.message));
   for (let i=0;i<40;i++) {
     try { await fetch(host+'/journal/'+author.slug); break; } catch { await new Promise(r=>setTimeout(r,200)); }
   }
   await page.goto(host+'/journal/'+author.slug);
+  await page.locator('header a.btn-primary[href="/journal"]').waitFor();
+  await page.locator('aside button.btn-secondary').waitFor();
+  const nib = page.locator('g[filter="url(#penShadow)"]');
+  const position = await nib.getAttribute('transform');
+  await page.waitForFunction(initial => document.querySelector('g[filter="url(#penShadow)"]').getAttribute('transform') !== initial,position);
   const click = name => page.getByRole('button',{name,exact:true}).click();
   await click('Journal Super Admin');
   const passcode = page.locator('[name=passcode]');
@@ -99,6 +105,7 @@ try {
   await page.goto(host+'/#journal');
   await page.locator('#journal').getByText('First entry').waitFor();
   assert.equal(await page.locator('#journal article').count(),6);
+  assert.deepEqual(errors,[]);
   console.log('Journal writer and reader checks passed');
 } finally {
   await browser?.close();
